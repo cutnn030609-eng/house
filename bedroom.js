@@ -174,7 +174,7 @@
       transform: translateY(-50%) translateX(2px);
     }
 
-    /* 窗台右邊小燈按鈕（比照客廳落地燈的小巧開關） */
+    /* 窗台右邊小燈按鈕 */
     .br-lamp-btn {
       position: absolute;
       left: 66%;
@@ -213,7 +213,7 @@
       box-shadow: 0 0 16px rgba(240, 184, 102, 0.35);
     }
 
-    /* 水母肚子餓提示小泡泡（即使關閉互動光點也會顯示） */
+    /* 水母肚子餓提示小泡泡（點了直接餵食） */
     .br-jelly-bubble {
       position: absolute;
       left: 13.8%;
@@ -269,6 +269,65 @@
       }
       50% {
         transform: translate(-50%, -100%) translateY(-5px);
+      }
+    }
+
+    /* 餵完水母彈出的 ❤️ 小泡泡 */
+    .br-jelly-heart-bubble {
+      position: absolute;
+      left: 13.8%;
+      top: 40.5%;
+      transform: translate(-50%, -100%);
+      z-index: 9;
+      pointer-events: none;
+      opacity: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 192, 208, 0.5);
+      background: rgba(34, 20, 26, 0.76);
+      font-size: 13px;
+      line-height: 1;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.34), 0 0 12px rgba(255, 146, 174, 0.32);
+    }
+
+    .br-jelly-heart-bubble::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      bottom: -4px;
+      transform: translateX(-50%) rotate(45deg);
+      width: 7px;
+      height: 7px;
+      background: rgba(34, 20, 26, 0.78);
+      border-right: 1px solid rgba(255, 192, 208, 0.45);
+      border-bottom: 1px solid rgba(255, 192, 208, 0.45);
+    }
+
+    .br-jelly-heart-bubble.pop {
+      animation: brHeartPop 1.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes brHeartPop {
+      0% {
+        opacity: 0;
+        transform: translate(-50%, -85%) scale(0.7);
+      }
+      18% {
+        opacity: 1;
+        transform: translate(-50%, -108%) scale(1.06);
+      }
+      70% {
+        opacity: 1;
+        transform: translate(-50%, -125%) scale(1);
+      }
+      100% {
+        opacity: 0;
+        transform: translate(-50%, -152%) scale(0.92);
       }
     }
 
@@ -480,13 +539,16 @@
           回客廳 →
         </button>
 
-        <!-- 水母肚子餓提示泡泡 -->
-        <button class="br-jelly-bubble" id="brJellyBubble" type="button" aria-label="水母肚子餓了，點擊餵食">
+        <!-- 水母肚子餓提示泡泡（點一下直接餵食） -->
+        <button class="br-jelly-bubble" id="brJellyBubble" type="button" aria-label="水母肚子餓了，點擊直接餵食">
           <span class="br-jelly-bubble-dot"></span>
           <span>肚子餓了</span>
         </button>
 
-        <!-- 左邊水母缸互動熱區 -->
+        <!-- 餵食後彈出的 ❤️ 小泡泡 -->
+        <div class="br-jelly-heart-bubble" id="brJellyHeartBubble" aria-hidden="true">❤️</div>
+
+        <!-- 左邊水母缸互動熱區（點了打開水母彈窗） -->
         <button class="hotspot" id="brHotspotJelly" type="button"
           style="left: 5.5%; top: 41%; width: 16.5%; height: 12.5%;" aria-label="水母缸">
           <span class="hotspot-dot"></span>
@@ -519,7 +581,7 @@
     </div>
   `;
 
-  /* 睡眠畫面 DOM（設定好背景後，畫面上只有起床按鍵） */
+  /* 睡眠畫面 DOM */
   const sleepOverlay = document.createElement('div');
   sleepOverlay.id = 'sleepScreenOverlay';
   sleepOverlay.className = 'br-sleep-overlay';
@@ -570,11 +632,11 @@
             <button class="chip-btn" type="button" data-hours="12">12 小時</button>
             <button class="chip-btn" type="button" data-hours="24">24 小時</button>
           </div>
-          <p class="hint-text">水母餓了時缸上會冒出小泡泡，之後接上 <code>yanyu.js</code> 晏聿也會察覺並幫忙餵食。</p>
+          <p class="hint-text">平常水母餓了直接點缸上的小泡泡就能餵食，之後接上 <code>yanyu.js</code> 晏聿也會察覺並幫忙餵。</p>
         </div>
 
         <div class="section-block">
-          <h3 class="section-title">最近餵食紀錄</h3>
+          <h3 class="section-title">最近餵食紀錄（最新 10 筆）</h3>
           <div class="br-feed-log-list" id="brFeedLogList"></div>
         </div>
       </div>
@@ -636,6 +698,7 @@
   const brEmptyHint = document.getElementById('brEmptyHint');
   const brLampBtn = document.getElementById('brLampBtn');
   const brJellyBubble = document.getElementById('brJellyBubble');
+  const brJellyHeartBubble = document.getElementById('brJellyHeartBubble');
   const brWeatherCanvas = document.getElementById('brWeatherCanvas');
   const brWeatherCtx = brWeatherCanvas.getContext('2d');
 
@@ -876,14 +939,12 @@
     const baseRoomDark = Math.min(0.74, light.roomDark + weatherDimBonus * 0.5);
     const finalWinDark = Math.min(0.72, light.winDark + weatherDimBonus);
 
-    // 1. 窗外亮度永遠跟隨客廳時間
     brSvgWindowDark.setAttribute('fill', `rgb(${Math.max(6, light.r - 2)}, ${Math.max(10, light.g)}, ${Math.max(22, light.b + 6)})`);
     brSvgWindowDark.setAttribute('opacity', finalWinDark.toFixed(3));
     const [tr, tg, tb, ta] = light.winTint;
     brSvgWindowTint.setAttribute('fill', `rgb(${tr}, ${tg}, ${tb})`);
     brSvgWindowTint.setAttribute('opacity', ta.toFixed(3));
 
-    // 2. 室內光影：沒開燈隨客廳時間變暗；點右邊小燈時整間臥室暖光微亮
     brSvgIndoorDark.setAttribute('fill', `rgb(${light.r}, ${light.g}, ${light.b})`);
     if (bedroomLampOn) {
       const litRoomDark = Math.max(0, baseRoomDark * 0.24);
@@ -896,7 +957,6 @@
       brSvgIndoorWarmLift.setAttribute('opacity', '0');
     }
 
-    // 房間越暗，水母缸微微透出一點藍白柔光
     brSvgJellyGlow.setAttribute('opacity', (baseRoomDark * (bedroomLampOn ? 0.35 : 0.75)).toFixed(3));
 
     brLampBtn.classList.toggle('on', bedroomLampOn);
@@ -1057,9 +1117,10 @@
   }, 30000);
 
   /* =========================
-     8. 水母狀態與餵食系統（預留給 yanyu.js 讀取與餵食）
+     8. 水母狀態與餵食系統（紀錄只留最新 10 筆 + 餵完彈 ❤️）
      ========================= */
   const JELLY_STORAGE_KEY = 'cabin_jellyfish_state';
+  const MAX_FEED_LOGS = 10;
 
   let jellyData = (() => {
     try {
@@ -1072,7 +1133,8 @@
             hungerHours: 10,
             feedLogs: []
           },
-          saved
+          saved,
+          { feedLogs: Array.isArray(saved.feedLogs) ? saved.feedLogs.slice(0, MAX_FEED_LOGS) : [] }
         );
       }
     } catch {}
@@ -1096,7 +1158,7 @@
       hungerHours: interval,
       lastFedAt: jellyData.lastFedAt,
       lastFedBy: jellyData.lastFedBy || '霽初',
-      feedLogs: Array.isArray(jellyData.feedLogs) ? jellyData.feedLogs.slice(0, 8) : []
+      feedLogs: Array.isArray(jellyData.feedLogs) ? jellyData.feedLogs.slice(0, MAX_FEED_LOGS) : []
     };
   }
 
@@ -1111,10 +1173,19 @@
   }
 
   function saveJellyData(emitEvent = true) {
+    jellyData.feedLogs = Array.isArray(jellyData.feedLogs)
+      ? jellyData.feedLogs.slice(0, MAX_FEED_LOGS)
+      : [];
     localStorage.setItem(JELLY_STORAGE_KEY, JSON.stringify(jellyData));
     if (emitEvent) {
       app.emit('jellyfish:change', getJellyfishState());
     }
+  }
+
+  function showJellyHeartBubble() {
+    brJellyHeartBubble.classList.remove('pop');
+    void brJellyHeartBubble.offsetWidth; // 重新觸發動畫
+    brJellyHeartBubble.classList.add('pop');
   }
 
   function renderJellyfishUI(emitEvent = false) {
@@ -1166,12 +1237,13 @@
     jellyData.feedLogs = [
       { time: now, by, note },
       ...(Array.isArray(jellyData.feedLogs) ? jellyData.feedLogs : [])
-    ].slice(0, 12);
+    ].slice(0, MAX_FEED_LOGS);
 
     saveJellyData(true);
     renderJellyfishUI(false);
+    showJellyHeartBubble();
     app.emit('jellyfish:fed', { by, time: now, note });
-    app.showToast(by === '晏聿' ? '晏聿剛才幫你餵了水母' : '餵完豐年蝦了，水母開心地飄了起來');
+    app.showToast(by === '晏聿' ? '晏聿剛才幫你餵了水母' : '餵完豐年蝦了 ❤️');
   }
 
   function openJellyModal() {
@@ -1183,8 +1255,13 @@
     jellyModal.classList.remove('open');
   }
 
+  // 點水母按鈕 -> 跳出彈窗；點飢餓泡泡 -> 直接餵食並彈出 ❤️
   document.getElementById('brHotspotJelly').addEventListener('click', openJellyModal);
-  brJellyBubble.addEventListener('click', openJellyModal);
+  brJellyBubble.addEventListener('click', (e) => {
+    e.stopPropagation();
+    feedJellyfish('霽初');
+  });
+
   document.getElementById('brCloseJellyModal').addEventListener('click', closeJellyModal);
   jellyModal.addEventListener('click', (e) => {
     if (e.target === jellyModal) closeJellyModal();
@@ -1200,7 +1277,7 @@
     saveJellyData(true);
     renderJellyfishUI(false);
     closeJellyModal();
-    app.showToast('水母現在餓了，缸上冒出了提示泡泡');
+    app.showToast('水母現在餓了，點泡泡就能直接餵食');
   });
 
   document.getElementById('brHungerIntervalGrid').addEventListener('click', (e) => {
@@ -1306,16 +1383,14 @@
 
   document.getElementById('brExitBtn').addEventListener('click', closeBedroomScene);
 
-  // 註冊到 CabinApp（點擊客廳「← 進入房間」時自動觸發）
   app.registerModule('bedroom', {
     title: '房間',
     open(_mount, { close }) {
-      close(); // 關掉通用彈窗，改開獨立的房間場景層，確保頂部 HUD 與手機/聊天彈窗完整共用
+      close();
       openBedroomScene();
     }
   });
 
-  // 開放給 yanyu.js / status.js / chat.js 使用的臥室共享接口
   window.CabinBedroom = {
     open: openBedroomScene,
     close: closeBedroomScene,
