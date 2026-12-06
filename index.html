@@ -39,13 +39,13 @@
       -webkit-user-select: none;
     }
 
-    /* 寬螢幕時背後的柔焦木屋底色，避免黑邊太生硬 */
+    /* 寬螢幕背後的柔焦底色 */
     .ambient-backdrop {
       position: fixed;
       inset: -20px;
       background-size: cover;
       background-position: center;
-      filter: blur(26px) brightness(0.32);
+      filter: blur(26px) brightness(0.28);
       z-index: 0;
       pointer-events: none;
       transition: background-image 0.4s ease;
@@ -74,7 +74,7 @@
       cursor: grabbing;
     }
 
-    /* 舞台尺寸嚴格鎖定圖片原始比例，確保熱區在手機與電腦上都不會跑版 */
+    /* 舞台鎖定原圖比例，確保所有熱區與光影不跑版 */
     .scene-stage {
       position: relative;
       flex: 0 0 auto;
@@ -115,27 +115,28 @@
       display: none;
     }
 
-    /* 窗戶時間光影 + 天氣粒子層（精準裁切在這張圖的三角落地窗區域） */
+    /* 窗外天氣與天色層：自然羽化邊緣，不再有硬切方塊感 */
     .window-fx-layer {
       position: absolute;
       inset: 0;
       pointer-events: none;
       z-index: 3;
-      clip-path: polygon(
-        49.6% 0.6%,
-        60.5% 24.5%,
-        64.5% 42%,
-        66.2% 61.5%,
-        30.5% 61.5%,
-        31.5% 44%,
-        35.2% 27%
-      );
       overflow: hidden;
+      -webkit-mask-image: radial-gradient(ellipse 21% 31% at 48.5% 34%, #000 56%, rgba(0, 0, 0, 0.55) 78%, transparent 100%);
+      mask-image: radial-gradient(ellipse 21% 31% at 48.5% 34%, #000 56%, rgba(0, 0, 0, 0.55) 78%, transparent 100%);
     }
 
     .window-tint {
       position: absolute;
       inset: 0;
+      mix-blend-mode: multiply;
+      transition: background 1.2s ease, opacity 1.2s ease;
+    }
+
+    .window-glow {
+      position: absolute;
+      inset: 0;
+      mix-blend-mode: soft-light;
       transition: background 1.2s ease, opacity 1.2s ease;
     }
 
@@ -146,13 +147,44 @@
       height: 100%;
     }
 
-    /* 室內微調光影（保留暖黃燈氛圍，不過度壓暗） */
-    .room-mood-layer {
+    /* 整間小木屋隨時間慢慢變暗的光影層 */
+    .room-dark-layer {
       position: absolute;
       inset: 0;
       pointer-events: none;
       z-index: 4;
-      transition: background 1.2s ease;
+      transition: background 0.8s ease, opacity 0.8s ease;
+    }
+
+    /* 落地燈開啟後的暖黃微光層 */
+    .lamp-glow-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 5;
+      opacity: 0;
+      transition: opacity 0.65s ease;
+    }
+
+    .lamp-glow-layer.on {
+      opacity: 1;
+    }
+
+    .lamp-glow-core {
+      position: absolute;
+      inset: 0;
+      mix-blend-mode: screen;
+      background:
+        radial-gradient(ellipse 14% 16% at 88.2% 46.5%, rgba(255, 224, 166, 0.34) 0%, rgba(255, 192, 112, 0.16) 45%, transparent 78%),
+        radial-gradient(ellipse 34% 38% at 84% 58%, rgba(255, 188, 108, 0.22) 0%, rgba(235, 152, 74, 0.09) 52%, transparent 82%);
+    }
+
+    .lamp-glow-ambient {
+      position: absolute;
+      inset: 0;
+      mix-blend-mode: soft-light;
+      background:
+        radial-gradient(circle at 86% 52%, rgba(255, 206, 134, 0.42) 0%, rgba(242, 172, 92, 0.18) 46%, rgba(210, 136, 68, 0.06) 78%, transparent 100%);
     }
 
     /* 家具互動熱區 */
@@ -170,24 +202,29 @@
     .hotspot:hover,
     .hotspot:focus-visible {
       outline: none;
-      background: rgba(255, 224, 178, 0.08);
-      box-shadow: inset 0 0 0 1px rgba(246, 214, 173, 0.28);
+      background: rgba(255, 224, 178, 0.07);
+      box-shadow: inset 0 0 0 1px rgba(246, 214, 173, 0.24);
     }
 
-    /* 淡淡的呼吸暖光點（可在設定裡開關） */
+    /* 淡淡的呼吸暖光點 */
     .hotspot-dot {
       position: absolute;
       left: 50%;
       top: 50%;
       transform: translate(-50%, -50%);
-      width: 12px;
-      height: 12px;
+      width: 11px;
+      height: 11px;
       border-radius: 50%;
-      background: rgba(255, 232, 195, 0.88);
-      box-shadow: 0 0 0 0 rgba(245, 194, 128, 0.65), 0 0 12px rgba(255, 214, 150, 0.85);
-      animation: softPulse 2.8s infinite ease-in-out;
+      background: rgba(255, 232, 195, 0.85);
+      box-shadow: 0 0 0 0 rgba(245, 194, 128, 0.55), 0 0 10px rgba(255, 214, 150, 0.78);
+      animation: softPulse 3s infinite ease-in-out;
       pointer-events: none;
-      transition: opacity 0.25s ease;
+      transition: opacity 0.25s ease, background 0.3s ease;
+    }
+
+    .hotspot.lamp-on .hotspot-dot {
+      background: #ffe7b8;
+      box-shadow: 0 0 0 0 rgba(255, 208, 126, 0.75), 0 0 14px rgba(255, 198, 108, 0.95);
     }
 
     .hotspot-label {
@@ -207,7 +244,12 @@
       -webkit-backdrop-filter: blur(6px);
       pointer-events: none;
       opacity: 0.88;
-      transition: opacity 0.25s ease;
+      transition: opacity 0.25s ease, border-color 0.25s ease;
+    }
+
+    .hotspot.lamp-on .hotspot-label {
+      border-color: rgba(240, 186, 114, 0.62);
+      color: #fff3dd;
     }
 
     body.hide-hints .hotspot-dot,
@@ -221,10 +263,10 @@
 
     @keyframes softPulse {
       0%, 100% {
-        box-shadow: 0 0 0 0 rgba(245, 194, 128, 0.6), 0 0 10px rgba(255, 214, 150, 0.8);
+        box-shadow: 0 0 0 0 rgba(245, 194, 128, 0.55), 0 0 10px rgba(255, 214, 150, 0.75);
       }
       50% {
-        box-shadow: 0 0 0 9px rgba(245, 194, 128, 0), 0 0 16px rgba(255, 214, 150, 0.95);
+        box-shadow: 0 0 0 8px rgba(245, 194, 128, 0), 0 0 15px rgba(255, 214, 150, 0.9);
       }
     }
 
@@ -352,7 +394,6 @@
       animation: softPulse 1.8s infinite;
     }
 
-    /* 底部滑動小提示（幾秒後自動淡出） */
     .scroll-hint {
       position: fixed;
       bottom: calc(16px + var(--safe-bottom));
@@ -461,7 +502,7 @@
       flex: 1;
     }
 
-    /* 表單元件樣式 */
+    /* 表單元件 */
     .section-block {
       margin-bottom: 20px;
       padding-bottom: 18px;
@@ -553,7 +594,6 @@
       margin: 6px 0 0 0;
     }
 
-    /* 天氣與時間選項格 */
     .chip-grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
@@ -576,6 +616,27 @@
       background: var(--accent-soft);
       border-color: var(--accent);
       color: #fff4e4;
+    }
+
+    .time-slider-box {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(16, 12, 9, 0.5);
+      border: 1px solid rgba(246, 214, 173, 0.14);
+    }
+
+    .time-slider-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--warm-muted);
+      margin-bottom: 8px;
+    }
+
+    .time-slider-box input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
     }
 
     /* 環境音清單 */
@@ -677,7 +738,6 @@
       display: block;
     }
 
-    /* 模組尚未建立時的溫柔佔位畫面 */
     .placeholder-box {
       text-align: center;
       padding: 28px 14px;
@@ -718,7 +778,6 @@
       transform: translateX(-50%) translateY(0);
     }
 
-    /* 手機窄螢幕微調上方按鈕間距 */
     @media (max-width: 560px) {
       .hud-btn {
         padding: 7px 10px;
@@ -766,21 +825,28 @@
         <div style="font-size:13px;">點右上角「⚙ 設定」就能直接放照片，或把圖片命名為 bg.jpg 放進同資料夾</div>
       </div>
 
-      <!-- 窗戶時間變色 + 天氣特效層 -->
+      <!-- 窗戶柔焦天色 + 天氣粒子層 -->
       <div class="window-fx-layer" id="windowFxLayer">
         <div class="window-tint" id="windowTint"></div>
+        <div class="window-glow" id="windowGlow"></div>
         <canvas id="weatherCanvas"></canvas>
       </div>
 
-      <!-- 室內微調光影層 -->
-      <div class="room-mood-layer" id="roomMoodLayer"></div>
+      <!-- 整間木屋隨時間漸暗的光影層 -->
+      <div class="room-dark-layer" id="roomDarkLayer"></div>
+
+      <!-- 右邊落地燈開燈後的暖光微亮層 -->
+      <div class="lamp-glow-layer" id="lampGlowLayer">
+        <div class="lamp-glow-core"></div>
+        <div class="lamp-glow-ambient"></div>
+      </div>
 
       <!-- 書櫃最左邊：進入房間 -->
       <button class="room-door-btn" id="btnEnterBedroom" type="button" data-module="bedroom">
         ← 進入房間
       </button>
 
-      <!-- 家具點擊熱區（座標對應你的木屋圖） -->
+      <!-- 家具互動熱區 -->
       <button class="hotspot" type="button" data-module="bookshelf"
         style="left: 8.5%; top: 20%; width: 20%; height: 56%;" aria-label="書櫃">
         <span class="hotspot-dot"></span>
@@ -788,7 +854,7 @@
       </button>
 
       <button class="hotspot" type="button" id="btnWindow"
-        style="left: 34%; top: 14%; width: 29%; height: 42%;" aria-label="窗戶與天氣">
+        style="left: 36%; top: 16%; width: 25%; height: 36%;" aria-label="窗戶與天氣">
         <span class="hotspot-dot"></span>
         <span class="hotspot-label" id="windowBadgeLabel">窗戶 · 晴朗</span>
       </button>
@@ -800,15 +866,22 @@
       </button>
 
       <button class="hotspot" type="button" data-module="phone"
-        style="left: 63%; top: 72%; width: 20%; height: 17%;" aria-label="手機">
+        style="left: 63%; top: 72%; width: 19%; height: 17%;" aria-label="手機">
         <span class="hotspot-dot"></span>
         <span class="hotspot-label">手機</span>
       </button>
 
       <button class="hotspot" type="button" data-module="reading"
-        style="left: 77%; top: 55%; width: 22%; height: 31%;" aria-label="沙發閱讀區">
+        style="left: 77%; top: 60%; width: 22%; height: 27%;" aria-label="沙發閱讀區">
         <span class="hotspot-dot"></span>
         <span class="hotspot-label">閱讀區</span>
+      </button>
+
+      <!-- 右邊落地燈開關 -->
+      <button class="hotspot" type="button" id="btnFloorLamp"
+        style="left: 82.5%; top: 38%; width: 12.5%; height: 21%;" aria-label="落地燈開關">
+        <span class="hotspot-dot"></span>
+        <span class="hotspot-label" id="lampBadgeLabel">落地燈 · 關</span>
       </button>
     </div>
   </main>
@@ -885,18 +958,26 @@
   <div class="modal-backdrop" id="weatherModal">
     <div class="modal-card">
       <div class="modal-header">
-        <h2 class="modal-title">窗外天色與天氣</h2>
+        <h2 class="modal-title">天色光影與天氣</h2>
         <button class="close-btn" type="button" data-close="weatherModal">×</button>
       </div>
       <div class="modal-body">
         <div class="section-block">
-          <h3 class="section-title">時間光影</h3>
+          <h3 class="section-title">屋內外時間光線</h3>
           <div class="chip-grid" id="timeModeGrid">
             <button class="chip-btn" type="button" data-time="auto">自動隨時間</button>
             <button class="chip-btn" type="button" data-time="morning">清晨</button>
             <button class="chip-btn" type="button" data-time="afternoon">午後</button>
             <button class="chip-btn" type="button" data-time="dusk">黃昏</button>
             <button class="chip-btn" type="button" data-time="night">深夜</button>
+          </div>
+
+          <div class="time-slider-box">
+            <div class="time-slider-header">
+              <span>手動滑動看天色變化</span>
+              <span id="timeSliderLabel">15:00</span>
+            </div>
+            <input type="range" id="timeSlider" min="0" max="1439" step="5" value="900" />
           </div>
           <p class="hint-text" id="timeCurrentInfo"></p>
         </div>
@@ -964,7 +1045,6 @@
     </div>
   </div>
 
-  <!-- 實際播放用的隱藏 Audio 節點（原生 audio 標籤最穩定支援鎖屏背景播放） -->
   <div id="audioPool" style="display:none;"></div>
   <div class="toast" id="toast"></div>
 
@@ -983,12 +1063,8 @@
           const req = indexedDB.open(DB_NAME, DB_VERSION);
           req.onupgradeneeded = (e) => {
             const db = e.target.result;
-            if (!db.objectStoreNames.contains('kv')) {
-              db.createObjectStore('kv');
-            }
-            if (!db.objectStoreNames.contains('audios')) {
-              db.createObjectStore('audios', { keyPath: 'id' });
-            }
+            if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+            if (!db.objectStoreNames.contains('audios')) db.createObjectStore('audios', { keyPath: 'id' });
           };
           req.onsuccess = () => resolve(req.result);
           req.onerror = () => reject(req.error);
@@ -1037,7 +1113,7 @@
       };
 
       /* =========================
-         2. 輕量提示與彈窗工具
+         2. 提示與彈窗工具
          ========================= */
       const toastEl = document.getElementById('toast');
       let toastTimer = null;
@@ -1046,7 +1122,7 @@
         toastEl.textContent = msg;
         toastEl.classList.add('show');
         clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2400);
+        toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
       }
 
       function openModal(id) {
@@ -1113,7 +1189,6 @@
 
       window.addEventListener('resize', () => syncStageSize(false));
 
-      // 桌機滑鼠左右拖曳滑動（不干擾點擊家具）
       let isPointerDown = false;
       let startX = 0;
       let startScrollLeft = 0;
@@ -1148,7 +1223,6 @@
         }
       }, true);
 
-      // 讀取儲存在 IndexedDB 的自訂背景照片
       async function loadSavedBackground() {
         try {
           const blob = await dbHelper.get('kv', 'main_bg_blob');
@@ -1171,7 +1245,7 @@
           currentBgObjectUrl = URL.createObjectURL(file);
           sceneBg.src = currentBgObjectUrl;
           showToast('主畫面照片已更新並儲存');
-        } catch (err) {
+        } catch {
           showToast('照片儲存失敗，請再試一次');
         } finally {
           e.target.value = '';
@@ -1188,10 +1262,8 @@
         showToast('已切回預設 bg.jpg');
       });
 
-      // 顯示 / 隱藏互動光點
       const toggleHintsEl = document.getElementById('toggleHints');
-      const savedShowHints = localStorage.getItem('cabin_show_hints');
-      if (savedShowHints === 'false') {
+      if (localStorage.getItem('cabin_show_hints') === 'false') {
         toggleHintsEl.checked = false;
         document.body.classList.add('hide-hints');
       }
@@ -1203,70 +1275,154 @@
       });
 
       /* =========================
-         4. 窗戶隨時間變色 + 天氣系統
+         4. 連續時間光影 + 柔焦天氣 + 落地燈開關
          ========================= */
       const windowTint = document.getElementById('windowTint');
-      const roomMoodLayer = document.getElementById('roomMoodLayer');
+      const windowGlow = document.getElementById('windowGlow');
+      const roomDarkLayer = document.getElementById('roomDarkLayer');
+      const lampGlowLayer = document.getElementById('lampGlowLayer');
+      const btnFloorLamp = document.getElementById('btnFloorLamp');
+      const lampBadgeLabel = document.getElementById('lampBadgeLabel');
       const weatherCanvas = document.getElementById('weatherCanvas');
       const weatherCtx = weatherCanvas.getContext('2d');
       const windowBadgeLabel = document.getElementById('windowBadgeLabel');
       const timeCurrentInfo = document.getElementById('timeCurrentInfo');
+      const timeSlider = document.getElementById('timeSlider');
+      const timeSliderLabel = document.getElementById('timeSliderLabel');
 
       const WEATHER_NAMES = { clear: '晴朗', rain: '細雨', fog: '微霧', snow: '飄雪' };
       const TIME_NAMES = { morning: '清晨', afternoon: '午後', dusk: '黃昏', night: '深夜' };
+      const PRESET_MINUTES = { morning: 7 * 60 + 30, afternoon: 14 * 60, dusk: 17 * 60 + 45, night: 22 * 60 + 30 };
 
       let envState = (() => {
         try {
           return Object.assign(
-            { timeMode: 'auto', weather: 'clear' },
+            { timeMode: 'auto', manualMinutes: 900, weather: 'clear' },
             JSON.parse(localStorage.getItem('cabin_env_state') || '{}')
           );
         } catch {
-          return { timeMode: 'auto', weather: 'clear' };
+          return { timeMode: 'auto', manualMinutes: 900, weather: 'clear' };
         }
       })();
 
-      function getAutoTimeSlot() {
-        const h = new Date().getHours();
+      let lampOn = localStorage.getItem('cabin_lamp_on') === 'true';
+
+      function getCurrentMinutes() {
+        if (envState.timeMode === 'auto') {
+          const now = new Date();
+          return now.getHours() * 60 + now.getMinutes();
+        }
+        if (envState.timeMode === 'custom') {
+          return Number(envState.manualMinutes) || 0;
+        }
+        return PRESET_MINUTES[envState.timeMode] ?? 900;
+      }
+
+      function formatMinutes(totalMin) {
+        const m = ((Math.round(totalMin) % 1440) + 1440) % 1440;
+        const hh = String(Math.floor(m / 60)).padStart(2, '0');
+        const mm = String(m % 60).padStart(2, '0');
+        return `${hh}:${mm}`;
+      }
+
+      function getSlotFromMinutes(totalMin) {
+        const h = totalMin / 60;
         if (h >= 5 && h < 11) return 'morning';
-        if (h >= 11 && h < 16) return 'afternoon';
-        if (h >= 16 && h < 19) return 'dusk';
+        if (h >= 11 && h < 16.2) return 'afternoon';
+        if (h >= 16.2 && h < 19.2) return 'dusk';
         return 'night';
       }
 
-      function getEffectiveTimeSlot() {
-        return envState.timeMode === 'auto' ? getAutoTimeSlot() : envState.timeMode;
+      // 24 小時平滑光影關鍵幀（自動隨時間一點一點變暗）
+      const LIGHTING_STOPS = [
+        { h: 0.0,  roomDark: 0.64, r: 10, g: 12, b: 22, winDark: 0.56, winGlow: [20, 32, 68, 0.12] },
+        { h: 5.0,  roomDark: 0.58, r: 12, g: 15, b: 28, winDark: 0.48, winGlow: [40, 56, 98, 0.14] },
+        { h: 6.5,  roomDark: 0.28, r: 28, g: 24, b: 32, winDark: 0.16, winGlow: [255, 206, 152, 0.24] },
+        { h: 8.5,  roomDark: 0.06, r: 24, g: 20, b: 18, winDark: 0.02, winGlow: [255, 232, 196, 0.12] },
+        { h: 12.0, roomDark: 0.00, r: 18, g: 14, b: 12, winDark: 0.00, winGlow: [255, 244, 224, 0.05] },
+        { h: 15.0, roomDark: 0.06, r: 22, g: 16, b: 12, winDark: 0.04, winGlow: [255, 222, 178, 0.10] },
+        { h: 16.8, roomDark: 0.20, r: 30, g: 18, b: 14, winDark: 0.14, winGlow: [252, 168, 96, 0.28] },
+        { h: 18.0, roomDark: 0.36, r: 24, g: 14, b: 18, winDark: 0.28, winGlow: [236, 126, 78, 0.32] },
+        { h: 19.3, roomDark: 0.52, r: 14, g: 13, b: 22, winDark: 0.44, winGlow: [64, 52, 92, 0.18] },
+        { h: 21.0, roomDark: 0.62, r: 10, g: 12, b: 22, winDark: 0.54, winGlow: [24, 36, 70, 0.12] },
+        { h: 24.0, roomDark: 0.64, r: 10, g: 12, b: 22, winDark: 0.56, winGlow: [20, 32, 68, 0.12] }
+      ];
+
+      function lerp(a, b, t) {
+        return a + (b - a) * t;
+      }
+
+      function sampleLighting(hourFloat) {
+        const h = ((hourFloat % 24) + 24) % 24;
+        for (let i = 0; i < LIGHTING_STOPS.length - 1; i++) {
+          const a = LIGHTING_STOPS[i];
+          const b = LIGHTING_STOPS[i + 1];
+          if (h >= a.h && h <= b.h) {
+            const t = (h - a.h) / (b.h - a.h || 1);
+            return {
+              roomDark: lerp(a.roomDark, b.roomDark, t),
+              r: Math.round(lerp(a.r, b.r, t)),
+              g: Math.round(lerp(a.g, b.g, t)),
+              b: Math.round(lerp(a.b, b.b, t)),
+              winDark: lerp(a.winDark, b.winDark, t),
+              winGlow: [
+                Math.round(lerp(a.winGlow[0], b.winGlow[0], t)),
+                Math.round(lerp(a.winGlow[1], b.winGlow[1], t)),
+                Math.round(lerp(a.winGlow[2], b.winGlow[2], t)),
+                lerp(a.winGlow[3], b.winGlow[3], t)
+              ]
+            };
+          }
+        }
+        return LIGHTING_STOPS[0];
+      }
+
+      function applyLampUI() {
+        lampGlowLayer.classList.toggle('on', lampOn);
+        btnFloorLamp.classList.toggle('lamp-on', lampOn);
+        lampBadgeLabel.textContent = lampOn ? '落地燈 · 開' : '落地燈 · 關';
+        localStorage.setItem('cabin_lamp_on', String(lampOn));
       }
 
       function applyEnvironment(emitEvent = true) {
-        const slot = getEffectiveTimeSlot();
+        const mins = getCurrentMinutes();
+        const slot = getSlotFromMinutes(mins);
         const weather = envState.weather;
+        const light = sampleLighting(mins / 60);
 
-        const windowStyles = {
-          morning: 'linear-gradient(180deg, rgba(162, 212, 255, 0.36) 0%, rgba(255, 226, 178, 0.30) 100%)',
-          afternoon: 'linear-gradient(180deg, rgba(196, 228, 255, 0.22) 0%, rgba(255, 246, 222, 0.18) 100%)',
-          dusk: 'linear-gradient(180deg, rgba(105, 68, 126, 0.42) 0%, rgba(242, 128, 72, 0.48) 100%)',
-          night: 'linear-gradient(180deg, rgba(6, 14, 34, 0.68) 0%, rgba(18, 34, 62, 0.52) 100%)'
-        };
+        // 下雨或起霧時窗外稍微再沉一點點
+        const weatherDimBonus = weather === 'rain' ? 0.08 : (weather === 'fog' ? 0.04 : 0);
+        const finalRoomDark = Math.min(0.72, light.roomDark + weatherDimBonus * 0.6);
+        const finalWinDark = Math.min(0.68, light.winDark + weatherDimBonus);
 
-        const roomStyles = {
-          morning: 'linear-gradient(180deg, rgba(255, 244, 220, 0.05), rgba(0, 0, 0, 0))',
-          afternoon: 'rgba(0, 0, 0, 0)',
-          dusk: 'linear-gradient(180deg, rgba(196, 102, 54, 0.10), rgba(20, 12, 8, 0.12))',
-          night: 'linear-gradient(180deg, rgba(10, 14, 28, 0.18), rgba(14, 9, 6, 0.24))'
-        };
+        // 窗外柔焦著色（只加深或微調色溫，絕不產生灰白貼紙塊）
+        windowTint.style.background = `linear-gradient(180deg, rgba(16, 26, 48, ${finalWinDark.toFixed(3)}) 0%, rgba(22, 30, 48, ${(finalWinDark * 0.72).toFixed(3)}) 100%)`;
+        const [gr, gg, gb, ga] = light.winGlow;
+        windowGlow.style.background = `linear-gradient(180deg, rgba(${gr}, ${gg}, ${gb}, ${(ga * 0.5).toFixed(3)}) 0%, rgba(${gr}, ${gg}, ${gb}, ${ga.toFixed(3)}) 100%)`;
 
-        windowTint.style.background = windowStyles[slot];
-        roomMoodLayer.style.background = roomStyles[slot];
+        // 整間木屋的變暗層；如果落地燈有開，右邊燈罩周圍會被暖光柔和照開
+        if (lampOn) {
+          const nearLampDark = Math.max(0, finalRoomDark * 0.24);
+          const midRoomDark = Math.max(0, finalRoomDark * 0.62);
+          const farRoomDark = Math.max(0, finalRoomDark * 0.86);
+          roomDarkLayer.style.background = `radial-gradient(ellipse 68% 72% at 86% 52%, rgba(${light.r}, ${light.g}, ${light.b}, ${nearLampDark.toFixed(3)}) 0%, rgba(${light.r}, ${light.g}, ${light.b}, ${midRoomDark.toFixed(3)}) 52%, rgba(${light.r}, ${light.g}, ${light.b}, ${farRoomDark.toFixed(3)}) 100%)`;
+        } else {
+          roomDarkLayer.style.background = `rgba(${light.r}, ${light.g}, ${light.b}, ${finalRoomDark.toFixed(3)})`;
+        }
+
+        // 落地燈的暖光感在室內越暗時越有層次，白天則維持淡淡的微光
+        lampGlowLayer.style.opacity = lampOn ? (0.45 + finalRoomDark * 0.85).toFixed(2) : '0';
+
         windowBadgeLabel.textContent = `窗戶 · ${TIME_NAMES[slot]} · ${WEATHER_NAMES[weather]}`;
+        timeSlider.value = Math.round(mins);
+        timeSliderLabel.textContent = formatMinutes(mins);
 
         if (envState.timeMode === 'auto') {
-          const now = new Date();
-          const hh = String(now.getHours()).padStart(2, '0');
-          const mm = String(now.getMinutes()).padStart(2, '0');
-          timeCurrentInfo.textContent = `目前為自動模式（${hh}:${mm}，判定為${TIME_NAMES[slot]}）`;
+          timeCurrentInfo.textContent = `目前為自動模式（${formatMinutes(mins)}，屋內光線會隨時間慢慢變化）`;
+        } else if (envState.timeMode === 'custom') {
+          timeCurrentInfo.textContent = `目前為手動預覽時間：${formatMinutes(mins)}（${TIME_NAMES[slot]}）`;
         } else {
-          timeCurrentInfo.textContent = `目前固定為：${TIME_NAMES[slot]}`;
+          timeCurrentInfo.textContent = `目前固定為：${TIME_NAMES[slot]}（${formatMinutes(mins)}）`;
         }
 
         document.querySelectorAll('#timeModeGrid .chip-btn').forEach((b) => {
@@ -1280,9 +1436,21 @@
         resetWeatherParticles();
 
         if (emitEvent && window.CabinApp) {
-          window.CabinApp.emit('env:change', { ...envState, effectiveTime: slot });
+          window.CabinApp.emit('env:change', {
+            ...envState,
+            effectiveTime: slot,
+            minutes: mins,
+            lampOn
+          });
         }
       }
+
+      btnFloorLamp.addEventListener('click', () => {
+        lampOn = !lampOn;
+        applyLampUI();
+        applyEnvironment(true);
+        showToast(lampOn ? '打開了落地燈，屋裡暖了起來' : '關上了落地燈');
+      });
 
       document.getElementById('btnWindow').addEventListener('click', () => openModal('weatherModal'));
 
@@ -1293,6 +1461,12 @@
         applyEnvironment();
       });
 
+      timeSlider.addEventListener('input', () => {
+        envState.timeMode = 'custom';
+        envState.manualMinutes = Number(timeSlider.value);
+        applyEnvironment();
+      });
+
       document.getElementById('weatherTypeGrid').addEventListener('click', (e) => {
         const btn = e.target.closest('[data-weather]');
         if (!btn) return;
@@ -1300,7 +1474,7 @@
         applyEnvironment();
       });
 
-      // 天氣粒子動畫（只畫在窗戶範圍內）
+      // 天氣粒子動畫（細緻且只在窗景區域自然飄落）
       let particles = [];
       let weatherW = 300;
       let weatherH = 300;
@@ -1317,50 +1491,49 @@
       function resetWeatherParticles() {
         particles = [];
         const w = envState.weather;
-        const minX = weatherW * 0.28;
-        const maxX = weatherW * 0.68;
+        const minX = weatherW * 0.27;
+        const maxX = weatherW * 0.70;
         const maxY = weatherH * 0.64;
 
         if (w === 'rain') {
-          for (let i = 0; i < 85; i++) {
+          for (let i = 0; i < 72; i++) {
             particles.push({
               x: minX + Math.random() * (maxX - minX),
               y: Math.random() * maxY,
-              len: 10 + Math.random() * 14,
-              vx: -1.4 - Math.random() * 0.8,
-              vy: 9 + Math.random() * 6,
-              a: 0.25 + Math.random() * 0.35
+              len: 9 + Math.random() * 13,
+              vx: -1.2 - Math.random() * 0.7,
+              vy: 8.5 + Math.random() * 5.5,
+              a: 0.2 + Math.random() * 0.28
             });
           }
         } else if (w === 'snow') {
-          for (let i = 0; i < 65; i++) {
+          for (let i = 0; i < 58; i++) {
             particles.push({
               x: minX + Math.random() * (maxX - minX),
               y: Math.random() * maxY,
-              r: 1.2 + Math.random() * 2.4,
-              vx: -0.4 + Math.random() * 0.8,
-              vy: 0.6 + Math.random() * 1.1,
+              r: 1.1 + Math.random() * 2.2,
+              vx: -0.35 + Math.random() * 0.7,
+              vy: 0.55 + Math.random() * 1.0,
               phase: Math.random() * Math.PI * 2,
-              a: 0.45 + Math.random() * 0.45
+              a: 0.4 + Math.random() * 0.42
             });
           }
         } else if (w === 'fog') {
-          for (let i = 0; i < 9; i++) {
+          for (let i = 0; i < 7; i++) {
             particles.push({
               x: minX + Math.random() * (maxX - minX),
-              y: weatherH * (0.15 + Math.random() * 0.45),
-              r: weatherW * (0.09 + Math.random() * 0.08),
-              vx: 0.15 + Math.random() * 0.2,
-              a: 0.12 + Math.random() * 0.12
+              y: weatherH * (0.18 + Math.random() * 0.38),
+              r: weatherW * (0.08 + Math.random() * 0.07),
+              vx: 0.12 + Math.random() * 0.16,
+              a: 0.08 + Math.random() * 0.08
             });
           }
         } else {
-          // 晴朗夜晚給一點柔和星光
-          for (let i = 0; i < 28; i++) {
+          for (let i = 0; i < 24; i++) {
             particles.push({
               x: minX + Math.random() * (maxX - minX),
-              y: Math.random() * (maxY * 0.65),
-              r: 0.8 + Math.random() * 1.4,
+              y: weatherH * (0.05 + Math.random() * 0.36),
+              r: 0.7 + Math.random() * 1.2,
               phase: Math.random() * Math.PI * 2,
               speed: 0.015 + Math.random() * 0.02
             });
@@ -1371,30 +1544,30 @@
       function renderWeatherFrame() {
         weatherCtx.clearRect(0, 0, weatherW, weatherH);
         const w = envState.weather;
-        const slot = getEffectiveTimeSlot();
-        const minX = weatherW * 0.28;
-        const maxX = weatherW * 0.68;
+        const slot = getSlotFromMinutes(getCurrentMinutes());
+        const minX = weatherW * 0.27;
+        const maxX = weatherW * 0.70;
         const maxY = weatherH * 0.64;
 
         if (w === 'rain') {
-          weatherCtx.lineWidth = 1.1;
+          weatherCtx.lineWidth = 1.0;
           for (const p of particles) {
-            weatherCtx.strokeStyle = `rgba(210, 232, 255, ${p.a})`;
+            weatherCtx.strokeStyle = `rgba(216, 234, 252, ${p.a})`;
             weatherCtx.beginPath();
             weatherCtx.moveTo(p.x, p.y);
-            weatherCtx.lineTo(p.x + p.vx * 1.5, p.y + p.len);
+            weatherCtx.lineTo(p.x + p.vx * 1.4, p.y + p.len);
             weatherCtx.stroke();
             p.x += p.vx;
             p.y += p.vy;
             if (p.y > maxY || p.x < minX) {
-              p.x = minX + Math.random() * (maxX - minX + 40);
+              p.x = minX + Math.random() * (maxX - minX + 35);
               p.y = -10;
             }
           }
         } else if (w === 'snow') {
           for (const p of particles) {
             p.phase += 0.02;
-            p.x += p.vx + Math.sin(p.phase) * 0.35;
+            p.x += p.vx + Math.sin(p.phase) * 0.32;
             p.y += p.vy;
             if (p.y > maxY) {
               p.y = -5;
@@ -1410,8 +1583,8 @@
             p.x += p.vx;
             if (p.x - p.r > maxX) p.x = minX - p.r;
             const g = weatherCtx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
-            g.addColorStop(0, `rgba(226, 234, 242, ${p.a})`);
-            g.addColorStop(1, 'rgba(226, 234, 242, 0)');
+            g.addColorStop(0, `rgba(222, 232, 242, ${p.a})`);
+            g.addColorStop(1, 'rgba(222, 232, 242, 0)');
             weatherCtx.fillStyle = g;
             weatherCtx.beginPath();
             weatherCtx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
@@ -1420,7 +1593,7 @@
         } else if (slot === 'night') {
           for (const p of particles) {
             p.phase += p.speed;
-            const alpha = 0.2 + 0.55 * (0.5 + 0.5 * Math.sin(p.phase));
+            const alpha = 0.18 + 0.5 * (0.5 + 0.5 * Math.sin(p.phase));
             weatherCtx.fillStyle = `rgba(255, 246, 218, ${alpha})`;
             weatherCtx.beginPath();
             weatherCtx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
@@ -1431,28 +1604,26 @@
         requestAnimationFrame(renderWeatherFrame);
       }
 
+      // 每分鐘自動平滑更新屋內外光影
       setInterval(() => {
         if (envState.timeMode === 'auto') applyEnvironment(false);
       }, 60000);
 
       /* =========================
-         5. 環境音系統（支援 + 加檔、多軌疊播、切頁鎖屏續播）
+         5. 環境音系統（多軌疊播 + 切頁鎖屏續播）
          ========================= */
       const audioPool = document.getElementById('audioPool');
       const audioListEl = document.getElementById('audioList');
       const audioPulse = document.getElementById('audioPulse');
       const btnAudio = document.getElementById('btnAudio');
 
-      // trackMap: id -> { meta, audioEl, objectUrl }
       const trackMap = new Map();
       let lastPlayingIds = [];
 
       function updateAudioIndicatorAndMediaSession() {
         const playingNames = [];
         for (const item of trackMap.values()) {
-          if (!item.audioEl.paused) {
-            playingNames.push(item.meta.name);
-          }
+          if (!item.audioEl.paused) playingNames.push(item.meta.name);
         }
         const isAnyPlaying = playingNames.length > 0;
         audioPulse.classList.toggle('playing', isAnyPlaying);
@@ -1562,7 +1733,7 @@
             if (audioEl.paused) {
               try {
                 await audioEl.play();
-              } catch (err) {
+              } catch {
                 showToast('無法播放這個音檔，請確認檔案格式或路徑是否正確');
               }
             } else {
@@ -1653,9 +1824,7 @@
       });
 
       document.getElementById('btnStopAllAudio').addEventListener('click', () => {
-        for (const item of trackMap.values()) {
-          item.audioEl.pause();
-        }
+        for (const item of trackMap.values()) item.audioEl.pause();
         renderAudioList();
         updateAudioIndicatorAndMediaSession();
       });
@@ -1723,9 +1892,7 @@
 
       async function callAI({ systemPrompt = '', messages = [], temperature = 0.85 } = {}) {
         const cfg = getApiConfig();
-        if (!cfg.apiKey) {
-          throw new Error('尚未填寫 API Key，請先到右上角設定裡填寫。');
-        }
+        if (!cfg.apiKey) throw new Error('尚未填寫 API Key，請先到右上角設定裡填寫。');
 
         if (cfg.provider === 'gemini') {
           const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
@@ -1736,9 +1903,7 @@
             })),
             generationConfig: { temperature }
           };
-          if (systemPrompt) {
-            body.system_instruction = { parts: [{ text: systemPrompt }] };
-          }
+          if (systemPrompt) body.system_instruction = { parts: [{ text: systemPrompt }] };
 
           const res = await fetch(url, {
             method: 'POST',
@@ -1746,11 +1911,8 @@
             body: JSON.stringify(body)
           });
           const data = await res.json();
-          if (!res.ok) {
-            throw new Error(data?.error?.message || `HTTP ${res.status}`);
-          }
-          const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
-          return text.trim();
+          if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+          return (data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '').trim();
         } else {
           const endpoint = `${cfg.baseUrl.replace(/\/+$/, '')}/chat/completions`;
           const fullMessages = systemPrompt
@@ -1763,16 +1925,10 @@
               'Content-Type': 'application/json',
               'Authorization': `Bearer ${cfg.apiKey}`
             },
-            body: JSON.stringify({
-              model: cfg.model,
-              messages: fullMessages,
-              temperature
-            })
+            body: JSON.stringify({ model: cfg.model, messages: fullMessages, temperature })
           });
           const data = await res.json();
-          if (!res.ok) {
-            throw new Error(data?.error?.message || `HTTP ${res.status}`);
-          }
+          if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
           return (data?.choices?.[0]?.message?.content || '').trim();
         }
       }
@@ -1873,7 +2029,6 @@
         }
       });
 
-      // 綁定所有按鈕與家具熱區
       document.querySelectorAll('[data-module]').forEach((el) => {
         el.addEventListener('click', () => openModule(el.dataset.module));
       });
@@ -1881,7 +2036,6 @@
       document.getElementById('btnChat').addEventListener('click', () => openModule('chat'));
       document.getElementById('btnOutside').addEventListener('click', () => openModule('outside'));
 
-      // 開放給所有子檔案（yanyu.js, desk.js, phone.js...）使用的共用核心
       window.CabinApp = {
         registerModule(name, handler) {
           registeredModules.set(name, handler);
@@ -1891,7 +2045,13 @@
         getApiConfig,
         callAI,
         getEnvState() {
-          return { ...envState, effectiveTime: getEffectiveTimeSlot() };
+          const mins = getCurrentMinutes();
+          return { ...envState, effectiveTime: getSlotFromMinutes(mins), minutes: mins, lampOn };
+        },
+        setLampState(next) {
+          lampOn = Boolean(next);
+          applyLampUI();
+          applyEnvironment(true);
         },
         setUnreadCount(count) {
           const badge = document.getElementById('chatUnreadBadge');
@@ -1917,13 +2077,14 @@
          ========================= */
       loadSavedBackground();
       loadSavedAudios();
+      applyLampUI();
       applyEnvironment(false);
       resizeWeatherCanvas();
       renderWeatherFrame();
     })();
   </script>
 
-  <!-- 外部功能模組掛載點（之後把對應 .js 檔案上傳到同資料夾就會自動接上） -->
+  <!-- 外部功能模組掛載點 -->
   <script src="./yanyu.js" defer></script>
   <script src="./bookshelf.js" defer></script>
   <script src="./desk.js" defer></script>
