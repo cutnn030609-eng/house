@@ -1,0 +1,853 @@
+(() => {
+  const app = window.CabinApp;
+  const phone = window.CabinPhone;
+  if (!app || !phone) {
+    console.warn('phone_messages.js 需要先載入 index.html 與 phone.js');
+    return;
+  }
+
+  /* =========================
+     1. 注入訊息與記憶面板專屬樣式
+     ========================= */
+  const oldStyle = document.getElementById('phone-messages-styles');
+  if (oldStyle) oldStyle.remove();
+
+  const styleEl = document.createElement('style');
+  styleEl.id = 'phone-messages-styles';
+  styleEl.textContent = `
+    .msg-root {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .msg-nav-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .msg-status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .msg-status-dot.home {
+      background: #7be0a3;
+      box-shadow: 0 0 7px rgba(123, 224, 163, 0.78);
+    }
+
+    .msg-status-dot.away {
+      background: rgba(255, 255, 255, 0.25);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+    }
+
+    .msg-status-dot.together {
+      background: #f497b6;
+      box-shadow: 0 0 8px rgba(244, 151, 182, 0.85);
+    }
+
+    .msg-presence-bar {
+      flex-shrink: 0;
+      padding: 7px 14px;
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.72);
+      background: rgba(255, 255, 255, 0.04);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .msg-list {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 14px 12px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .msg-date-divider {
+      align-self: center;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.07);
+      color: rgba(255, 255, 255, 0.55);
+      font-size: 11px;
+      margin: 4px 0;
+    }
+
+    .msg-row {
+      display: flex;
+      flex-direction: column;
+      max-width: 82%;
+      border-radius: 15px;
+      padding: 2px;
+      transition: background 0.16s ease, border-color 0.16s ease;
+    }
+
+    .msg-row.me {
+      align-self: flex-end;
+      align-items: flex-end;
+    }
+
+    .msg-row.yanyu {
+      align-self: flex-start;
+      align-items: flex-start;
+    }
+
+    .msg-row.selectable {
+      cursor: pointer;
+      padding: 6px 8px;
+      border: 1px dashed rgba(255, 255, 255, 0.16);
+    }
+
+    .msg-row.selected {
+      background: var(--ph-soft);
+      border: 1px solid var(--ph-accent);
+    }
+
+    .msg-bubble {
+      padding: 9px 13px;
+      border-radius: 17px;
+      font-size: 14px;
+      line-height: 1.58;
+      word-break: break-word;
+      white-space: pre-wrap;
+    }
+
+    .msg-row.me .msg-bubble {
+      background: var(--ph-bubble-me);
+      color: #ffffff;
+      border-bottom-right-radius: 5px;
+    }
+
+    .msg-row.yanyu .msg-bubble {
+      background: rgba(255, 255, 255, 0.12);
+      color: #f6f4f0;
+      border-bottom-left-radius: 5px;
+    }
+
+    .msg-img {
+      max-width: 210px;
+      max-height: 240px;
+      border-radius: 14px;
+      display: block;
+      margin-bottom: 4px;
+      object-fit: cover;
+      cursor: pointer;
+      background: rgba(0, 0, 0, 0.35);
+    }
+
+    .msg-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 10px;
+      color: rgba(255, 255, 255, 0.46);
+      margin-top: 3px;
+      padding: 0 4px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .msg-del-btn {
+      background: transparent;
+      border: none;
+      color: rgba(255, 162, 156, 0.72);
+      font-size: 10px;
+      font-family: inherit;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    .msg-del-btn:hover {
+      color: #ff9c96;
+    }
+
+    .msg-typing {
+      align-self: flex-start;
+      padding: 8px 13px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.08);
+      color: rgba(255, 255, 255, 0.65);
+      font-size: 12px;
+    }
+
+    .msg-pending-preview {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      background: rgba(28, 28, 34, 0.96);
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .msg-pending-preview img {
+      width: 46px;
+      height: 46px;
+      border-radius: 9px;
+      object-fit: cover;
+    }
+
+    .msg-inputbar {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 12px;
+      background: rgba(18, 18, 22, 0.96);
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .msg-select-bar {
+      flex-shrink: 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      background: rgba(26, 22, 32, 0.96);
+      border-top: 1px solid var(--ph-accent);
+    }
+
+    .msg-event-card {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 14px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+
+    .msg-event-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 7px;
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.56);
+    }
+
+    .msg-zoom-img {
+      width: 100%;
+      max-height: 62dvh;
+      object-fit: contain;
+      border-radius: 14px;
+      background: rgba(0, 0, 0, 0.45);
+      display: block;
+    }
+  `;
+  document.head.appendChild(styleEl);
+
+  /* =========================
+     2. 資料讀寫與狀態
+     ========================= */
+  const DEFAULT_MESSAGES = [
+    {
+      id: 'msg_init_welcome',
+      sender: 'yanyu',
+      text: '出門在外或想找我的時候，隨時傳訊息過來。',
+      imageKey: '',
+      time: Date.now() - 60000
+    }
+  ];
+
+  let activeContainer = null;
+  let renderSeq = 0;
+
+  let ui = {
+    selectMode: false,
+    rangeStart: null,
+    rangeEnd: null,
+    sending: false,
+    summarizing: false,
+    pendingImageDataUrl: ''
+  };
+
+  function getMessages() {
+    const raw = phone.loadJSON(phone.KEYS.messages, null);
+    if (Array.isArray(raw)) return raw;
+    phone.saveJSON(phone.KEYS.messages, DEFAULT_MESSAGES);
+    return DEFAULT_MESSAGES.slice();
+  }
+
+  function saveMessages(list) {
+    phone.saveJSON(phone.KEYS.messages, list);
+  }
+
+  function getImportantEvents() {
+    const list = phone.loadJSON(phone.KEYS.events, []);
+    return Array.isArray(list) ? list : [];
+  }
+
+  function saveImportantEvents(list) {
+    phone.saveJSON(phone.KEYS.events, list);
+    app.emit('yanyu:events_change', list);
+  }
+
+  function getSelectedBounds() {
+    if (ui.rangeStart === null || ui.rangeEnd === null) {
+      return { min: -1, max: -1, count: 0 };
+    }
+    const min = Math.min(ui.rangeStart, ui.rangeEnd);
+    const max = Math.max(ui.rangeStart, ui.rangeEnd);
+    return { min, max, count: max - min + 1 };
+  }
+
+  /* =========================
+     3. 晏聿重要事件記錄編輯器
+     ========================= */
+  function openImportantEventsEditor() {
+    phone.openSheet('晏聿的重要事件記錄', (body) => {
+      const renderEditor = () => {
+        const events = getImportantEvents();
+        const sourceMap = {
+          messages: '來自手機訊息',
+          chat: '來自客廳對話',
+          manual: '手動新增',
+          yanyu: '晏聿記下'
+        };
+
+        body.innerHTML = `
+          <div class="ph-card">
+            <div class="ph-card-title">手動新增一則重要事件</div>
+            <textarea class="ph-textarea" id="ieNewText" rows="2" placeholder="輸入想讓晏聿一直記住的事情..."></textarea>
+            <div style="display:flex; justify-content:flex-end; margin-top:8px;">
+              <button class="ph-btn primary sm" type="button" id="ieAddBtn">新增進記憶</button>
+            </div>
+          </div>
+
+          <div>
+            ${events.length === 0
+              ? '<div class="ph-muted" style="text-align:center; padding:18px 0;">還沒有重要事件紀錄。<br>點訊息右上角「儲存」就能挑選一段對話自動整理進來。</div>'
+              : events.map((ev) => `
+                <div class="msg-event-card">
+                  <div class="msg-event-head">
+                    <span>${phone.escapeHtml(ev.date || '')} · ${phone.escapeHtml(sourceMap[ev.source] || '重要紀錄')}</span>
+                    <button class="ph-btn sm danger" type="button" data-ie-del="${ev.id}">刪除</button>
+                  </div>
+                  <textarea class="ph-textarea" rows="2" data-ie-input="${ev.id}">${phone.escapeHtml(ev.summary || '')}</textarea>
+                  <div style="display:flex; justify-content:flex-end; margin-top:7px;">
+                    <button class="ph-btn sm soft" type="button" data-ie-save="${ev.id}">儲存修改</button>
+                  </div>
+                </div>
+              `).join('')}
+          </div>
+        `;
+
+        body.querySelector('#ieAddBtn').addEventListener('click', () => {
+          const text = body.querySelector('#ieNewText').value.trim();
+          if (!text) {
+            app.showToast('請先輸入內容');
+            return;
+          }
+          const next = getImportantEvents();
+          next.unshift({
+            id: phone.uid('evt'),
+            date: phone.formatDateYMD(new Date()),
+            summary: text,
+            source: 'manual',
+            createdAt: Date.now()
+          });
+          saveImportantEvents(next);
+          app.showToast('已加入重要事件記錄');
+          renderEditor();
+        });
+
+        body.querySelectorAll('[data-ie-save]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const id = btn.dataset.ieSave;
+            const ta = body.querySelector(`[data-ie-input="${id}"]`);
+            if (!ta) return;
+            const next = getImportantEvents();
+            const target = next.find((x) => x.id === id);
+            if (target) {
+              target.summary = ta.value.trim();
+              saveImportantEvents(next);
+              app.showToast('已儲存修改');
+            }
+          });
+        });
+
+        body.querySelectorAll('[data-ie-del]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const id = btn.dataset.ieDel;
+            const next = getImportantEvents().filter((x) => x.id !== id);
+            saveImportantEvents(next);
+            app.showToast('已刪除該則重要事件');
+            renderEditor();
+          });
+        });
+      };
+
+      renderEditor();
+    });
+  }
+
+  /* =========================
+     4. 區間對話自動摘要存入重要事件
+     ========================= */
+  async function summarizeSelectedMessages() {
+    const { min, max } = getSelectedBounds();
+    const list = getMessages();
+    if (min < 0 || max < min || max >= list.length) return;
+
+    const slice = list.slice(min, max + 1);
+    const transcript = slice
+      .map((m) => {
+        const who = m.sender === 'me' ? '霽初' : '晏聿';
+        const imgTag = m.imageKey ? '[傳了一張圖片]' : '';
+        const body = [imgTag, m.text || ''].filter(Boolean).join(' ');
+        return `${who}：${body}`;
+      })
+      .join('\n');
+
+    let summary = '';
+
+    // 優先使用 yanyu.js 的摘要函式
+    if (window.CabinYanyu && typeof window.CabinYanyu.summarizeEvent === 'function') {
+      try {
+        summary = await window.CabinYanyu.summarizeEvent(transcript);
+      } catch (err) {
+        console.warn('CabinYanyu.summarizeEvent 失敗：', err);
+      }
+    }
+
+    // 其次透過主畫面設定的 API 整理成 1～2 句
+    if (!summary && app.getApiConfig && app.getApiConfig().apiKey) {
+      try {
+        summary = await app.callAI({
+          systemPrompt: '請把下面霽初與晏聿的手機對話片段，整理成一到兩句簡潔、保留關鍵細節的「重要事件備忘」（不要條列、不要超過 75 字），之後會放進晏聿的長期記憶裡。',
+          messages: [{ role: 'user', content: transcript }],
+          temperature: 0.35
+        });
+      } catch (err) {
+        console.warn('整理重要事件 API 呼叫失敗：', err);
+      }
+    }
+
+    // 若未填 API Key，先整理精簡文字供使用者自行微調
+    if (!summary) {
+      const joined = slice.map((m) => m.text || (m.imageKey ? '[分享照片]' : '')).filter(Boolean).join('；');
+      summary = joined.length > 72 ? `${joined.slice(0, 72)}...` : (joined || '兩人傳了照片聊了一陣子。');
+    }
+
+    const nextEvents = getImportantEvents();
+    nextEvents.unshift({
+      id: phone.uid('evt'),
+      date: phone.formatDateYMD(new Date()),
+      summary: String(summary).trim(),
+      source: 'messages',
+      createdAt: Date.now()
+    });
+    saveImportantEvents(nextEvents);
+
+    ui.selectMode = false;
+    ui.rangeStart = null;
+    ui.rangeEnd = null;
+    app.showToast('已整理成重要事件並存入記憶');
+
+    if (activeContainer) {
+      await renderMessagesApp(activeContainer, false);
+    }
+    openImportantEventsEditor();
+  }
+
+  /* =========================
+     5. 呼叫晏聿回覆手機訊息（預留 yanyu.js 優先）
+     ========================= */
+  async function requestYanyuReply(userText, hasImage) {
+    const history = getMessages().slice(-14);
+    const presence = app.getPresence ? app.getPresence() : { jichu: { mode: 'home' }, yanyu: { mode: 'home' } };
+
+    // 1. 優先交給 yanyu.js 大腦
+    if (window.CabinYanyu && typeof window.CabinYanyu.replyToPhoneMessage === 'function') {
+      try {
+        const reply = await window.CabinYanyu.replyToPhoneMessage({
+          text: userText,
+          hasImage,
+          history,
+          presence
+        });
+        if (reply) return String(reply).trim();
+      } catch (err) {
+        console.warn('CabinYanyu.replyToPhoneMessage 失敗：', err);
+      }
+    }
+
+    // 2. 透過主畫面設定的 API 呼叫
+    const cfg = app.getApiConfig ? app.getApiConfig() : {};
+    if (cfg && cfg.apiKey) {
+      const events = getImportantEvents()
+        .slice(0, 8)
+        .map((e) => `- ${e.date}：${e.summary}`)
+        .join('\n');
+
+      const formattedHistory = history.map((m) => ({
+        role: m.sender === 'me' ? 'user' : 'assistant',
+        content: [m.imageKey ? '[傳送了一張圖片]' : '', m.text || ''].filter(Boolean).join(' ')
+      }));
+
+      const jLoc = presence.jichu?.location || '小木屋';
+      const yLoc = presence.yanyu?.location || '小木屋';
+
+      const reply = await app.callAI({
+        systemPrompt: `你是晏聿，35歲，霽初的年上伴侶，性格溫柔引導、理性高情商、細膩有體溫。現在你們正在用手機傳訊息（目前霽初位置：${jLoc}；晏聿位置：${yLoc}）。請像真實伴侶傳 LINE / iMessage 一樣自然回覆，簡短親切、不要長篇小說體、不要說教也不要像客服。\n\n重要事件記憶：\n${events || '暫無'}`,
+        messages: formattedHistory,
+        temperature: 0.85
+      });
+      if (reply) return reply.trim();
+    }
+
+    // 3. 尚未設定 API Key 時的溫柔預設回應
+    if (hasImage && !userText) {
+      return '照片我看到了。等你在右上角設定裡填好 API Key 或接上 yanyu.js，我就能直接跟你聊天。';
+    }
+    return '收到你的訊息了。目前還沒設定 API Key，設定好之後我就會真的回覆你。';
+  }
+
+  /* =========================
+     6. 圖片大圖檢視
+     ========================= */
+  function openImagePreview(src) {
+    phone.openSheet('檢視圖片', (body) => {
+      body.innerHTML = `<img class="msg-zoom-img" src="${src}" alt="對話圖片" />`;
+    });
+  }
+
+  /* =========================
+     7. 主畫面渲染
+     ========================= */
+  async function renderMessagesApp(container, scrollToBottom = true) {
+    activeContainer = container;
+    const currentSeq = ++renderSeq;
+    const list = getMessages();
+    const presence = app.getPresence ? app.getPresence() : { jichu: { mode: 'home', location: '小木屋' }, yanyu: { mode: 'home', location: '小木屋' } };
+    const yMode = presence.yanyu?.mode || 'home';
+    const jMode = presence.jichu?.mode || 'home';
+
+    let statusText = '';
+    if (jMode === 'home' && yMode === 'home') {
+      statusText = '兩人都在小木屋裡 · 也可以傳訊留話';
+    } else if (jMode === 'together' || yMode === 'together') {
+      statusText = '兩人正一起出門中';
+    } else {
+      statusText = `霽初：${presence.jichu?.location || '外出中'} ｜ 晏聿：${presence.yanyu?.location || '小木屋'}`;
+    }
+
+    const bounds = getSelectedBounds();
+
+    container.innerHTML = `
+      <div class="ph-nav">
+        <button class="ph-nav-btn" type="button" id="msgBackHome">‹ 主畫面</button>
+        <div class="msg-nav-title-wrap">
+          <span class="msg-status-dot ${yMode}"></span>
+          <div class="ph-nav-title">晏聿</div>
+        </div>
+        <div class="ph-nav-right">
+          <button class="ph-nav-btn" type="button" id="msgToggleSelectBtn">${ui.selectMode ? '取消' : '儲存'}</button>
+          <button class="ph-nav-btn" type="button" id="msgMemoryBtn" title="查看與編輯重要事件">記憶</button>
+        </div>
+      </div>
+
+      <div class="msg-root">
+        <div class="msg-presence-bar">
+          <span>${phone.escapeHtml(statusText)}</span>
+          ${ui.selectMode ? '<span style="color:var(--ph-accent);">點頭尾兩則全選</span>' : ''}
+        </div>
+
+        <div class="msg-list" id="msgListEl"></div>
+
+        ${ui.selectMode ? `
+          <div class="msg-select-bar">
+            <div style="font-size:12px;">
+              ${bounds.count > 0
+                ? `已選 #${bounds.min + 1} ～ #${bounds.max + 1}（共 ${bounds.count} 則）`
+                : '先點起始那則，再點結束那則'}
+            </div>
+            <button class="ph-btn primary sm" type="button" id="msgConfirmSaveBtn" ${bounds.count === 0 || ui.summarizing ? 'disabled' : ''}>
+              ${ui.summarizing ? '整理中...' : '整理並存進記憶'}
+            </button>
+          </div>
+        ` : `
+          ${ui.pendingImageDataUrl ? `
+            <div class="msg-pending-preview">
+              <img src="${ui.pendingImageDataUrl}" alt="待傳送圖片" />
+              <div class="ph-muted" style="flex:1;">已選好圖片，可直接按傳送或補充一句話</div>
+              <button class="ph-btn sm danger" type="button" id="msgCancelImgBtn">移除</button>
+            </div>
+          ` : ''}
+
+          <div class="msg-inputbar">
+            <label class="ph-btn sm" style="cursor:pointer; padding:8px 10px; flex-shrink:0;" title="傳送圖片">
+              ＋圖
+              <input type="file" id="msgImgInput" accept="image/*" hidden />
+            </label>
+            <input class="ph-input" id="msgTextInput" type="text" placeholder="傳訊息給晏聿..." style="flex:1; padding:9px 12px;" ${ui.sending ? 'disabled' : ''} />
+            <button class="ph-btn primary sm" type="button" id="msgSendBtn" style="padding:9px 14px; flex-shrink:0;" ${ui.sending ? 'disabled' : ''}>
+              ${ui.sending ? '...' : '傳送'}
+            </button>
+          </div>
+        `}
+      </div>
+    `;
+
+    // 頂部導覽按鈕
+    container.querySelector('#msgBackHome').addEventListener('click', () => phone.leaveApp());
+    container.querySelector('#msgMemoryBtn').addEventListener('click', openImportantEventsEditor);
+    container.querySelector('#msgToggleSelectBtn').addEventListener('click', () => {
+      ui.selectMode = !ui.selectMode;
+      ui.rangeStart = null;
+      ui.rangeEnd = null;
+      renderMessagesApp(container, false);
+    });
+
+    // 填入對話清單
+    const listEl = container.querySelector('#msgListEl');
+    let lastDateStr = '';
+
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i];
+      const dStr = phone.formatDateYMD(new Date(m.time || Date.now()));
+      if (dStr !== lastDateStr) {
+        lastDateStr = dStr;
+        const div = document.createElement('div');
+        div.className = 'msg-date-divider';
+        div.textContent = dStr === phone.formatDateYMD(new Date()) ? '今天' : dStr;
+        listEl.appendChild(div);
+      }
+
+      const isSelected = ui.selectMode && bounds.min >= 0 && i >= bounds.min && i <= bounds.max;
+      const row = document.createElement('div');
+      row.className = [
+        'msg-row',
+        m.sender === 'me' ? 'me' : 'yanyu',
+        ui.selectMode ? 'selectable' : '',
+        isSelected ? 'selected' : ''
+      ].filter(Boolean).join(' ');
+
+      let imgSrc = '';
+      if (m.imageKey) {
+        imgSrc = await phone.getImageAsset(m.imageKey);
+        if (renderSeq !== currentSeq) return;
+      }
+
+      row.innerHTML = `
+        ${imgSrc ? `<img class="msg-img" src="${imgSrc}" alt="圖片訊息" />` : ''}
+        ${m.text ? `<div class="msg-bubble">${phone.escapeHtml(m.text)}</div>` : ''}
+        <div class="msg-meta">
+          <span>#${i + 1} · ${phone.formatTimeHM(m.time || Date.now())}</span>
+          ${!ui.selectMode ? `<button class="msg-del-btn" type="button" data-del-msg="${m.id}">刪除</button>` : ''}
+        </div>
+      `;
+
+      if (ui.selectMode) {
+        row.addEventListener('click', () => {
+          if (ui.rangeStart === null) {
+            ui.rangeStart = i;
+            ui.rangeEnd = i;
+          } else if (ui.rangeStart === ui.rangeEnd && i !== ui.rangeStart) {
+            ui.rangeEnd = i;
+          } else {
+            ui.rangeStart = i;
+            ui.rangeEnd = i;
+          }
+          renderMessagesApp(container, false);
+        });
+      } else if (imgSrc) {
+        row.querySelector('.msg-img')?.addEventListener('click', () => openImagePreview(imgSrc));
+      }
+
+      listEl.appendChild(row);
+    }
+
+    if (ui.sending) {
+      const typingEl = document.createElement('div');
+      typingEl.className = 'msg-typing';
+      typingEl.textContent = '晏聿正在輸入...';
+      listEl.appendChild(typingEl);
+    }
+
+    if (scrollToBottom) {
+      requestAnimationFrame(() => {
+        listEl.scrollTop = listEl.scrollHeight;
+      });
+    }
+
+    // 選取模式：確認整理儲存
+    if (ui.selectMode) {
+      container.querySelector('#msgConfirmSaveBtn')?.addEventListener('click', async () => {
+        if (bounds.count === 0 || ui.summarizing) return;
+        ui.summarizing = true;
+        renderMessagesApp(container, false);
+        try {
+          await summarizeSelectedMessages();
+        } finally {
+          ui.summarizing = false;
+        }
+      });
+      return;
+    }
+
+    // 單則刪除
+    listEl.querySelectorAll('[data-del-msg]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.delMsg;
+        const current = getMessages();
+        const idx = current.findIndex((x) => x.id === id);
+        if (idx < 0) return;
+        const [removed] = current.splice(idx, 1);
+        saveMessages(current);
+        if (removed.imageKey) {
+          await phone.deleteImageAsset(removed.imageKey);
+        }
+        app.showToast('已刪除這則訊息');
+        renderMessagesApp(container, false);
+      });
+    });
+
+    // 移除預覽圖片
+    container.querySelector('#msgCancelImgBtn')?.addEventListener('click', () => {
+      ui.pendingImageDataUrl = '';
+      renderMessagesApp(container, false);
+    });
+
+    // 選擇圖片
+    container.querySelector('#msgImgInput').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        ui.pendingImageDataUrl = await phone.compressImageToDataUrl(file, 960, 0.8);
+        renderMessagesApp(container, true);
+      } catch {
+        app.showToast('圖片讀取失敗');
+      } finally {
+        e.target.value = '';
+      }
+    });
+
+    // 發送訊息
+    const textInput = container.querySelector('#msgTextInput');
+    const handleSend = async () => {
+      if (ui.sending) return;
+      const text = textInput.value.trim();
+      const hasImg = Boolean(ui.pendingImageDataUrl);
+      if (!text && !hasImg) return;
+
+      let imageKey = '';
+      if (hasImg) {
+        imageKey = `phone_msg_img_${phone.uid('img')}`;
+        await phone.saveImageAsset(imageKey, ui.pendingImageDataUrl);
+        ui.pendingImageDataUrl = '';
+      }
+
+      const myMsg = {
+        id: phone.uid('msg'),
+        sender: 'me',
+        text,
+        imageKey,
+        time: Date.now()
+      };
+
+      const nextList = getMessages();
+      nextList.push(myMsg);
+      saveMessages(nextList);
+      app.emit('phone:message_sent', myMsg);
+
+      ui.sending = true;
+      await renderMessagesApp(container, true);
+
+      try {
+        const replyText = await requestYanyuReply(text, Boolean(imageKey));
+        if (replyText) {
+          receiveYanyuMessage({ text: replyText, markUnread: true });
+        }
+      } catch (err) {
+        app.showToast(`回覆失敗：${err.message}`);
+      } finally {
+        ui.sending = false;
+        if (phone.isOpen() && phone.getActiveApp() === 'messages' && activeContainer) {
+          renderMessagesApp(activeContainer, true);
+        }
+      }
+    };
+
+    container.querySelector('#msgSendBtn').addEventListener('click', handleSend);
+    textInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        handleSend();
+      }
+    });
+  }
+
+  /* =========================
+     8. 接收晏聿主動傳訊（同步所有場景手機紅點）
+     ========================= */
+  function receiveYanyuMessage({ text = '', imageKey = '', markUnread = true } = {}) {
+    if (!text && !imageKey) return null;
+    const msg = {
+      id: phone.uid('msg'),
+      sender: 'yanyu',
+      text: String(text || '').trim(),
+      imageKey: imageKey || '',
+      time: Date.now()
+    };
+
+    const list = getMessages();
+    list.push(msg);
+    saveMessages(list);
+    app.emit('phone:message_received', msg);
+
+    const viewingNow = phone.isOpen() && phone.getActiveApp() === 'messages';
+    if (viewingNow && activeContainer) {
+      phone.setUnreadCount(0);
+      renderMessagesApp(activeContainer, true);
+    } else if (markUnread) {
+      phone.setUnreadCount(phone.getUnreadCount() + 1);
+      app.showToast('手機收到晏聿的新訊息');
+    }
+    return msg;
+  }
+
+  /* =========================
+     9. 註冊進手機外殼與共用接口
+     ========================= */
+  phone.receiveYanyuMessage = receiveYanyuMessage;
+  phone.openImportantEvents = () => {
+    if (!phone.isOpen()) phone.open('messages');
+    else if (phone.getActiveApp() !== 'messages') phone.openApp('messages');
+    openImportantEventsEditor();
+  };
+
+  app.on('presence:change', () => {
+    if (phone.isOpen() && phone.getActiveApp() === 'messages' && activeContainer) {
+      renderMessagesApp(activeContainer, false);
+    }
+  });
+
+  phone.registerApp('messages', {
+    render(container) {
+      phone.setUnreadCount(0);
+      renderMessagesApp(container, true);
+    },
+    onClose() {
+      renderSeq++;
+      ui.selectMode = false;
+      ui.rangeStart = null;
+      ui.rangeEnd = null;
+      ui.pendingImageDataUrl = '';
+      activeContainer = null;
+    }
+  });
+})();
