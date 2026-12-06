@@ -8,15 +8,18 @@
   <title>小木屋</title>
   <style>
     :root {
-      --bg-dark: #140f0c;
-      --glass-bg: rgba(28, 21, 17, 0.72);
-      --glass-border: rgba(246, 214, 173, 0.22);
-      --warm-text: #f5eadc;
-      --warm-muted: #c8b6a2;
+      --bg-dark: #130e0b;
+      --pill-bg: rgba(20, 15, 12, 0.56);
+      --pill-bg-hover: rgba(34, 25, 19, 0.78);
+      --pill-border: rgba(250, 226, 196, 0.16);
+      --warm-text: #f6ece0;
+      --warm-muted: #c6b5a2;
       --accent: #e5a967;
       --accent-soft: rgba(229, 169, 103, 0.22);
+      --status-home: #7be0a3;
+      --status-away: rgba(240, 226, 210, 0.22);
+      --status-together: #f497b6;
       --danger: #d97a6c;
-      --radius: 14px;
       --safe-top: env(safe-area-inset-top, 0px);
       --safe-bottom: env(safe-area-inset-bottom, 0px);
     }
@@ -39,7 +42,6 @@
       -webkit-user-select: none;
     }
 
-    /* 寬螢幕背後的柔焦底色 */
     .ambient-backdrop {
       position: fixed;
       inset: -20px;
@@ -74,7 +76,7 @@
       cursor: grabbing;
     }
 
-    /* 舞台鎖定原圖比例，確保所有熱區與光影不跑版 */
+    /* 舞台鎖定原圖比例，確保所有熱區與室內外光影對齊 */
     .scene-stage {
       position: relative;
       flex: 0 0 auto;
@@ -115,76 +117,34 @@
       display: none;
     }
 
-    /* 窗外天氣與天色層：自然羽化邊緣，不再有硬切方塊感 */
-    .window-fx-layer {
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      z-index: 3;
-      overflow: hidden;
-      -webkit-mask-image: radial-gradient(ellipse 21% 31% at 48.5% 34%, #000 56%, rgba(0, 0, 0, 0.55) 78%, transparent 100%);
-      mask-image: radial-gradient(ellipse 21% 31% at 48.5% 34%, #000 56%, rgba(0, 0, 0, 0.55) 78%, transparent 100%);
-    }
-
-    .window-tint {
-      position: absolute;
-      inset: 0;
-      mix-blend-mode: multiply;
-      transition: background 1.2s ease, opacity 1.2s ease;
-    }
-
-    .window-glow {
-      position: absolute;
-      inset: 0;
-      mix-blend-mode: soft-light;
-      transition: background 1.2s ease, opacity 1.2s ease;
-    }
-
-    #weatherCanvas {
+    /* 室內開燈與窗外時間光影分離層（SVG 柔焦遮罩） */
+    .lighting-svg {
       position: absolute;
       inset: 0;
       width: 100%;
       height: 100%;
+      pointer-events: none;
+      z-index: 3;
     }
 
-    /* 整間小木屋隨時間慢慢變暗的光影層 */
-    .room-dark-layer {
+    .lighting-svg rect {
+      transition: opacity 0.7s ease, fill 0.7s ease;
+    }
+
+    /* 窗外天氣粒子層（柔焦羽化邊緣） */
+    .weather-layer {
       position: absolute;
       inset: 0;
       pointer-events: none;
       z-index: 4;
-      transition: background 0.8s ease, opacity 0.8s ease;
+      -webkit-mask-image: radial-gradient(ellipse 20% 29% at 49% 33%, #000 54%, rgba(0, 0, 0, 0.5) 78%, transparent 100%);
+      mask-image: radial-gradient(ellipse 20% 29% at 49% 33%, #000 54%, rgba(0, 0, 0, 0.5) 78%, transparent 100%);
     }
 
-    /* 落地燈開啟後的暖黃微光層 */
-    .lamp-glow-layer {
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      z-index: 5;
-      opacity: 0;
-      transition: opacity 0.65s ease;
-    }
-
-    .lamp-glow-layer.on {
-      opacity: 1;
-    }
-
-    .lamp-glow-core {
-      position: absolute;
-      inset: 0;
-      mix-blend-mode: screen;
-      background:
-        radial-gradient(ellipse 14% 16% at 88.2% 46.5%, rgba(255, 224, 166, 0.34) 0%, rgba(255, 192, 112, 0.16) 45%, transparent 78%),
-        radial-gradient(ellipse 34% 38% at 84% 58%, rgba(255, 188, 108, 0.22) 0%, rgba(235, 152, 74, 0.09) 52%, transparent 82%);
-    }
-
-    .lamp-glow-ambient {
-      position: absolute;
-      inset: 0;
-      mix-blend-mode: soft-light;
-      background:
-        radial-gradient(circle at 86% 52%, rgba(255, 206, 134, 0.42) 0%, rgba(242, 172, 92, 0.18) 46%, rgba(210, 136, 68, 0.06) 78%, transparent 100%);
+    #weatherCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
     }
 
     /* 家具互動熱區 */
@@ -196,60 +156,48 @@
       cursor: pointer;
       padding: 0;
       border-radius: 12px;
-      transition: background 0.25s ease, box-shadow 0.25s ease;
+      transition: background 0.25s ease;
     }
 
     .hotspot:hover,
     .hotspot:focus-visible {
       outline: none;
-      background: rgba(255, 224, 178, 0.07);
-      box-shadow: inset 0 0 0 1px rgba(246, 214, 173, 0.24);
+      background: rgba(255, 224, 178, 0.05);
     }
 
-    /* 淡淡的呼吸暖光點 */
     .hotspot-dot {
       position: absolute;
       left: 50%;
       top: 50%;
       transform: translate(-50%, -50%);
-      width: 11px;
-      height: 11px;
+      width: 9px;
+      height: 9px;
       border-radius: 50%;
-      background: rgba(255, 232, 195, 0.85);
-      box-shadow: 0 0 0 0 rgba(245, 194, 128, 0.55), 0 0 10px rgba(255, 214, 150, 0.78);
-      animation: softPulse 3s infinite ease-in-out;
+      background: rgba(255, 236, 206, 0.84);
+      box-shadow: 0 0 0 0 rgba(245, 194, 128, 0.5), 0 0 10px rgba(255, 214, 150, 0.75);
+      animation: softPulse 3.2s infinite ease-in-out;
       pointer-events: none;
-      transition: opacity 0.25s ease, background 0.3s ease;
-    }
-
-    .hotspot.lamp-on .hotspot-dot {
-      background: #ffe7b8;
-      box-shadow: 0 0 0 0 rgba(255, 208, 126, 0.75), 0 0 14px rgba(255, 198, 108, 0.95);
+      transition: opacity 0.25s ease;
     }
 
     .hotspot-label {
       position: absolute;
       left: 50%;
-      top: calc(50% + 14px);
+      top: calc(50% + 13px);
       transform: translateX(-50%);
       white-space: nowrap;
-      font-size: 12px;
-      letter-spacing: 0.06em;
+      font-size: 11px;
+      letter-spacing: 0.08em;
       color: var(--warm-text);
-      background: rgba(24, 17, 13, 0.72);
-      border: 1px solid rgba(246, 214, 173, 0.25);
-      padding: 3px 9px;
+      background: rgba(20, 15, 12, 0.62);
+      border: 1px solid rgba(250, 226, 196, 0.2);
+      padding: 2px 9px;
       border-radius: 999px;
-      backdrop-filter: blur(6px);
-      -webkit-backdrop-filter: blur(6px);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
       pointer-events: none;
-      opacity: 0.88;
-      transition: opacity 0.25s ease, border-color 0.25s ease;
-    }
-
-    .hotspot.lamp-on .hotspot-label {
-      border-color: rgba(240, 186, 114, 0.62);
-      color: #fff3dd;
+      opacity: 0.86;
+      transition: opacity 0.25s ease;
     }
 
     body.hide-hints .hotspot-dot,
@@ -258,19 +206,58 @@
     }
 
     body.hide-hints .hotspot:hover .hotspot-label {
-      opacity: 0.9;
+      opacity: 0.88;
     }
 
     @keyframes softPulse {
       0%, 100% {
-        box-shadow: 0 0 0 0 rgba(245, 194, 128, 0.55), 0 0 10px rgba(255, 214, 150, 0.75);
+        box-shadow: 0 0 0 0 rgba(245, 194, 128, 0.5), 0 0 9px rgba(255, 214, 150, 0.7);
       }
       50% {
-        box-shadow: 0 0 0 8px rgba(245, 194, 128, 0), 0 0 15px rgba(255, 214, 150, 0.9);
+        box-shadow: 0 0 0 7px rgba(245, 194, 128, 0), 0 0 14px rgba(255, 214, 150, 0.85);
       }
     }
 
-    /* 書櫃最左側「進入房間」專屬按鈕 */
+    /* 落地燈小巧開關按鈕（只是一顆低調精緻的按鈕，點了控制整個房間開燈） */
+    .lamp-switch-btn {
+      position: absolute;
+      left: 88.2%;
+      top: 47.5%;
+      transform: translate(-50%, -50%);
+      z-index: 7;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 1px solid var(--pill-border);
+      background: rgba(20, 15, 12, 0.58);
+      color: rgba(245, 232, 216, 0.72);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+      transition: all 0.3s ease;
+    }
+
+    .lamp-switch-btn:hover {
+      background: rgba(38, 28, 21, 0.82);
+      border-color: rgba(246, 214, 173, 0.45);
+    }
+
+    .lamp-switch-btn:active {
+      transform: translate(-50%, -50%) scale(0.93);
+    }
+
+    .lamp-switch-btn.on {
+      border-color: rgba(245, 198, 128, 0.72);
+      background: rgba(62, 43, 24, 0.78);
+      color: #ffe2a8;
+      box-shadow: 0 0 16px rgba(240, 184, 102, 0.35);
+    }
+
+    /* 書櫃最左側「進入房間」按鈕 */
     .room-door-btn {
       position: absolute;
       left: 1.4%;
@@ -283,26 +270,30 @@
       gap: 4px;
       padding: 10px 7px;
       border-radius: 999px;
-      border: 1px solid var(--glass-border);
-      background: rgba(24, 17, 13, 0.72);
+      border: 1px solid var(--pill-border);
+      background: var(--pill-bg);
       color: var(--warm-text);
-      font-size: 12px;
-      letter-spacing: 0.1em;
+      font-size: 11px;
+      letter-spacing: 0.12em;
       writing-mode: vertical-rl;
       cursor: pointer;
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.38);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.34);
       transition: transform 0.2s ease, background 0.2s ease, border-color 0.2s ease;
     }
 
     .room-door-btn:hover {
-      background: rgba(45, 32, 23, 0.86);
-      border-color: var(--accent);
+      background: var(--pill-bg-hover);
+      border-color: rgba(229, 169, 103, 0.5);
       transform: translateY(-50%) translateX(-2px);
     }
 
-    /* 固定在畫面頂部的工具列 */
+    /* =========================
+       頂部極簡氣泡列
+       左：現在時間 -> 晏聿狀態 -> 霽初狀態
+       右：聊天 -> 環境音 -> 設定（從右邊開始：設定、環境音、聊天）
+       ========================= */
     .top-hud {
       position: fixed;
       top: calc(12px + var(--safe-top));
@@ -311,87 +302,141 @@
       z-index: 20;
       display: flex;
       justify-content: space-between;
-      align-items: flex-start;
+      align-items: center;
       gap: 8px;
       pointer-events: none;
     }
 
     .hud-group {
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       pointer-events: auto;
     }
 
-    .hud-btn {
+    .pill-btn {
       position: relative;
+      height: 34px;
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 6px;
-      padding: 8px 13px;
+      padding: 0 11px;
       border-radius: 999px;
-      border: 1px solid var(--glass-border);
-      background: var(--glass-bg);
+      border: 1px solid var(--pill-border);
+      background: var(--pill-bg);
       color: var(--warm-text);
-      font-size: 13px;
+      font-size: 12px;
       font-family: inherit;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.05em;
       cursor: pointer;
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
       transition: background 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
     }
 
-    .hud-btn:hover {
-      background: rgba(46, 34, 26, 0.86);
-      border-color: rgba(229, 169, 103, 0.55);
+    .pill-btn:hover {
+      background: var(--pill-bg-hover);
+      border-color: rgba(250, 226, 196, 0.34);
     }
 
-    .hud-btn:active {
-      transform: scale(0.96);
+    .pill-btn:active {
+      transform: scale(0.95);
     }
 
-    .hud-btn.icon-only {
-      padding: 8px 11px;
+    .pill-btn.time-pill {
+      padding: 0 11px;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.06em;
+      font-size: 12px;
+      color: #f8efe4;
     }
 
-    .hud-btn.active {
-      border-color: var(--accent);
-      background: rgba(68, 46, 28, 0.82);
+    .pill-btn.icon-pill {
+      width: 34px;
+      height: 34px;
+      padding: 0;
     }
 
-    .badge-dot {
-      display: none;
-      min-width: 16px;
+    .pill-btn.active {
+      border-color: rgba(229, 169, 103, 0.65);
+      background: rgba(56, 39, 24, 0.74);
+      color: #ffe7c2;
+    }
+
+    .pill-btn svg {
+      width: 16px;
       height: 16px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    /* 狀態指示燈（綠燈在家 / 暗掉不在家 / 粉色一起出門） */
+    .status-light {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      transition: background 0.35s ease, box-shadow 0.35s ease, border-color 0.35s ease;
+    }
+
+    .status-light.home {
+      background: var(--status-home);
+      box-shadow: 0 0 8px rgba(123, 224, 163, 0.78);
+    }
+
+    .status-light.away {
+      background: var(--status-away);
+      box-shadow: inset 0 0 0 1px rgba(255, 240, 225, 0.22);
+    }
+
+    .status-light.together {
+      background: var(--status-together);
+      box-shadow: 0 0 9px rgba(244, 151, 182, 0.85);
+    }
+
+    /* 聊天未讀小點 */
+    .badge-dot {
+      position: absolute;
+      top: -2px;
+      right: -2px;
+      display: none;
+      min-width: 15px;
+      height: 15px;
       padding: 0 4px;
       border-radius: 999px;
       background: var(--danger);
       color: #fff;
-      font-size: 10px;
-      line-height: 16px;
+      font-size: 9px;
+      line-height: 15px;
       text-align: center;
       font-weight: 600;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
     }
 
     .badge-dot.show {
       display: inline-block;
     }
 
-    .audio-pulse {
-      width: 7px;
-      height: 7px;
+    /* 環境音播放中呼吸點 */
+    .audio-dot {
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      width: 5px;
+      height: 5px;
       border-radius: 50%;
-      background: #8fd694;
+      background: var(--status-home);
+      box-shadow: 0 0 6px var(--status-home);
       display: none;
-      box-shadow: 0 0 8px #8fd694;
     }
 
-    .audio-pulse.playing {
-      display: inline-block;
-      animation: softPulse 1.8s infinite;
+    .pill-btn.audio-playing .audio-dot {
+      display: block;
     }
 
     .scroll-hint {
@@ -400,13 +445,13 @@
       left: 50%;
       transform: translateX(-50%);
       z-index: 15;
-      padding: 6px 14px;
+      padding: 5px 13px;
       border-radius: 999px;
-      background: rgba(24, 17, 13, 0.68);
-      border: 1px solid var(--glass-border);
+      background: rgba(20, 15, 12, 0.62);
+      border: 1px solid var(--pill-border);
       color: var(--warm-muted);
-      font-size: 12px;
-      letter-spacing: 0.06em;
+      font-size: 11px;
+      letter-spacing: 0.08em;
       pointer-events: none;
       opacity: 0;
       transition: opacity 0.6s ease;
@@ -416,14 +461,14 @@
       opacity: 1;
     }
 
-    /* 通用彈窗遮罩 */
+    /* 通用彈窗 */
     .modal-backdrop {
       position: fixed;
       inset: 0;
       z-index: 50;
-      background: rgba(10, 7, 5, 0.66);
-      backdrop-filter: blur(6px);
-      -webkit-backdrop-filter: blur(6px);
+      background: rgba(10, 7, 5, 0.62);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
       display: none;
       align-items: center;
       justify-content: center;
@@ -435,14 +480,14 @@
     }
 
     .modal-card {
-      width: min(460px, 100%);
+      width: min(440px, 100%);
       max-height: 86dvh;
       display: flex;
       flex-direction: column;
-      background: rgba(31, 23, 18, 0.94);
-      border: 1px solid var(--glass-border);
-      border-radius: 18px;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+      background: rgba(27, 20, 16, 0.94);
+      border: 1px solid rgba(250, 226, 196, 0.18);
+      border-radius: 20px;
+      box-shadow: 0 24px 56px rgba(0, 0, 0, 0.56);
       overflow: hidden;
     }
 
@@ -467,32 +512,32 @@
       align-items: center;
       justify-content: space-between;
       padding: 14px 18px;
-      border-bottom: 1px solid rgba(246, 214, 173, 0.14);
+      border-bottom: 1px solid rgba(250, 226, 196, 0.11);
       flex-shrink: 0;
     }
 
     .modal-title {
       margin: 0;
-      font-size: 16px;
+      font-size: 15px;
       font-weight: 500;
-      letter-spacing: 0.06em;
+      letter-spacing: 0.08em;
       color: var(--warm-text);
     }
 
     .close-btn {
-      width: 32px;
-      height: 32px;
+      width: 30px;
+      height: 30px;
       border-radius: 50%;
-      border: 1px solid rgba(246, 214, 173, 0.2);
-      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(250, 226, 196, 0.16);
+      background: rgba(255, 255, 255, 0.04);
       color: var(--warm-text);
-      font-size: 18px;
+      font-size: 17px;
       line-height: 1;
       cursor: pointer;
     }
 
     .close-btn:hover {
-      background: rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.12);
     }
 
     .modal-body {
@@ -502,11 +547,10 @@
       flex: 1;
     }
 
-    /* 表單元件 */
     .section-block {
-      margin-bottom: 20px;
+      margin-bottom: 18px;
       padding-bottom: 18px;
-      border-bottom: 1px solid rgba(246, 214, 173, 0.12);
+      border-bottom: 1px solid rgba(250, 226, 196, 0.1);
     }
 
     .section-block:last-child {
@@ -516,10 +560,10 @@
     }
 
     .section-title {
-      font-size: 13px;
+      font-size: 12px;
       color: var(--accent);
-      letter-spacing: 0.08em;
-      margin: 0 0 12px 0;
+      letter-spacing: 0.1em;
+      margin: 0 0 11px 0;
     }
 
     .field {
@@ -537,8 +581,8 @@
       width: 100%;
       padding: 10px 12px;
       border-radius: 10px;
-      border: 1px solid rgba(246, 214, 173, 0.22);
-      background: rgba(15, 11, 8, 0.65);
+      border: 1px solid rgba(250, 226, 196, 0.18);
+      background: rgba(14, 10, 8, 0.65);
       color: var(--warm-text);
       font-size: 14px;
       font-family: inherit;
@@ -559,8 +603,8 @@
     .btn {
       padding: 9px 14px;
       border-radius: 10px;
-      border: 1px solid var(--glass-border);
-      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(250, 226, 196, 0.18);
+      background: rgba(255, 255, 255, 0.05);
       color: var(--warm-text);
       font-size: 13px;
       font-family: inherit;
@@ -569,29 +613,95 @@
     }
 
     .btn:hover {
-      background: rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.11);
     }
 
     .btn.primary {
-      background: rgba(229, 169, 103, 0.22);
-      border-color: var(--accent);
-      color: #fff2e0;
+      background: rgba(229, 169, 103, 0.2);
+      border-color: rgba(229, 169, 103, 0.72);
+      color: #fff3e2;
     }
 
     .btn.primary:hover {
-      background: rgba(229, 169, 103, 0.34);
+      background: rgba(229, 169, 103, 0.32);
     }
 
     .btn.danger {
-      border-color: rgba(217, 122, 108, 0.45);
+      border-color: rgba(217, 122, 108, 0.42);
       color: #f3b2a8;
     }
 
     .hint-text {
       font-size: 12px;
       color: var(--warm-muted);
-      line-height: 1.6;
+      line-height: 1.65;
       margin: 6px 0 0 0;
+    }
+
+    /* 霽初狀態選擇卡片 */
+    .status-choice-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .status-choice-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 13px 14px;
+      border-radius: 14px;
+      border: 1px solid rgba(250, 226, 196, 0.14);
+      background: rgba(15, 11, 8, 0.52);
+      color: var(--warm-text);
+      text-align: left;
+      font-family: inherit;
+      cursor: pointer;
+      transition: background 0.2s ease, border-color 0.2s ease;
+    }
+
+    .status-choice-btn:hover {
+      background: rgba(42, 30, 22, 0.65);
+    }
+
+    .status-choice-btn.active {
+      border-color: rgba(229, 169, 103, 0.68);
+      background: rgba(54, 38, 25, 0.62);
+    }
+
+    .status-choice-left {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+    }
+
+    .status-choice-title {
+      font-size: 14px;
+      letter-spacing: 0.04em;
+    }
+
+    .status-choice-sub {
+      font-size: 12px;
+      color: var(--warm-muted);
+      margin-top: 2px;
+    }
+
+    .status-summary-card {
+      padding: 14px;
+      border-radius: 14px;
+      background: rgba(15, 11, 8, 0.52);
+      border: 1px solid rgba(250, 226, 196, 0.14);
+      margin-bottom: 14px;
+    }
+
+    .status-summary-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      margin-bottom: 6px;
     }
 
     .chip-grid {
@@ -603,7 +713,7 @@
     .chip-btn {
       padding: 9px 8px;
       border-radius: 10px;
-      border: 1px solid rgba(246, 214, 173, 0.2);
+      border: 1px solid rgba(250, 226, 196, 0.16);
       background: rgba(255, 255, 255, 0.04);
       color: var(--warm-text);
       font-size: 13px;
@@ -623,7 +733,7 @@
       padding: 10px 12px;
       border-radius: 10px;
       background: rgba(16, 12, 9, 0.5);
-      border: 1px solid rgba(246, 214, 173, 0.14);
+      border: 1px solid rgba(250, 226, 196, 0.12);
     }
 
     .time-slider-header {
@@ -661,7 +771,7 @@
       padding: 12px;
       border-radius: 12px;
       background: rgba(16, 12, 9, 0.56);
-      border: 1px solid rgba(246, 214, 173, 0.16);
+      border: 1px solid rgba(250, 226, 196, 0.14);
     }
 
     .audio-item.playing {
@@ -685,14 +795,14 @@
     }
 
     .audio-play-btn {
-      width: 34px;
-      height: 34px;
+      width: 32px;
+      height: 32px;
       flex-shrink: 0;
       border-radius: 50%;
-      border: 1px solid var(--glass-border);
-      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(250, 226, 196, 0.2);
+      background: rgba(255, 255, 255, 0.06);
       color: var(--warm-text);
-      font-size: 13px;
+      font-size: 12px;
       cursor: pointer;
     }
 
@@ -740,9 +850,10 @@
 
     .placeholder-box {
       text-align: center;
-      padding: 28px 14px;
+      padding: 24px 12px;
       color: var(--warm-muted);
       line-height: 1.8;
+      font-size: 14px;
     }
 
     .placeholder-box code {
@@ -753,7 +864,7 @@
       background: rgba(229, 169, 103, 0.16);
       color: var(--accent);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 13px;
+      font-size: 12px;
     }
 
     .toast {
@@ -762,12 +873,13 @@
       left: 50%;
       transform: translateX(-50%) translateY(12px);
       z-index: 90;
-      padding: 9px 16px;
+      padding: 8px 16px;
       border-radius: 999px;
-      background: rgba(28, 20, 15, 0.94);
-      border: 1px solid var(--accent);
+      background: rgba(24, 18, 14, 0.94);
+      border: 1px solid rgba(229, 169, 103, 0.65);
       color: var(--warm-text);
-      font-size: 13px;
+      font-size: 12px;
+      letter-spacing: 0.04em;
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.25s ease, transform 0.25s ease;
@@ -778,10 +890,22 @@
       transform: translateX(-50%) translateY(0);
     }
 
-    @media (max-width: 560px) {
-      .hud-btn {
-        padding: 7px 10px;
-        font-size: 12px;
+    @media (max-width: 400px) {
+      .top-hud {
+        left: 10px;
+        right: 10px;
+      }
+      .hud-group {
+        gap: 5px;
+      }
+      .pill-btn {
+        height: 32px;
+        padding: 0 9px;
+        font-size: 11px;
+      }
+      .pill-btn.icon-pill {
+        width: 32px;
+        height: 32px;
       }
     }
   </style>
@@ -789,28 +913,48 @@
 <body>
   <div class="ambient-backdrop" id="ambientBackdrop"></div>
 
-  <!-- 頂部功能列 -->
+  <!-- 頂部極簡氣泡列 -->
   <header class="top-hud">
+    <!-- 左邊開始：現在時間 -> 晏聿狀態 -> 霽初狀態 -->
     <div class="hud-group">
-      <button class="hud-btn" id="btnStatus" type="button">
-        <span>晏聿狀態</span>
+      <button class="pill-btn time-pill" id="btnClock" type="button" title="點此調整天色與天氣">
+        <span id="clockText">--:--</span>
       </button>
-      <button class="hud-btn" id="btnChat" type="button">
-        <span>和晏聿說話</span>
-        <span class="badge-dot" id="chatUnreadBadge">0</span>
+
+      <button class="pill-btn" id="btnYanyuStatus" type="button" aria-label="晏聿的狀態">
+        <span class="status-light home" id="yanyuLight"></span>
+        <span>晏聿</span>
       </button>
-      <button class="hud-btn" id="btnOutside" type="button">
-        <span>出門</span>
+
+      <button class="pill-btn" id="btnJichuStatus" type="button" aria-label="霽初的狀態">
+        <span class="status-light home" id="jichuLight"></span>
+        <span>霽初</span>
       </button>
     </div>
 
+    <!-- 右邊開始：設定 -> 環境音 -> 聊天 -->
     <div class="hud-group">
-      <button class="hud-btn" id="btnAudio" type="button">
-        <span class="audio-pulse" id="audioPulse"></span>
-        <span>環境音</span>
+      <button class="pill-btn icon-pill" id="btnChat" type="button" aria-label="和晏聿聊天" title="和晏聿說話">
+        <svg viewBox="0 0 24 24">
+          <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
+        </svg>
+        <span class="badge-dot" id="chatUnreadBadge">0</span>
       </button>
-      <button class="hud-btn icon-only" id="btnSettings" type="button" aria-label="設定">
-        <span>⚙</span>
+
+      <button class="pill-btn icon-pill" id="btnAudio" type="button" aria-label="環境音" title="環境音">
+        <svg viewBox="0 0 24 24">
+          <path d="M9 18V5l12-2v13"/>
+          <circle cx="6" cy="18" r="3"/>
+          <circle cx="18" cy="16" r="3"/>
+        </svg>
+        <span class="audio-dot"></span>
+      </button>
+
+      <button class="pill-btn icon-pill" id="btnSettings" type="button" aria-label="設定" title="設定">
+        <svg viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
       </button>
     </div>
   </header>
@@ -822,28 +966,65 @@
 
       <div class="empty-bg-hint hidden" id="emptyBgHint">
         <div>還沒有放主畫面照片</div>
-        <div style="font-size:13px;">點右上角「⚙ 設定」就能直接放照片，或把圖片命名為 bg.jpg 放進同資料夾</div>
+        <div style="font-size:13px;">點右上角設定就能直接放照片，或把圖片命名為 bg.jpg 放進同資料夾</div>
       </div>
 
-      <!-- 窗戶柔焦天色 + 天氣粒子層 -->
-      <div class="window-fx-layer" id="windowFxLayer">
-        <div class="window-tint" id="windowTint"></div>
-        <div class="window-glow" id="windowGlow"></div>
+      <!-- 室內開燈與窗外天色分離 SVG 層：開燈時整間屋內微亮暖光，窗外保持當前時間亮度 -->
+      <svg class="lighting-svg" viewBox="0 0 1000 750" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <filter id="windowSoftBlur" x="-15%" y="-15%" width="130%" height="130%">
+            <feGaussianBlur stdDeviation="16" />
+          </filter>
+
+          <!-- 窗外遮罩（只涵蓋中央落地窗玻璃，邊緣柔焦） -->
+          <mask id="maskWindowOnly">
+            <rect width="1000" height="750" fill="black" />
+            <polygon
+              points="498,18 575,98 618,205 654,340 662,452 322,452 328,336 368,202 424,98"
+              fill="white"
+              filter="url(#windowSoftBlur)"
+            />
+          </mask>
+
+          <!-- 室內遮罩（涵蓋整間屋子，排除窗外玻璃） -->
+          <mask id="maskIndoorOnly">
+            <rect width="1000" height="750" fill="white" />
+            <polygon
+              points="498,18 575,98 618,205 654,340 662,452 322,452 328,336 368,202 424,98"
+              fill="black"
+              filter="url(#windowSoftBlur)"
+            />
+          </mask>
+        </defs>
+
+        <!-- 室內隨時間變暗層（開燈時會大幅淡出，讓整間房間像開燈一樣亮起來） -->
+        <rect id="svgIndoorDark" width="1000" height="750" fill="rgb(10,12,22)" opacity="0" mask="url(#maskIndoorOnly)" />
+        <!-- 室內開燈後的整室柔和暖光 -->
+        <rect id="svgIndoorWarmSoft" width="1000" height="750" fill="#ffbe73" opacity="0" style="mix-blend-mode: soft-light;" mask="url(#maskIndoorOnly)" />
+        <rect id="svgIndoorWarmLift" width="1000" height="750" fill="#ffd9a6" opacity="0" style="mix-blend-mode: screen;" mask="url(#maskIndoorOnly)" />
+
+        <!-- 窗外亮度與天色層（不受室內開燈影響，永遠保持當前時間的亮度） -->
+        <rect id="svgWindowDark" width="1000" height="750" fill="rgb(8,14,30)" opacity="0" style="mix-blend-mode: multiply;" mask="url(#maskWindowOnly)" />
+        <rect id="svgWindowTint" width="1000" height="750" fill="#ffae68" opacity="0" style="mix-blend-mode: soft-light;" mask="url(#maskWindowOnly)" />
+      </svg>
+
+      <!-- 窗外天氣粒子 -->
+      <div class="weather-layer">
         <canvas id="weatherCanvas"></canvas>
-      </div>
-
-      <!-- 整間木屋隨時間漸暗的光影層 -->
-      <div class="room-dark-layer" id="roomDarkLayer"></div>
-
-      <!-- 右邊落地燈開燈後的暖光微亮層 -->
-      <div class="lamp-glow-layer" id="lampGlowLayer">
-        <div class="lamp-glow-core"></div>
-        <div class="lamp-glow-ambient"></div>
       </div>
 
       <!-- 書櫃最左邊：進入房間 -->
       <button class="room-door-btn" id="btnEnterBedroom" type="button" data-module="bedroom">
         ← 進入房間
+      </button>
+
+      <!-- 右邊落地燈小按鈕（點一下開關整個房間的暖燈） -->
+      <button class="lamp-switch-btn" id="btnFloorLamp" type="button" aria-label="開關室內暖燈" title="開關房間暖燈">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 18h6"/>
+          <path d="M10 22h4"/>
+          <path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>
+        </svg>
       </button>
 
       <!-- 家具互動熱區 -->
@@ -854,7 +1035,7 @@
       </button>
 
       <button class="hotspot" type="button" id="btnWindow"
-        style="left: 36%; top: 16%; width: 25%; height: 36%;" aria-label="窗戶與天氣">
+        style="left: 36%; top: 16%; width: 25%; height: 35%;" aria-label="窗戶與天氣">
         <span class="hotspot-dot"></span>
         <span class="hotspot-label" id="windowBadgeLabel">窗戶 · 晴朗</span>
       </button>
@@ -876,17 +1057,67 @@
         <span class="hotspot-dot"></span>
         <span class="hotspot-label">閱讀區</span>
       </button>
-
-      <!-- 右邊落地燈開關 -->
-      <button class="hotspot" type="button" id="btnFloorLamp"
-        style="left: 82.5%; top: 38%; width: 12.5%; height: 21%;" aria-label="落地燈開關">
-        <span class="hotspot-dot"></span>
-        <span class="hotspot-label" id="lampBadgeLabel">落地燈 · 關</span>
-      </button>
     </div>
   </main>
 
   <div class="scroll-hint" id="scrollHint">← 左右滑動看看屋內 →</div>
+
+  <!-- 霽初狀態與出門選擇彈窗 -->
+  <div class="modal-backdrop" id="jichuModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title">霽初的狀態</h2>
+        <button class="close-btn" type="button" data-close="jichuModal">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="status-summary-card">
+          <div class="status-summary-head">
+            <span class="status-light home" id="jichuModalLight"></span>
+            <strong id="jichuModalStateText" style="font-weight:500;">正在小木屋裡</strong>
+          </div>
+          <div class="hint-text" id="jichuModalSubText" style="margin:0;">選擇要待在家裡，還是出門走走。</div>
+        </div>
+
+        <div class="status-choice-list">
+          <button class="status-choice-btn" type="button" data-jichu-mode="home">
+            <div class="status-choice-left">
+              <span class="status-light home"></span>
+              <div>
+                <div class="status-choice-title">待在小木屋裡</div>
+                <div class="status-choice-sub">綠燈 · 在家休息、看書或陪水母</div>
+              </div>
+            </div>
+          </button>
+
+          <button class="status-choice-btn" type="button" data-jichu-mode="away">
+            <div class="status-choice-left">
+              <span class="status-light away"></span>
+              <div>
+                <div class="status-choice-title">一個人出門</div>
+                <div class="status-choice-sub">燈暗 · 自己出去辦事或逛逛</div>
+              </div>
+            </div>
+          </button>
+
+          <button class="status-choice-btn" type="button" data-jichu-mode="together">
+            <div class="status-choice-left">
+              <span class="status-light together"></span>
+              <div>
+                <div class="status-choice-title">跟晏聿一起出門</div>
+                <div class="status-choice-sub">粉燈 · 兩人狀態同步，一起出門約會</div>
+              </div>
+            </div>
+          </button>
+        </div>
+
+        <div style="margin-top:14px; display:flex; justify-content:flex-end;">
+          <button class="btn primary" type="button" id="btnOpenOutsideFromJichu" style="display:none;">
+            前往出門畫面
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- 設定彈窗 -->
   <div class="modal-backdrop" id="settingsModal">
@@ -948,7 +1179,7 @@
             <button class="btn primary" type="button" id="btnSaveApi">儲存 API 設定</button>
             <button class="btn" type="button" id="btnTestApi">測試連線</button>
           </div>
-          <p class="hint-text" id="apiStatusText">設定只會儲存在你的裝置本機，不會上傳到任何地方，之後所有模組都能共用這個接口。</p>
+          <p class="hint-text" id="apiStatusText">設定只會儲存在你的裝置本機，之後所有模組都能共用這個接口。</p>
         </div>
       </div>
     </div>
@@ -963,7 +1194,7 @@
       </div>
       <div class="modal-body">
         <div class="section-block">
-          <h3 class="section-title">屋內外時間光線</h3>
+          <h3 class="section-title">時間光線</h3>
           <div class="chip-grid" id="timeModeGrid">
             <button class="chip-btn" type="button" data-time="auto">自動隨時間</button>
             <button class="chip-btn" type="button" data-time="morning">清晨</button>
@@ -974,7 +1205,7 @@
 
           <div class="time-slider-box">
             <div class="time-slider-header">
-              <span>手動滑動看天色變化</span>
+              <span>手動滑動預覽天色</span>
               <span id="timeSliderLabel">15:00</span>
             </div>
             <input type="range" id="timeSlider" min="0" max="1439" step="5" value="900" />
@@ -1028,7 +1259,7 @@
 
         <div class="audio-list" id="audioList"></div>
         <p class="hint-text" style="margin-top:14px;">
-          可同時疊播多條環境音。播放時已啟用媒體鎖屏控制，切換頁面或鎖定螢幕都會繼續播放（iPhone 請用側邊音量鍵微調總音量）。
+          可同時疊播多條環境音。播放時已啟用鎖屏控制，切換頁面或鎖定螢幕都會繼續播放。
         </p>
       </div>
     </div>
@@ -1137,7 +1368,7 @@
         btn.addEventListener('click', () => closeModal(btn.dataset.close));
       });
 
-      ['settingsModal', 'weatherModal', 'audioModal'].forEach((id) => {
+      ['settingsModal', 'weatherModal', 'audioModal', 'jichuModal'].forEach((id) => {
         const el = document.getElementById(id);
         el.addEventListener('click', (e) => {
           if (e.target === el) closeModal(id);
@@ -1172,7 +1403,7 @@
 
         if (viewport.scrollWidth > viewport.clientWidth + 20) {
           scrollHint.classList.add('show');
-          setTimeout(() => scrollHint.classList.remove('show'), 3600);
+          setTimeout(() => scrollHint.classList.remove('show'), 3400);
         }
       }
 
@@ -1275,14 +1506,132 @@
       });
 
       /* =========================
-         4. 連續時間光影 + 柔焦天氣 + 落地燈開關
+         4. 晏聿 & 霽初 在家/出門狀態燈系統
+            mode: 'home' (綠燈) | 'away' (暗掉) | 'together' (粉燈)
          ========================= */
-      const windowTint = document.getElementById('windowTint');
-      const windowGlow = document.getElementById('windowGlow');
-      const roomDarkLayer = document.getElementById('roomDarkLayer');
-      const lampGlowLayer = document.getElementById('lampGlowLayer');
+      const yanyuLightEl = document.getElementById('yanyuLight');
+      const jichuLightEl = document.getElementById('jichuLight');
+      const jichuModalLight = document.getElementById('jichuModalLight');
+      const jichuModalStateText = document.getElementById('jichuModalStateText');
+      const jichuModalSubText = document.getElementById('jichuModalSubText');
+      const btnOpenOutsideFromJichu = document.getElementById('btnOpenOutsideFromJichu');
+
+      let presenceState = (() => {
+        try {
+          return Object.assign(
+            {
+              yanyu: { mode: 'home', activity: '正在屋裡看書，桌邊放著一杯剛泡好的茶。', location: '小木屋' },
+              jichu: { mode: 'home', location: '小木屋' }
+            },
+            JSON.parse(localStorage.getItem('cabin_presence_state') || '{}')
+          );
+        } catch {
+          return {
+            yanyu: { mode: 'home', activity: '正在屋裡看書，桌邊放著一杯剛泡好的茶。', location: '小木屋' },
+            jichu: { mode: 'home', location: '小木屋' }
+          };
+        }
+      })();
+
+      function applyLightClass(el, mode) {
+        if (!el) return;
+        el.classList.remove('home', 'away', 'together');
+        el.classList.add(['home', 'away', 'together'].includes(mode) ? mode : 'home');
+      }
+
+      function renderPresenceUI(emitEvent = true) {
+        const yMode = presenceState.yanyu.mode;
+        const jMode = presenceState.jichu.mode;
+
+        applyLightClass(yanyuLightEl, yMode);
+        applyLightClass(jichuLightEl, jMode);
+        applyLightClass(jichuModalLight, jMode);
+
+        const jTextMap = {
+          home: ['正在小木屋裡', '待在家裡休息，隨時都可以換個心情出門。'],
+          away: ['正一個人出門在外', '目前自己在外頭走走，回到屋裡再切回綠燈。'],
+          together: ['正和晏聿一起出門', '你們兩人的狀態已同步亮起粉色燈。']
+        };
+        const [title, sub] = jTextMap[jMode] || jTextMap.home;
+        jichuModalStateText.textContent = title;
+        jichuModalSubText.textContent = sub;
+
+        document.querySelectorAll('[data-jichu-mode]').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.jichuMode === jMode);
+        });
+
+        btnOpenOutsideFromJichu.style.display = jMode === 'home' ? 'none' : 'inline-block';
+        localStorage.setItem('cabin_presence_state', JSON.stringify(presenceState));
+
+        if (emitEvent && window.CabinApp) {
+          window.CabinApp.emit('presence:change', JSON.parse(JSON.stringify(presenceState)));
+        }
+      }
+
+      function setJichuMode(mode, triggerOutside = false) {
+        const prevJichuMode = presenceState.jichu.mode;
+        presenceState.jichu.mode = mode;
+
+        if (mode === 'together') {
+          presenceState.jichu.location = '和晏聿出門中';
+          presenceState.yanyu.mode = 'together';
+          presenceState.yanyu.location = '和霽初一起出門';
+          presenceState.yanyu.activity = '正陪著霽初在外面散步。';
+        } else if (mode === 'away') {
+          presenceState.jichu.location = '獨自出門中';
+          if (prevJichuMode === 'together' && presenceState.yanyu.mode === 'together') {
+            presenceState.yanyu.mode = 'home';
+            presenceState.yanyu.location = '小木屋';
+          }
+        } else {
+          presenceState.jichu.location = '小木屋';
+          if (prevJichuMode === 'together' && presenceState.yanyu.mode === 'together') {
+            presenceState.yanyu.mode = 'home';
+            presenceState.yanyu.location = '小木屋';
+            presenceState.yanyu.activity = '剛回到屋裡，正在整理外套。';
+          }
+        }
+
+        renderPresenceUI(true);
+
+        if (triggerOutside && mode !== 'home') {
+          if (registeredModules.has('outside')) {
+            closeModal('jichuModal');
+            openModule('outside', { mode });
+          } else {
+            showToast(mode === 'together' ? '已切換為和晏聿一起出門（待連接 outside.js）' : '已切換為一個人出門（待連接 outside.js）');
+          }
+        } else {
+          showToast('已回到小木屋');
+        }
+      }
+
+      document.getElementById('btnJichuStatus').addEventListener('click', () => {
+        renderPresenceUI(false);
+        openModal('jichuModal');
+      });
+
+      document.querySelectorAll('[data-jichu-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          setJichuMode(btn.dataset.jichuMode, true);
+        });
+      });
+
+      btnOpenOutsideFromJichu.addEventListener('click', () => {
+        closeModal('jichuModal');
+        openModule('outside', { mode: presenceState.jichu.mode });
+      });
+
+      /* =========================
+         5. 時鐘、室內開燈 & 窗外連續光影天氣
+         ========================= */
+      const clockText = document.getElementById('clockText');
+      const svgIndoorDark = document.getElementById('svgIndoorDark');
+      const svgIndoorWarmSoft = document.getElementById('svgIndoorWarmSoft');
+      const svgIndoorWarmLift = document.getElementById('svgIndoorWarmLift');
+      const svgWindowDark = document.getElementById('svgWindowDark');
+      const svgWindowTint = document.getElementById('svgWindowTint');
       const btnFloorLamp = document.getElementById('btnFloorLamp');
-      const lampBadgeLabel = document.getElementById('lampBadgeLabel');
       const weatherCanvas = document.getElementById('weatherCanvas');
       const weatherCtx = weatherCanvas.getContext('2d');
       const windowBadgeLabel = document.getElementById('windowBadgeLabel');
@@ -1333,19 +1682,26 @@
         return 'night';
       }
 
-      // 24 小時平滑光影關鍵幀（自動隨時間一點一點變暗）
+      function updateRealClock() {
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        clockText.textContent = envState.timeMode === 'auto' ? `${hh}:${mm}` : formatMinutes(getCurrentMinutes());
+      }
+
+      // 24 小時平滑光影關鍵幀
       const LIGHTING_STOPS = [
-        { h: 0.0,  roomDark: 0.64, r: 10, g: 12, b: 22, winDark: 0.56, winGlow: [20, 32, 68, 0.12] },
-        { h: 5.0,  roomDark: 0.58, r: 12, g: 15, b: 28, winDark: 0.48, winGlow: [40, 56, 98, 0.14] },
-        { h: 6.5,  roomDark: 0.28, r: 28, g: 24, b: 32, winDark: 0.16, winGlow: [255, 206, 152, 0.24] },
-        { h: 8.5,  roomDark: 0.06, r: 24, g: 20, b: 18, winDark: 0.02, winGlow: [255, 232, 196, 0.12] },
-        { h: 12.0, roomDark: 0.00, r: 18, g: 14, b: 12, winDark: 0.00, winGlow: [255, 244, 224, 0.05] },
-        { h: 15.0, roomDark: 0.06, r: 22, g: 16, b: 12, winDark: 0.04, winGlow: [255, 222, 178, 0.10] },
-        { h: 16.8, roomDark: 0.20, r: 30, g: 18, b: 14, winDark: 0.14, winGlow: [252, 168, 96, 0.28] },
-        { h: 18.0, roomDark: 0.36, r: 24, g: 14, b: 18, winDark: 0.28, winGlow: [236, 126, 78, 0.32] },
-        { h: 19.3, roomDark: 0.52, r: 14, g: 13, b: 22, winDark: 0.44, winGlow: [64, 52, 92, 0.18] },
-        { h: 21.0, roomDark: 0.62, r: 10, g: 12, b: 22, winDark: 0.54, winGlow: [24, 36, 70, 0.12] },
-        { h: 24.0, roomDark: 0.64, r: 10, g: 12, b: 22, winDark: 0.56, winGlow: [20, 32, 68, 0.12] }
+        { h: 0.0,  roomDark: 0.68, r: 10, g: 12, b: 22, winDark: 0.64, winTint: [34, 52, 102, 0.14] },
+        { h: 5.0,  roomDark: 0.60, r: 12, g: 15, b: 28, winDark: 0.54, winTint: [52, 70, 118, 0.16] },
+        { h: 6.5,  roomDark: 0.28, r: 26, g: 22, b: 30, winDark: 0.18, winTint: [255, 206, 152, 0.24] },
+        { h: 8.5,  roomDark: 0.05, r: 24, g: 20, b: 18, winDark: 0.02, winTint: [255, 232, 196, 0.10] },
+        { h: 12.0, roomDark: 0.00, r: 18, g: 14, b: 12, winDark: 0.00, winTint: [255, 244, 224, 0.00] },
+        { h: 15.0, roomDark: 0.06, r: 22, g: 16, b: 12, winDark: 0.04, winTint: [255, 222, 178, 0.08] },
+        { h: 16.8, roomDark: 0.22, r: 28, g: 18, b: 14, winDark: 0.18, winTint: [252, 162, 92, 0.26] },
+        { h: 18.0, roomDark: 0.40, r: 22, g: 14, b: 18, winDark: 0.34, winTint: [236, 122, 74, 0.30] },
+        { h: 19.3, roomDark: 0.56, r: 14, g: 13, b: 22, winDark: 0.50, winTint: [64, 54, 96, 0.18] },
+        { h: 21.0, roomDark: 0.66, r: 10, g: 12, b: 22, winDark: 0.62, winTint: [34, 52, 102, 0.14] },
+        { h: 24.0, roomDark: 0.68, r: 10, g: 12, b: 22, winDark: 0.64, winTint: [34, 52, 102, 0.14] }
       ];
 
       function lerp(a, b, t) {
@@ -1365,23 +1721,16 @@
               g: Math.round(lerp(a.g, b.g, t)),
               b: Math.round(lerp(a.b, b.b, t)),
               winDark: lerp(a.winDark, b.winDark, t),
-              winGlow: [
-                Math.round(lerp(a.winGlow[0], b.winGlow[0], t)),
-                Math.round(lerp(a.winGlow[1], b.winGlow[1], t)),
-                Math.round(lerp(a.winGlow[2], b.winGlow[2], t)),
-                lerp(a.winGlow[3], b.winGlow[3], t)
+              winTint: [
+                Math.round(lerp(a.winTint[0], b.winTint[0], t)),
+                Math.round(lerp(a.winTint[1], b.winTint[1], t)),
+                Math.round(lerp(a.winTint[2], b.winTint[2], t)),
+                lerp(a.winTint[3], b.winTint[3], t)
               ]
             };
           }
         }
         return LIGHTING_STOPS[0];
-      }
-
-      function applyLampUI() {
-        lampGlowLayer.classList.toggle('on', lampOn);
-        btnFloorLamp.classList.toggle('lamp-on', lampOn);
-        lampBadgeLabel.textContent = lampOn ? '落地燈 · 開' : '落地燈 · 關';
-        localStorage.setItem('cabin_lamp_on', String(lampOn));
       }
 
       function applyEnvironment(emitEvent = true) {
@@ -1390,35 +1739,41 @@
         const weather = envState.weather;
         const light = sampleLighting(mins / 60);
 
-        // 下雨或起霧時窗外稍微再沉一點點
         const weatherDimBonus = weather === 'rain' ? 0.08 : (weather === 'fog' ? 0.04 : 0);
-        const finalRoomDark = Math.min(0.72, light.roomDark + weatherDimBonus * 0.6);
-        const finalWinDark = Math.min(0.68, light.winDark + weatherDimBonus);
+        const baseRoomDark = Math.min(0.74, light.roomDark + weatherDimBonus * 0.5);
+        const finalWinDark = Math.min(0.72, light.winDark + weatherDimBonus);
 
-        // 窗外柔焦著色（只加深或微調色溫，絕不產生灰白貼紙塊）
-        windowTint.style.background = `linear-gradient(180deg, rgba(16, 26, 48, ${finalWinDark.toFixed(3)}) 0%, rgba(22, 30, 48, ${(finalWinDark * 0.72).toFixed(3)}) 100%)`;
-        const [gr, gg, gb, ga] = light.winGlow;
-        windowGlow.style.background = `linear-gradient(180deg, rgba(${gr}, ${gg}, ${gb}, ${(ga * 0.5).toFixed(3)}) 0%, rgba(${gr}, ${gg}, ${gb}, ${ga.toFixed(3)}) 100%)`;
+        // 1. 窗外亮度永遠跟隨當前時間（不因室內開燈改變）
+        svgWindowDark.setAttribute('fill', `rgb(${Math.max(6, light.r - 2)}, ${Math.max(10, light.g)}, ${Math.max(22, light.b + 6)})`);
+        svgWindowDark.setAttribute('opacity', finalWinDark.toFixed(3));
+        const [tr, tg, tb, ta] = light.winTint;
+        svgWindowTint.setAttribute('fill', `rgb(${tr}, ${tg}, ${tb})`);
+        svgWindowTint.setAttribute('opacity', ta.toFixed(3));
 
-        // 整間木屋的變暗層；如果落地燈有開，右邊燈罩周圍會被暖光柔和照開
+        // 2. 室內亮度：沒開燈隨時間變暗；開燈時整間屋內像開了暖燈一樣微亮
+        svgIndoorDark.setAttribute('fill', `rgb(${light.r}, ${light.g}, ${light.b})`);
         if (lampOn) {
-          const nearLampDark = Math.max(0, finalRoomDark * 0.24);
-          const midRoomDark = Math.max(0, finalRoomDark * 0.62);
-          const farRoomDark = Math.max(0, finalRoomDark * 0.86);
-          roomDarkLayer.style.background = `radial-gradient(ellipse 68% 72% at 86% 52%, rgba(${light.r}, ${light.g}, ${light.b}, ${nearLampDark.toFixed(3)}) 0%, rgba(${light.r}, ${light.g}, ${light.b}, ${midRoomDark.toFixed(3)}) 52%, rgba(${light.r}, ${light.g}, ${light.b}, ${farRoomDark.toFixed(3)}) 100%)`;
+          // 即使在深夜開燈，屋內也會柔和亮起，但保留一點夜晚應有的溫柔沉靜感
+          const litRoomDark = Math.max(0, baseRoomDark * 0.24);
+          svgIndoorDark.setAttribute('opacity', litRoomDark.toFixed(3));
+          svgIndoorWarmSoft.setAttribute('opacity', (0.20 + baseRoomDark * 0.26).toFixed(3));
+          svgIndoorWarmLift.setAttribute('opacity', (0.04 + baseRoomDark * 0.09).toFixed(3));
         } else {
-          roomDarkLayer.style.background = `rgba(${light.r}, ${light.g}, ${light.b}, ${finalRoomDark.toFixed(3)})`;
+          svgIndoorDark.setAttribute('opacity', baseRoomDark.toFixed(3));
+          svgIndoorWarmSoft.setAttribute('opacity', '0');
+          svgIndoorWarmLift.setAttribute('opacity', '0');
         }
 
-        // 落地燈的暖光感在室內越暗時越有層次，白天則維持淡淡的微光
-        lampGlowLayer.style.opacity = lampOn ? (0.45 + finalRoomDark * 0.85).toFixed(2) : '0';
+        btnFloorLamp.classList.toggle('on', lampOn);
+        localStorage.setItem('cabin_lamp_on', String(lampOn));
 
         windowBadgeLabel.textContent = `窗戶 · ${TIME_NAMES[slot]} · ${WEATHER_NAMES[weather]}`;
         timeSlider.value = Math.round(mins);
         timeSliderLabel.textContent = formatMinutes(mins);
+        updateRealClock();
 
         if (envState.timeMode === 'auto') {
-          timeCurrentInfo.textContent = `目前為自動模式（${formatMinutes(mins)}，屋內光線會隨時間慢慢變化）`;
+          timeCurrentInfo.textContent = `目前為自動模式（${formatMinutes(mins)}，屋內外光線會隨時間慢慢變化）`;
         } else if (envState.timeMode === 'custom') {
           timeCurrentInfo.textContent = `目前為手動預覽時間：${formatMinutes(mins)}（${TIME_NAMES[slot]}）`;
         } else {
@@ -1447,12 +1802,12 @@
 
       btnFloorLamp.addEventListener('click', () => {
         lampOn = !lampOn;
-        applyLampUI();
         applyEnvironment(true);
-        showToast(lampOn ? '打開了落地燈，屋裡暖了起來' : '關上了落地燈');
+        showToast(lampOn ? '屋裡開燈了' : '關上了房裡的燈');
       });
 
       document.getElementById('btnWindow').addEventListener('click', () => openModal('weatherModal'));
+      document.getElementById('btnClock').addEventListener('click', () => openModal('weatherModal'));
 
       document.getElementById('timeModeGrid').addEventListener('click', (e) => {
         const btn = e.target.closest('[data-time]');
@@ -1474,7 +1829,7 @@
         applyEnvironment();
       });
 
-      // 天氣粒子動畫（細緻且只在窗景區域自然飄落）
+      // 天氣粒子動畫
       let particles = [];
       let weatherW = 300;
       let weatherH = 300;
@@ -1491,27 +1846,27 @@
       function resetWeatherParticles() {
         particles = [];
         const w = envState.weather;
-        const minX = weatherW * 0.27;
-        const maxX = weatherW * 0.70;
-        const maxY = weatherH * 0.64;
+        const minX = weatherW * 0.29;
+        const maxX = weatherW * 0.68;
+        const maxY = weatherH * 0.62;
 
         if (w === 'rain') {
-          for (let i = 0; i < 72; i++) {
+          for (let i = 0; i < 68; i++) {
             particles.push({
               x: minX + Math.random() * (maxX - minX),
               y: Math.random() * maxY,
               len: 9 + Math.random() * 13,
-              vx: -1.2 - Math.random() * 0.7,
-              vy: 8.5 + Math.random() * 5.5,
+              vx: -1.1 - Math.random() * 0.7,
+              vy: 8.5 + Math.random() * 5.2,
               a: 0.2 + Math.random() * 0.28
             });
           }
         } else if (w === 'snow') {
-          for (let i = 0; i < 58; i++) {
+          for (let i = 0; i < 56; i++) {
             particles.push({
               x: minX + Math.random() * (maxX - minX),
               y: Math.random() * maxY,
-              r: 1.1 + Math.random() * 2.2,
+              r: 1.1 + Math.random() * 2.1,
               vx: -0.35 + Math.random() * 0.7,
               vy: 0.55 + Math.random() * 1.0,
               phase: Math.random() * Math.PI * 2,
@@ -1522,17 +1877,17 @@
           for (let i = 0; i < 7; i++) {
             particles.push({
               x: minX + Math.random() * (maxX - minX),
-              y: weatherH * (0.18 + Math.random() * 0.38),
-              r: weatherW * (0.08 + Math.random() * 0.07),
+              y: weatherH * (0.18 + Math.random() * 0.36),
+              r: weatherW * (0.08 + Math.random() * 0.06),
               vx: 0.12 + Math.random() * 0.16,
-              a: 0.08 + Math.random() * 0.08
+              a: 0.07 + Math.random() * 0.08
             });
           }
         } else {
           for (let i = 0; i < 24; i++) {
             particles.push({
               x: minX + Math.random() * (maxX - minX),
-              y: weatherH * (0.05 + Math.random() * 0.36),
+              y: weatherH * (0.05 + Math.random() * 0.34),
               r: 0.7 + Math.random() * 1.2,
               phase: Math.random() * Math.PI * 2,
               speed: 0.015 + Math.random() * 0.02
@@ -1545,9 +1900,9 @@
         weatherCtx.clearRect(0, 0, weatherW, weatherH);
         const w = envState.weather;
         const slot = getSlotFromMinutes(getCurrentMinutes());
-        const minX = weatherW * 0.27;
-        const maxX = weatherW * 0.70;
-        const maxY = weatherH * 0.64;
+        const minX = weatherW * 0.29;
+        const maxX = weatherW * 0.68;
+        const maxY = weatherH * 0.62;
 
         if (w === 'rain') {
           weatherCtx.lineWidth = 1.0;
@@ -1604,17 +1959,16 @@
         requestAnimationFrame(renderWeatherFrame);
       }
 
-      // 每分鐘自動平滑更新屋內外光影
       setInterval(() => {
+        updateRealClock();
         if (envState.timeMode === 'auto') applyEnvironment(false);
-      }, 60000);
+      }, 30000);
 
       /* =========================
-         5. 環境音系統（多軌疊播 + 切頁鎖屏續播）
+         6. 環境音系統（多軌疊播 + 鎖屏續播）
          ========================= */
       const audioPool = document.getElementById('audioPool');
       const audioListEl = document.getElementById('audioList');
-      const audioPulse = document.getElementById('audioPulse');
       const btnAudio = document.getElementById('btnAudio');
 
       const trackMap = new Map();
@@ -1626,7 +1980,7 @@
           if (!item.audioEl.paused) playingNames.push(item.meta.name);
         }
         const isAnyPlaying = playingNames.length > 0;
-        audioPulse.classList.toggle('playing', isAnyPlaying);
+        btnAudio.classList.toggle('audio-playing', isAnyPlaying);
         btnAudio.classList.toggle('active', isAnyPlaying);
 
         if ('mediaSession' in navigator) {
@@ -1830,7 +2184,7 @@
       });
 
       /* =========================
-         6. API 設定與共用呼叫接口
+         7. API 設定與共用呼叫接口
          ========================= */
       const apiProviderEl = document.getElementById('apiProvider');
       const apiKeyEl = document.getElementById('apiKey');
@@ -1953,7 +2307,7 @@
       });
 
       /* =========================
-         7. 外部模組統一掛載核心（CabinApp）
+         8. 外部模組統一掛載核心（CabinApp）
          ========================= */
       const MODULE_META = {
         bookshelf: { title: '書櫃', file: 'bookshelf.js' },
@@ -1990,6 +2344,26 @@
         moduleHeader.style.display = 'flex';
       }
 
+      function renderDefaultYanyuStatus(container) {
+        const y = presenceState.yanyu;
+        const labelMap = { home: '在家', away: '不在家', together: '正和你一起出門' };
+        container.innerHTML = `
+          <div class="status-summary-card">
+            <div class="status-summary-head">
+              <span class="status-light ${y.mode}"></span>
+              <strong style="font-weight:500;">晏聿 · ${labelMap[y.mode] || '在家'}</strong>
+            </div>
+            <div style="font-size:13px; color:var(--warm-text); line-height:1.7; margin-top:6px;">
+              ${y.activity || '安靜地待在屋裡。'}
+            </div>
+            <div class="hint-text" style="margin-top:8px;">地點：${y.location || '小木屋'}</div>
+          </div>
+          <div class="placeholder-box" style="padding:12px 6px;">
+            之後接上 <code>yanyu.js</code> 與 <code>status.js</code> 後，這裡會自動同步晏聿的行程、所在地與即時狀態。
+          </div>
+        `;
+      }
+
       function openModule(name, params = {}) {
         closeCurrentModule();
         const fallback = MODULE_META[name] || { title: name, file: `${name}.js` };
@@ -2013,12 +2387,16 @@
           }
         } else {
           moduleModal.classList.add('open');
-          moduleMount.innerHTML = `
-            <div class="placeholder-box">
-              這裡之後會連接 <code>${fallback.file}</code>。<br>
-              等這個檔案放進 GitHub 同一個資料夾後，點這裡就會自動打開。
-            </div>
-          `;
+          if (name === 'status') {
+            renderDefaultYanyuStatus(moduleMount);
+          } else {
+            moduleMount.innerHTML = `
+              <div class="placeholder-box">
+                這裡之後會連接 <code>${fallback.file}</code>。<br>
+                等這個檔案放進 GitHub 同一個資料夾後，點這裡就會自動打開。
+              </div>
+            `;
+          }
         }
       }
 
@@ -2032,9 +2410,8 @@
       document.querySelectorAll('[data-module]').forEach((el) => {
         el.addEventListener('click', () => openModule(el.dataset.module));
       });
-      document.getElementById('btnStatus').addEventListener('click', () => openModule('status'));
+      document.getElementById('btnYanyuStatus').addEventListener('click', () => openModule('status'));
       document.getElementById('btnChat').addEventListener('click', () => openModule('chat'));
-      document.getElementById('btnOutside').addEventListener('click', () => openModule('outside'));
 
       window.CabinApp = {
         registerModule(name, handler) {
@@ -2050,8 +2427,24 @@
         },
         setLampState(next) {
           lampOn = Boolean(next);
-          applyLampUI();
           applyEnvironment(true);
+        },
+        getPresence() {
+          return JSON.parse(JSON.stringify(presenceState));
+        },
+        setYanyuPresence({ mode, activity, location } = {}) {
+          if (mode && ['home', 'away', 'together'].includes(mode)) {
+            presenceState.yanyu.mode = mode;
+            if (mode === 'together') presenceState.jichu.mode = 'together';
+          }
+          if (typeof activity === 'string') presenceState.yanyu.activity = activity;
+          if (typeof location === 'string') presenceState.yanyu.location = location;
+          renderPresenceUI(true);
+        },
+        setJichuPresence(mode, triggerOutside = false) {
+          if (['home', 'away', 'together'].includes(mode)) {
+            setJichuMode(mode, triggerOutside);
+          }
         },
         setUnreadCount(count) {
           const badge = document.getElementById('chatUnreadBadge');
@@ -2073,11 +2466,11 @@
       };
 
       /* =========================
-         8. 初始化啟動
+         9. 初始化啟動
          ========================= */
       loadSavedBackground();
       loadSavedAudios();
-      applyLampUI();
+      renderPresenceUI(false);
       applyEnvironment(false);
       resizeWeatherCanvas();
       renderWeatherFrame();
