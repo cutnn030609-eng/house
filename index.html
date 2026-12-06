@@ -118,7 +118,7 @@
       display: none;
     }
 
-    /* 純 CSS 輕量天色與暖燈光影層（零 SVG 模糊濾鏡，不發燙） */
+    /* 純 CSS 輕量天色與暖燈光影層 */
     .atmosphere-layer {
       position: absolute;
       inset: 0;
@@ -139,7 +139,7 @@
       opacity: 0;
     }
 
-    /* 窗外天氣粒子層（Canvas 原生 clip 裁切） */
+    /* 窗外天氣粒子層 */
     .weather-layer {
       position: absolute;
       left: 28%;
@@ -174,7 +174,6 @@
       background: rgba(255, 224, 178, 0.05);
     }
 
-    /* 純 GPU 加速光點呼吸 */
     .hotspot-dot {
       position: absolute;
       left: 50%;
@@ -312,7 +311,6 @@
       pointer-events: none;
     }
 
-    /* 房間與睡覺畫面時保持頂部氣泡列可見 */
     body.keep-top-hud .top-hud {
       z-index: 65;
     }
@@ -1065,7 +1063,7 @@
               <span class="status-light sleeping"></span>
               <div>
                 <div class="status-choice-title">在房間睡覺</div>
-                <div class="status-choice-sub">月光藍 · 進房間休息，晏聿也會放輕動作</div>
+                <div class="status-choice-sub">月光藍 · 進房間休息，與晏聿作息各自獨立</div>
               </div>
             </div>
           </button>
@@ -1603,7 +1601,6 @@
             presenceState.yanyu.location = '小木屋 · 客廳';
           }
         } else if (mode === 'sleeping') {
-          // 只切換霽初自己的狀態，不強制把晏聿拖去睡覺
           presenceState.jichu.location = '小木屋 · 房間';
         } else {
           presenceState.jichu.location = activeModuleName === 'bedroom' ? '小木屋 · 房間' : '小木屋 · 客廳';
@@ -1613,23 +1610,6 @@
             presenceState.yanyu.activity = '剛回到屋裡，正在整理外套。';
           }
         }
-
-        renderPresenceUI(true);
-
-        if (triggerOutside && (mode === 'away' || mode === 'together')) {
-          if (registeredModules.has('outside')) {
-            closeModal('jichuModal');
-            openModule('outside', { mode });
-          } else {
-            showToast(mode === 'together' ? '已切換為和晏聿一起出門（待連接 outside.js）' : '已切換為一個人出門（待連接 outside.js）');
-          }
-        } else if (mode === 'sleeping') {
-          closeModal('jichuModal');
-          showToast('已切換為睡覺中');
-        } else {
-          showToast('已回到小木屋');
-        }
-      }
 
         renderPresenceUI(true);
 
@@ -1861,7 +1841,6 @@
         applyEnvironment();
       });
 
-      // 天氣粒子動畫（Canvas 原生 clip 裁切窗戶形狀 + 需要時才跑）
       let particles = [];
       let weatherW = 240;
       let weatherH = 240;
@@ -2414,7 +2393,6 @@
         moduleHeader.style.display = 'flex';
         document.body.classList.remove('keep-top-hud');
 
-        // 從房間退回客廳時，自動把霽初位置切回客廳
         if (prevName === 'bedroom' && presenceState.jichu.mode === 'home') {
           presenceState.jichu.location = '小木屋 · 客廳';
           renderPresenceUI(true);
@@ -2455,7 +2433,6 @@
           moduleHeader.style.display = mod.hideHeader ? 'none' : 'flex';
         }
 
-        // 進入房間時，自動更新霽初位置為「小木屋 · 房間」
         if (name === 'bedroom' && (presenceState.jichu.mode === 'home' || presenceState.jichu.mode === 'sleeping')) {
           presenceState.jichu.location = '小木屋 · 房間';
           renderPresenceUI(true);
@@ -2557,7 +2534,6 @@
         }
       };
 
-      // 接收晏聿發出的進房訊號，自動切進房間畫面（不強制進入睡覺黑屏）
       window.CabinApp.on('yanyu:enter_bedroom', () => {
         if (activeModuleName !== 'bedroom') {
           setTimeout(() => {
@@ -2579,11 +2555,11 @@
   </script>
 
   <!-- 外部功能模組掛載點 -->
-  <script src="./yanyu.js?v=4" defer></script>
-  <script src="./bookshelf.js" defer></script>
+  <script src="./yanyu.js?v=6" defer></script>
+  <script src="./bookshelf.js?v=2" defer></script>
   <script src="./desk.js" defer></script>
   <script src="./reading.js" defer></script>
-  <script src="./bedroom.js" defer></script>
+  <script src="./bedroom.js?v=2" defer></script>
   <script src="./status.js" defer></script>
   <script src="./chat.js" defer></script>
   <script src="./phone.js?v=3" defer></script>
@@ -2592,8 +2568,8 @@
   <script src="./phone_expenses.js" defer></script>
   <script src="./phone_calendar.js?v=3" defer></script>
   <script src="./phone_video.js" defer></script>
-  <script src="./phone_messages.js" defer></script>
+  <script src="./phone_messages.js?v=2" defer></script>
   <script src="./outside.js" defer></script>
-  <script src="./date.js" defer></script>
+  <script src="./date.js?v=2" defer></script>
 </body>
 </html>
