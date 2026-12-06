@@ -20,10 +20,10 @@
       justify-content: space-between;
       align-items: flex-end;
       gap: 10px;
-      margin-bottom: 14px;
+      margin-bottom: 12px;
     }
 
-    .exp-total-num {
+    .exp-remain-num {
       font-size: 28px;
       font-weight: 700;
       letter-spacing: 0.02em;
@@ -31,12 +31,27 @@
       line-height: 1.15;
     }
 
-    .exp-pay-summary {
+    .exp-remain-num.positive { color: #f6e7c8; }
+    .exp-remain-num.negative { color: #ff9c96; }
+
+    .exp-io-summary {
       display: flex;
       flex-direction: column;
       align-items: flex-end;
-      gap: 5px;
+      gap: 4px;
       font-size: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .exp-pay-strip {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 7px 10px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.04);
+      font-size: 12px;
+      margin-bottom: 12px;
       font-variant-numeric: tabular-nums;
     }
 
@@ -59,6 +74,45 @@
       background: rgba(132, 194, 255, 0.18);
       border: 1px solid rgba(132, 194, 255, 0.35);
       color: #9ad0ff;
+    }
+
+    .exp-badge.income {
+      background: rgba(245, 206, 126, 0.2);
+      border: 1px solid rgba(245, 206, 126, 0.42);
+      color: #f7d894;
+    }
+
+    .exp-type-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .exp-type-btn {
+      padding: 8px 10px;
+      border-radius: 11px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.05);
+      color: rgba(255, 255, 255, 0.78);
+      font-size: 13px;
+      font-family: inherit;
+      cursor: pointer;
+      text-align: center;
+    }
+
+    .exp-type-btn.exp-active {
+      background: var(--ph-soft);
+      border-color: var(--ph-accent);
+      color: #fff;
+      font-weight: 600;
+    }
+
+    .exp-type-btn.inc-active {
+      background: rgba(245, 206, 126, 0.22);
+      border-color: #f0c674;
+      color: #ffe8b3;
+      font-weight: 600;
     }
 
     .exp-pay-btn.cash-active {
@@ -204,6 +258,7 @@
 
     .exp-amt.cash { color: #b7f5cf; }
     .exp-amt.card { color: #c2e2ff; }
+    .exp-amt.income { color: #ffe3a3; }
   `;
   document.head.appendChild(styleEl);
 
@@ -213,16 +268,17 @@
   const CATEGORIES = ['食費', '娛樂', '必須', '固定'];
 
   let currentMonthYM = phone.formatMonthYM(new Date());
+  let entryType = 'expense'; // 'expense' | 'income'
   let selectedPayMethod = 'cash';
   let selectedCategory = CATEGORIES[0];
   let clearConfirmYM = '';
 
-  function getAllExpenses() {
+  function getAllRecords() {
     const list = phone.loadJSON(phone.KEYS.expenses, []);
     return Array.isArray(list) ? list : [];
   }
 
-  function saveAllExpenses(list) {
+  function saveAllRecords(list) {
     phone.saveJSON(phone.KEYS.expenses, list);
   }
 
@@ -238,12 +294,13 @@
   }
 
   function getMonthStats(ym) {
-    const all = getAllExpenses();
+    const all = getAllRecords();
     const list = all
       .filter((item) => String(item.date || '').startsWith(ym))
       .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || (b.createdAt || 0) - (a.createdAt || 0));
 
-    let total = 0;
+    let totalExpense = 0;
+    let totalIncome = 0;
     let cash = 0;
     let card = 0;
     const byCat = { 食費: 0, 娛樂: 0, 必須: 0, 固定: 0 };
@@ -251,23 +308,41 @@
 
     for (const item of list) {
       const amt = Number(item.amount) || 0;
-      total += amt;
-      if (item.method === 'card') card += amt;
-      else cash += amt;
-
-      if (byCat[item.category] !== undefined) {
-        byCat[item.category] += amt;
-      }
-
+      const isIncome = item.type === 'income';
       const dKey = item.date || `${ym}-01`;
-      if (!byDate[dKey]) byDate[dKey] = { date: dKey, subtotal: 0, items: [] };
-      byDate[dKey].subtotal += amt;
+      if (!byDate[dKey]) byDate[dKey] = { date: dKey, expSubtotal: 0, incSubtotal: 0, items: [] };
       byDate[dKey].items.push(item);
+
+      if (isIncome) {
+        totalIncome += amt;
+        byDate[dKey].incSubtotal += amt;
+      } else {
+        totalExpense += amt;
+        byDate[dKey].expSubtotal += amt;
+        if (item.method === 'card') card += amt;
+        else cash += amt;
+
+        if (byCat[item.category] !== undefined) {
+          byCat[item.category] += amt;
+        }
+      }
     }
 
+    const remaining = totalIncome - totalExpense;
     const days = Object.values(byDate).sort((a, b) => b.date.localeCompare(a.date));
 
-    return { ym, list, days, total, cash, card, byCat };
+    return {
+      ym,
+      list,
+      days,
+      total: totalExpense,
+      totalExpense,
+      totalIncome,
+      remaining,
+      cash,
+      card,
+      byCat
+    };
   }
 
   function formatDateWithWeekday(dateStr) {
@@ -284,7 +359,6 @@
   async function requestYanyuExpenseComment(ym) {
     const stats = getMonthStats(ym);
 
-    // 1. 優先交給之後建立的 yanyu.js 大腦
     if (window.CabinYanyu && typeof window.CabinYanyu.commentOnExpenses === 'function') {
       try {
         const res = await window.CabinYanyu.commentOnExpenses(stats);
@@ -298,19 +372,23 @@
       }
     }
 
-    // 2. 透過主畫面 API 設定呼叫
     const cfg = app.getApiConfig ? app.getApiConfig() : {};
     if (cfg && cfg.apiKey) {
       try {
         const recent = stats.list
           .slice(0, 8)
-          .map((x) => `${x.date.slice(5)} ${x.method === 'card' ? '刷卡' : '現金'} ${x.category}${x.note ? '(' + x.note + ')' : ''} ${x.amount}元`)
+          .map((x) => {
+            if (x.type === 'income') {
+              return `${x.date.slice(5)} 收入${x.note ? '(' + x.note + ')' : ''} +${x.amount}元`;
+            }
+            return `${x.date.slice(5)} ${x.method === 'card' ? '刷卡' : '現金'} ${x.category}${x.note ? '(' + x.note + ')' : ''} -${x.amount}元`;
+          })
           .join('；');
-        const promptSummary = `${ym} 總支出 ${stats.total} 元（現金 ${stats.cash} 元、刷卡 ${stats.card} 元）。分類統計：食費 ${stats.byCat.食費}、娛樂 ${stats.byCat.娛樂}、必須 ${stats.byCat.必須}、固定 ${stats.byCat.固定}。明細節錄：${recent || '這個月目前還沒有記帳'}。`;
+        const promptSummary = `${ym} 總收入 ${stats.totalIncome} 元、總支出 ${stats.totalExpense} 元（現金 ${stats.cash} 元、刷卡 ${stats.card} 元），扣掉花費後剩餘 ${stats.remaining} 元。分類支出：食費 ${stats.byCat.食費}、娛樂 ${stats.byCat.娛樂}、必須 ${stats.byCat.必須}、固定 ${stats.byCat.固定}。明細節錄：${recent || '這個月目前還沒有紀錄'}。`;
 
         const reply = await app.callAI({
-          systemPrompt: '你是晏聿，35歲，霽初的年上伴侶，溫柔細膩、理性高情商。現在你剛看完霽初這個月的記帳月結。請用自然貼近、有體溫的口吻對她的花銷說一兩句話（可以溫柔關心吃飯、或輕輕調侃娛樂支出），禁止說教、不要像理財專員或客服、不要長篇大論。',
-          messages: [{ role: 'user', content: `這是我這個月的記帳月結：${promptSummary}` }],
+          systemPrompt: '你是晏聿，35歲，霽初的年上伴侶，溫柔細膩、理性高情商。現在你剛看完霽初這個月的收支月結。請用自然貼近、有體溫的口吻對她的收支與剩餘金額說一兩句話（可以關心吃飯、輕輕調侃娛樂花費，或在結餘不錯時誇她一下），禁止說教、不要像理財專員或客服、不要長篇大論。',
+          messages: [{ role: 'user', content: `這是我這個月的收支月結：${promptSummary}` }],
           temperature: 0.85
         });
         if (reply) {
@@ -323,17 +401,16 @@
       }
     }
 
-    // 3. 離線預設語句（依實際花銷比例自動切換）
-    let fallback = '這個月帳本還是空白的，等你有花費再慢慢記上來就好。';
-    if (stats.total > 0) {
-      if (stats.byCat.娛樂 > stats.byCat.食費 && stats.byCat.娛樂 >= 1500) {
-        fallback = `這個月娛樂花費比吃飯還高了一些，買到讓自己開心的東西了嗎？不過三餐還是要好好吃，別為了省錢隨便敷衍自己。`;
-      } else if (stats.card > stats.cash * 2 && stats.card >= 2000) {
-        fallback = `這個月刷卡佔了大宗（$${stats.card.toLocaleString()}），下個月帳單寄來時如果看得心煩，拿過來我陪你一起對。`;
-      } else if (stats.byCat.食費 > 0 && stats.byCat.食費 >= stats.total * 0.5) {
-        fallback = `這個月大部分都花在吃飯上了，挺好的，能好好照顧自己的胃最重要。`;
+    let fallback = '這個月帳本還是空白的，等有收入或花費再慢慢記上來就好。';
+    if (stats.totalIncome > 0 || stats.totalExpense > 0) {
+      if (stats.totalIncome > 0 && stats.remaining < 0) {
+        fallback = `這個月花得比收入多出 $${Math.abs(stats.remaining).toLocaleString()} 了，先別自己偷偷焦慮，看看哪裡可以緩一緩，有需要我也在。`;
+      } else if (stats.byCat.娛樂 > stats.byCat.食費 && stats.byCat.娛樂 >= 1500) {
+        fallback = `這個月娛樂花費比吃飯還高了一些，買到讓自己開心的東西了嗎？不過三餐還是要好好吃，別隨便敷衍自己。`;
+      } else if (stats.totalIncome > 0 && stats.remaining > 0) {
+        fallback = `扣掉花費還剩 $${stats.remaining.toLocaleString()}，收支抓得很穩，有認真記帳很乖。`;
       } else {
-        fallback = `${ym} 總共支出 $${stats.total.toLocaleString()}，現金和刷卡分配得挺穩的，有認真記帳很乖。`;
+        fallback = `${ym} 總共支出 $${stats.totalExpense.toLocaleString()}（現金 $${stats.cash.toLocaleString()}、刷卡 $${stats.card.toLocaleString()}），記得三餐也要好好吃。`;
       }
     }
     saveYanyuNote(ym, fallback);
@@ -358,12 +435,15 @@
       ? phone.formatDateYMD(new Date())
       : `${currentMonthYM}-01`;
 
-    // 計算日期選擇器允許的最小與最大日期（對應前後兩個月）
     const firstAllowed = allowedMonths[0];
     const lastAllowed = allowedMonths[allowedMonths.length - 1];
     const minDate = `${firstAllowed.ym}-01`;
     const lastMonthEndDay = new Date(lastAllowed.year, lastAllowed.month, 0).getDate();
     const maxDate = `${lastAllowed.ym}-${phone.pad2(lastMonthEndDay)}`;
+
+    const isIncomeMode = entryType === 'income';
+    const remainSign = stats.remaining < 0 ? '-' : '';
+    const remainAbs = Math.abs(stats.remaining).toLocaleString();
 
     container.innerHTML = `
       <div class="ph-nav">
@@ -386,20 +466,25 @@
         <div class="ph-card">
           <div class="exp-summary-top">
             <div>
-              <div class="ph-card-title" style="margin-bottom:3px;">${currentMonthYM} 月結支出</div>
-              <div class="exp-total-num">$${stats.total.toLocaleString()}</div>
+              <div class="ph-card-title" style="margin-bottom:3px;">${currentMonthYM} 扣掉花費剩餘</div>
+              <div class="exp-remain-num ${stats.remaining < 0 ? 'negative' : 'positive'}">${remainSign}$${remainAbs}</div>
             </div>
-            <div class="exp-pay-summary">
-              <div><span class="exp-badge cash">現金</span> $${stats.cash.toLocaleString()}</div>
-              <div><span class="exp-badge card">刷卡</span> $${stats.card.toLocaleString()}</div>
+            <div class="exp-io-summary">
+              <div><span class="exp-badge income">收入</span> $${stats.totalIncome.toLocaleString()}</div>
+              <div><span class="ph-muted">總支出</span> $${stats.totalExpense.toLocaleString()}</div>
             </div>
           </div>
 
-          <!-- 四大分類佔比 -->
+          <div class="exp-pay-strip">
+            <div><span class="exp-badge cash">現金支出</span> $${stats.cash.toLocaleString()}</div>
+            <div><span class="exp-badge card">刷卡支出</span> $${stats.card.toLocaleString()}</div>
+          </div>
+
+          <!-- 四大支出分類佔比 -->
           <div class="exp-cat-grid">
             ${CATEGORIES.map((cat) => {
               const val = stats.byCat[cat] || 0;
-              const pct = stats.total > 0 ? Math.round((val / stats.total) * 100) : 0;
+              const pct = stats.totalExpense > 0 ? Math.round((val / stats.totalExpense) * 100) : 0;
               return `
                 <div>
                   <div class="exp-cat-row">
@@ -417,39 +502,50 @@
           <!-- 晏聿看月結想說的話 -->
           <div class="exp-yanyu-box">
             <div class="exp-yanyu-head">
-              <span class="exp-yanyu-label">晏聿看了這個月花銷後說</span>
+              <span class="exp-yanyu-label">晏聿看了這個月收支後說</span>
               <button class="ph-btn sm" type="button" id="expRefreshYanyu">聽聽他說</button>
             </div>
             <div class="exp-yanyu-text" id="expYanyuText">
-              ${phone.escapeHtml(yanyuNote || '點「聽聽他說」，讓晏聿看看這個月的月結。')}
+              ${phone.escapeHtml(yanyuNote || '點「聽聽他說」，讓晏聿看看這個月的收支結餘。')}
             </div>
           </div>
         </div>
 
-        <!-- 快速記一筆 -->
+        <!-- 快速記一筆（支援支出與收入切換） -->
         <div class="ph-card">
           <div class="ph-card-title">記一筆</div>
 
+          <div class="exp-type-switch">
+            <button class="exp-type-btn ${!isIncomeMode ? 'exp-active' : ''}" type="button" id="expModeExpense">支出</button>
+            <button class="exp-type-btn ${isIncomeMode ? 'inc-active' : ''}" type="button" id="expModeIncome">收入</button>
+          </div>
+
           <div class="ph-row" style="margin-bottom:9px;">
-            <button class="ph-btn sm exp-pay-btn ${selectedPayMethod === 'cash' ? 'cash-active' : ''}" type="button" id="expBtnCash">現金</button>
-            <button class="ph-btn sm exp-pay-btn ${selectedPayMethod === 'card' ? 'card-active' : ''}" type="button" id="expBtnCard">刷卡</button>
+            ${!isIncomeMode ? `
+              <button class="ph-btn sm exp-pay-btn ${selectedPayMethod === 'cash' ? 'cash-active' : ''}" type="button" id="expBtnCash">現金</button>
+              <button class="ph-btn sm exp-pay-btn ${selectedPayMethod === 'card' ? 'card-active' : ''}" type="button" id="expBtnCard">刷卡</button>
+            ` : ''}
             <input class="ph-input" id="expDateInput" type="date" value="${defaultDate}" min="${minDate}" max="${maxDate}" style="flex:1; padding:6px 10px; font-size:12px;" />
           </div>
 
-          <div class="ph-row" style="margin-bottom:9px;" id="expCatButtons">
-            ${CATEGORIES.map((cat) => `
-              <button class="ph-btn sm ${selectedCategory === cat ? 'soft' : ''}" type="button" data-cat="${cat}" style="flex:1;">
-                ${cat}
-              </button>
-            `).join('')}
-          </div>
+          ${!isIncomeMode ? `
+            <div class="ph-row" style="margin-bottom:9px;" id="expCatButtons">
+              ${CATEGORIES.map((cat) => `
+                <button class="ph-btn sm ${selectedCategory === cat ? 'soft' : ''}" type="button" data-cat="${cat}" style="flex:1;">
+                  ${cat}
+                </button>
+              `).join('')}
+            </div>
+          ` : ''}
 
           <div class="ph-row" style="margin-bottom:9px;">
             <input class="ph-input" id="expAmountInput" type="number" inputmode="numeric" min="1" placeholder="金額" style="width:112px;" />
-            <input class="ph-input" id="expNoteInput" type="text" placeholder="寫個備註（例如：午餐、耳環）" style="flex:1;" />
+            <input class="ph-input" id="expNoteInput" type="text" placeholder="${isIncomeMode ? '收入來源（例如：薪水、打工、零用錢）' : '寫個備註（例如：午餐、耳環）'}" style="flex:1;" />
           </div>
 
-          <button class="ph-btn primary" type="button" id="expAddBtn" style="width:100%;">存進帳本</button>
+          <button class="ph-btn primary" type="button" id="expAddBtn" style="width:100%;">
+            ${isIncomeMode ? '記下這筆收入' : '存進帳本'}
+          </button>
         </div>
 
         <!-- 本月每日明細 -->
@@ -464,31 +560,50 @@
           </div>
 
           ${stats.days.length === 0
-            ? '<div class="ph-muted">這個月目前還沒有花費紀錄。</div>'
-            : stats.days.map((day) => `
-              <div class="exp-day-group">
-                <div class="exp-day-head">
-                  <span>${phone.escapeHtml(formatDateWithWeekday(day.date))}</span>
-                  <span>本日小計 $${day.subtotal.toLocaleString()}</span>
+            ? '<div class="ph-muted">這個月目前還沒有收支紀錄。</div>'
+            : stats.days.map((day) => {
+              const subParts = [];
+              if (day.incSubtotal > 0) subParts.push(`收入 +$${day.incSubtotal.toLocaleString()}`);
+              if (day.expSubtotal > 0) subParts.push(`支出 -$${day.expSubtotal.toLocaleString()}`);
+              return `
+                <div class="exp-day-group">
+                  <div class="exp-day-head">
+                    <span>${phone.escapeHtml(formatDateWithWeekday(day.date))}</span>
+                    <span>${subParts.join(' ｜ ')}</span>
+                  </div>
+                  ${day.items.map((item) => {
+                    if (item.type === 'income') {
+                      return `
+                        <div class="exp-item-row">
+                          <div class="exp-item-left">
+                            <span class="exp-badge income">收入</span>
+                            <span class="exp-item-cat">${phone.escapeHtml(item.note || '收入')}</span>
+                          </div>
+                          <div class="exp-item-right">
+                            <span class="exp-amt income">+$${Number(item.amount).toLocaleString()}</span>
+                            <button class="ph-btn sm danger" type="button" data-del-id="${item.id}" style="padding:3px 7px;">刪</button>
+                          </div>
+                        </div>
+                      `;
+                    }
+                    const isCard = item.method === 'card';
+                    return `
+                      <div class="exp-item-row">
+                        <div class="exp-item-left">
+                          <span class="exp-badge ${isCard ? 'card' : 'cash'}">${isCard ? '刷卡' : '現金'}</span>
+                          <span class="exp-item-cat">${phone.escapeHtml(item.category)}</span>
+                          ${item.note ? `<span class="exp-item-note">· ${phone.escapeHtml(item.note)}</span>` : ''}
+                        </div>
+                        <div class="exp-item-right">
+                          <span class="exp-amt ${isCard ? 'card' : 'cash'}">-$${Number(item.amount).toLocaleString()}</span>
+                          <button class="ph-btn sm danger" type="button" data-del-id="${item.id}" style="padding:3px 7px;">刪</button>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
                 </div>
-                ${day.items.map((item) => {
-                  const isCard = item.method === 'card';
-                  return `
-                    <div class="exp-item-row">
-                      <div class="exp-item-left">
-                        <span class="exp-badge ${isCard ? 'card' : 'cash'}">${isCard ? '刷卡' : '現金'}</span>
-                        <span class="exp-item-cat">${phone.escapeHtml(item.category)}</span>
-                        ${item.note ? `<span class="exp-item-note">· ${phone.escapeHtml(item.note)}</span>` : ''}
-                      </div>
-                      <div class="exp-item-right">
-                        <span class="exp-amt ${isCard ? 'card' : 'cash'}">$${Number(item.amount).toLocaleString()}</span>
-                        <button class="ph-btn sm danger" type="button" data-del-id="${item.id}" style="padding:3px 7px;">刪</button>
-                      </div>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-            `).join('')}
+              `;
+            }).join('')}
         </div>
       </div>
     `;
@@ -508,32 +623,49 @@
       renderExpensesApp(container);
     });
 
-    // 切換現金／刷卡
+    // 切換支出／收入模式
+    container.querySelector('#expModeExpense').addEventListener('click', () => {
+      if (entryType === 'expense') return;
+      entryType = 'expense';
+      renderExpensesApp(container);
+    });
+    container.querySelector('#expModeIncome').addEventListener('click', () => {
+      if (entryType === 'income') return;
+      entryType = 'income';
+      renderExpensesApp(container);
+    });
+
+    // 切換現金／刷卡（僅支出模式有）
     const btnCash = container.querySelector('#expBtnCash');
     const btnCard = container.querySelector('#expBtnCard');
-    btnCash.addEventListener('click', () => {
-      selectedPayMethod = 'cash';
-      btnCash.classList.add('cash-active');
-      btnCard.classList.remove('card-active');
-    });
-    btnCard.addEventListener('click', () => {
-      selectedPayMethod = 'card';
-      btnCard.classList.add('card-active');
-      btnCash.classList.remove('cash-active');
-    });
-
-    // 切換四大分類
-    container.querySelector('#expCatButtons').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-cat]');
-      if (!btn) return;
-      selectedCategory = btn.dataset.cat;
-      container.querySelectorAll('#expCatButtons [data-cat]').forEach((b) => {
-        b.classList.toggle('soft', b === btn);
+    if (btnCash && btnCard) {
+      btnCash.addEventListener('click', () => {
+        selectedPayMethod = 'cash';
+        btnCash.classList.add('cash-active');
+        btnCard.classList.remove('card-active');
       });
-    });
+      btnCard.addEventListener('click', () => {
+        selectedPayMethod = 'card';
+        btnCard.classList.add('card-active');
+        btnCash.classList.remove('cash-active');
+      });
+    }
 
-    // 新增記帳
-    const submitExpense = () => {
+    // 切換四大支出分類
+    const catWrap = container.querySelector('#expCatButtons');
+    if (catWrap) {
+      catWrap.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-cat]');
+        if (!btn) return;
+        selectedCategory = btn.dataset.cat;
+        catWrap.querySelectorAll('[data-cat]').forEach((b) => {
+          b.classList.toggle('soft', b === btn);
+        });
+      });
+    }
+
+    // 新增收支紀錄
+    const submitRecord = () => {
       const amtInput = container.querySelector('#expAmountInput');
       const noteInput = container.querySelector('#expNoteInput');
       const dateInput = container.querySelector('#expDateInput');
@@ -548,19 +680,29 @@
         return;
       }
 
-      const entry = {
-        id: phone.uid('exp'),
-        method: selectedPayMethod,
-        category: selectedCategory,
-        amount,
-        note,
-        date,
-        createdAt: Date.now()
-      };
+      const entry = entryType === 'income'
+        ? {
+            id: phone.uid('inc'),
+            type: 'income',
+            amount,
+            note: note || '收入',
+            date,
+            createdAt: Date.now()
+          }
+        : {
+            id: phone.uid('exp'),
+            type: 'expense',
+            method: selectedPayMethod,
+            category: selectedCategory,
+            amount,
+            note,
+            date,
+            createdAt: Date.now()
+          };
 
-      const all = getAllExpenses();
+      const all = getAllRecords();
       all.push(entry);
-      saveAllExpenses(all);
+      saveAllRecords(all);
 
       const entryYM = date.slice(0, 7);
       if (allowedMonths.some((m) => m.ym === entryYM)) {
@@ -573,22 +715,22 @@
         entry,
         stats: getMonthStats(currentMonthYM)
       });
-      app.showToast('已記下這筆花銷');
+      app.showToast(entryType === 'income' ? '已記下這筆收入' : '已記下這筆花銷');
       renderExpensesApp(container);
     };
 
-    container.querySelector('#expAddBtn').addEventListener('click', submitExpense);
+    container.querySelector('#expAddBtn').addEventListener('click', submitRecord);
     container.querySelector('#expNoteInput').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        submitExpense();
+        submitRecord();
       }
     });
 
     // 聽聽晏聿對月結的回饋
     container.querySelector('#expRefreshYanyu').addEventListener('click', async () => {
       const textEl = container.querySelector('#expYanyuText');
-      if (textEl) textEl.textContent = '晏聿正在看這個月的帳本...';
+      if (textEl) textEl.textContent = '晏聿正在看這個月的收支...';
       const reply = await requestYanyuExpenseComment(currentMonthYM);
       if (textEl) textEl.textContent = reply;
     });
@@ -597,8 +739,8 @@
     container.querySelectorAll('[data-del-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.dataset.delId;
-        const next = getAllExpenses().filter((item) => item.id !== id);
-        saveAllExpenses(next);
+        const next = getAllRecords().filter((item) => item.id !== id);
+        saveAllRecords(next);
         clearConfirmYM = '';
         app.emit('phone:expense_change', {
           action: 'delete',
@@ -619,8 +761,8 @@
           clearBtn.textContent = '再點一次確認清空';
           return;
         }
-        const next = getAllExpenses().filter((item) => !String(item.date || '').startsWith(currentMonthYM));
-        saveAllExpenses(next);
+        const next = getAllRecords().filter((item) => !String(item.date || '').startsWith(currentMonthYM));
+        saveAllRecords(next);
         clearConfirmYM = '';
         app.emit('phone:expense_change', {
           action: 'clear_month',
