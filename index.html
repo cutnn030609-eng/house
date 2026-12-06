@@ -1802,18 +1802,14 @@
         `你的當下狀態：${presenceDesc}`,
         `她正在讀的書：${bookSummary}`,
         recentReply
-      ].join('
-');
+      ].join('\n');
     }
 
     function sanitizeAiProse(raw) {
       return String(raw || '')
         .replace(/```[\s\S]*?```/g, '')
         .replace(/[*#_`>]/g, '')
-        .replace(/
-{3,}/g, '
-
-')
+        .replace(/\n{3,}/g, '\n\n')
         .trim();
     }
 
@@ -1822,14 +1818,9 @@
       const brain = getBrain();
       const basePersona = (brain.persona && brain.persona.systemPrompt) ? brain.persona.systemPrompt : FALLBACK_BRAIN.persona.systemPrompt;
       const extraPersona = state.apiConfig.privatePersona.trim()
-        ? `
-
-【霽初補充的私密相處備註】
-${state.apiConfig.privatePersona.trim()}`
+        ? `\n\n【霽初補充的私密相處備註】\n${state.apiConfig.privatePersona.trim()}`
         : '';
-      const systemText = `${basePersona}${extraPersona}
-
-嚴格要求：只輸出純繁體中文自然口語內容，不要加任何前言、解說、標題或 Markdown 符號。`;
+      const systemText = `${basePersona}${extraPersona}\n\n嚴格要求：只輸出純繁體中文自然口語內容，不要加任何前言、解說、標題或 Markdown 符號。`;
 
       const model = state.apiConfig.model || 'gemini-2.5-flash';
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(state.apiConfig.apiKey)}`;
@@ -1839,10 +1830,7 @@ ${state.apiConfig.privatePersona.trim()}`
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemText }] },
-          contents: [{ role: 'user', parts: [{ text: `${buildCabinContextSummary()}
-
-【這次的互動任務】
-${taskPrompt}` }] }],
+          contents: [{ role: 'user', parts: [{ text: `${buildCabinContextSummary()}\n\n【這次的互動任務】\n${taskPrompt}` }] }],
           generationConfig: {
             temperature: 0.88,
             maxOutputTokens: maxTokens
@@ -2089,12 +2077,10 @@ ${taskPrompt}` }] }],
           const prompt = `請替晏聿的皮革手帳寫新的一頁隨筆（45～95字），用第三人稱簡短帶出紙頁或墨跡細節，再加上他以鋼筆寫下關於小木屋生活或觀察霽初的小片段。不要重複這些主題：${prevTitles}。第一行只寫 4～8 字的小標題，第二行寫內文。`;
           const raw = await callGeminiAPI(prompt, 260);
           if (raw) {
-            const lines = raw.split('
-').map(s => s.trim()).filter(Boolean);
+            const lines = raw.split('\n').map(s => s.trim()).filter(Boolean);
             if (lines.length >= 2) {
               title = lines[0].slice(0, 14);
-              text = lines.slice(1).join('
-');
+              text = lines.slice(1).join('\n');
             } else {
               title = `${TIME_LABELS[state.timeOfDay]}隨筆`;
               text = raw;
