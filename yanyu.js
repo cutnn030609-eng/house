@@ -562,6 +562,21 @@
         }
       }
     } catch {}
+    
+    // 讓晏聿在當面聊天或迎你回家時，自然記得剛才手機訊息聊過的內容
+    try {
+      if (extraSceneCtx?.sceneLabel !== '手機訊息') {
+        const recentPhoneMsgs = window.CabinPhone?.getRecentMessages
+          ? window.CabinPhone.getRecentMessages(6)
+          : [];
+        const msgLines = recentPhoneMsgs
+          .filter((m) => m && m.id !== 'msg_init_welcome' && (m.text || m.imageKey))
+          .map((m) => `${m.sender === 'me' ? '霽初' : '你'}：${m.imageKey ? '[照片] ' : ''}${String(m.text || '').slice(0, 80)}`);
+        if (msgLines.length) {
+          lines.push(`\n【最近手機訊息對話（回家或當面說話時可自然接著聊，不用刻意複誦）】\n${msgLines.join('\n')}`);
+        }
+      }
+    } catch {}
 
     const events = loadJSON(EVENTS_KEY, []);
     if (Array.isArray(events) && events.length) {
