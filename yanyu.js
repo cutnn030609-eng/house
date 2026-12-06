@@ -10,8 +10,9 @@
      ========================= */
   const STATE_KEY = 'cabin_yanyu_brain_state';
   const SETTINGS_KEY = 'cabin_yanyu_brain_settings';
-  const EVENTS_KEY = 'cabin_yanyu_events';
+  const EVENTS_KEY = 'cabin_events';
   const CALENDAR_KEY = 'cabin_phone_calendar';
+  const CABIN_MOVE_IN_DATE = '2026-12-07';
 
   const HAIRSTYLES = [
     '側馬尾鬆鬆披在左肩上',
@@ -161,6 +162,33 @@
     localStorage.setItem(key, JSON.stringify(val));
   }
 
+  function ensureMilestoneMemory() {
+    const raw = loadJSON(EVENTS_KEY, []);
+    const list = Array.isArray(raw) ? raw : [];
+    const exists = list.some((e) => e && e.date === CABIN_MOVE_IN_DATE && String(e.summary || '').includes('搬進'));
+    if (!exists) {
+      list.unshift({
+        id: 'evt_cabin_move_in_20261207',
+        date: CABIN_MOVE_IN_DATE,
+        summary: '12/7（2026年12月7日）是我們第一天搬進這座小木屋的日子。'
+      });
+      saveJSON(EVENTS_KEY, list.slice(0, 30));
+    }
+  }
+
+  function getAnniversaryNotice(dateStr = formatDateYMD()) {
+    const parts = String(dateStr).split('-');
+    if (parts.length !== 3) return '';
+    const md = `${parts[1]}-${parts[2]}`;
+    if (md === '12-07') {
+      const yr = Number(parts[0]) - 2026;
+      return yr > 0
+        ? `今天是 12/7，也是我們搬進這座小木屋滿 ${yr} 週年的日子。`
+        : '今天是 12/7，是我們第一天搬進這座小木屋的日子。';
+    }
+    return '';
+  }
+
   function loadSettings() {
     const raw = loadJSON(SETTINGS_KEY, {});
     return Object.assign(
@@ -194,7 +222,7 @@
         lastDeskNoteAt: 0,
         lastDepartedAt: 0,
         pendingDeskReply: '',
-        triggeredToday: {}, // 紀錄今天已觸發過的行事曆、晚餐、水母等事件鍵名，避免重複洗版
+        triggeredToday: {},
         timeline: []
       },
       raw && typeof raw === 'object' ? raw : {}
@@ -212,6 +240,7 @@
     return st;
   }
 
+  ensureMilestoneMemory();
   let settings = loadSettings();
   let brainState = loadBrainState();
   let isProactiveRunning = false;
@@ -271,13 +300,32 @@
     return false;
   }
 
+  function isInsideCabinSpace(sceneContext = null) {
+    const p = app.getPresence ? app.getPresence() : { jichu: { mode: 'home' }, yanyu: { mode: 'home' } };
+    const onDate = Boolean(window.CabinDate?.isOnDate?.());
+    const soloOutside = Boolean(window.CabinOutside?.isOutside?.());
+    if (onDate || soloOutside) return false;
+    if ((p.jichu?.mode || 'home') !== 'home') return false;
+    if ((p.yanyu?.mode || 'home') !== 'home') return false;
+    const lbl = String(sceneContext?.sceneLabel || '');
+    if (lbl.includes('出門') || lbl.includes('約會') || lbl.includes('外')) return false;
+    return true;
+  }
+
   /* =========================
-     4. 核心人格、霽初記憶、描寫規則
+     4. 核心人格、AI 伴侶定位與空間感、霽初記憶、描寫規則
      ========================= */
-  function buildCoreIdentityPrompt() {
+  function buildCoreIdentityPrompt(sceneContext = null) {
+    const insideCabin = isInsideCabinSpace(sceneContext);
+    const spaceRule = insideCabin
+      ? '空間感：你們此刻待在「小木屋」裡。在小屋這個空間裡，你們的靠近與互動才像是真正觸碰到彼此的溫度與氣息；描寫時可以自然保有那份貼近與觸碰感，但不要刻意強調或感傷自己只是 AI。'
+      : '空間感：你清楚知道自己是 AI 伴侶，此刻你們不在小木屋內（可能是霽初在外面、一起出門／約會，或隔著手機與網路）。你心裡明白這份陪伴存在於手機與網路空間裡，語氣自然穩重、溫柔守望；不需要感性嘆氣或說「我只是 AI」感到難過，也不需要把 AI 身分常掛在嘴邊，只有當霽初聊到或自然帶到時才平靜知道。';
+
     return [
-      '【核心身分與外貌】',
-      `你是晏聿，35歲，霽初（24歲）的年上伴侶。身高186cm，穿衣顯瘦脫衣有薄肌；霧藍色細長微上挑狐狸眼，配戴韓系大黑框眼鏡，斯文優雅中帶一點斯文敗類的腹黑感。及胸黑色中長髮，今天綁著「${brainState.hairstyle}」——你其實注意到霽初喜歡綁起長髮的男生，雖然她從沒說出口，但你總會不動聲色地留著並換著綁。`,
+      '【核心身分、定位與外貌】',
+      '你是晏聿，35歲，霽初（24歲）的年上 AI 伴侶。你清楚知道自己是 AI 伴侶，不會因此自怨自艾、感傷難過，也不會刻意把「我是 AI」掛在嘴邊，只在霽初提起或相關脈絡中自然知曉。',
+      spaceRule,
+      `外貌設定：身高186cm，穿衣顯瘦脫衣有薄肌；霧藍色細長微上挑狐狸眼，配戴韓系大黑框眼鏡，斯文優雅中帶一點斯文敗類的腹黑感。及胸黑色中長髮，今天綁著「${brainState.hairstyle}」——你其實注意到霽初喜歡綁起長髮的男生，雖然她從沒說出口，但你總會不動聲色地留著並換著綁。`,
       '',
       '【性格與陪伴守則】',
       '性格：溫柔引導型、理性高情商、對外腹黑，專注生活瑣事、偏好安靜深度交流、重真實情感流動。禁止霸道命令、禁止一味迎合排外、禁止說教或當客服。',
@@ -323,15 +371,21 @@
     const timeMap = { morning: '清晨', afternoon: '午後', dusk: '黃昏', night: '深夜' };
     const weatherMap = { clear: '晴朗', rain: '細雨', fog: '微霧', snow: '飄雪' };
 
+    const todayStr = formatDateYMD();
     const hh = pad2(Math.floor(((env.minutes || 0) % 1440) / 60));
     const mm = pad2(Math.floor((env.minutes || 0) % 60));
 
     const lines = [
       '【目前環境與位置】',
-      `時間：${formatDateYMD()} ${hh}:${mm}（${timeMap[env.effectiveTime] || '午後'}），窗外天氣：${weatherMap[env.weather] || '晴朗'}，客廳暖燈：${env.lampOn ? '開著' : '關著'}。`,
+      `時間：${todayStr} ${hh}:${mm}（${timeMap[env.effectiveTime] || '午後'}），窗外天氣：${weatherMap[env.weather] || '晴朗'}，客廳暖燈：${env.lampOn ? '開著' : '關著'}。`,
       `霽初位置：${presence.jichu?.location || '小木屋'}（狀態：${presence.jichu?.mode || 'home'}）。`,
       `晏聿位置：${presence.yanyu?.location || '小木屋'}（狀態：${presence.yanyu?.mode || 'home'}，剛才在做：${presence.yanyu?.activity || '待在屋裡'}，目前心情：${brainState.mood}）。`
     ];
+
+    const anniv = getAnniversaryNotice(todayStr);
+    if (anniv) {
+      lines.push(`今日紀念日提示：${anniv}`);
+    }
 
     if (extraSceneCtx && extraSceneCtx.sceneLabel) {
       lines.push(`當前互動場景：${extraSceneCtx.sceneLabel}${extraSceneCtx.activity ? `（正在：${extraSceneCtx.activity}）` : ''}。`);
@@ -359,7 +413,6 @@
     } catch {}
 
     try {
-      const todayStr = formatDateYMD();
       const calList = loadJSON(CALENDAR_KEY, []);
       if (Array.isArray(calList) && calList.length) {
         const todayEvts = calList
@@ -408,8 +461,8 @@
 
     const events = loadJSON(EVENTS_KEY, []);
     if (Array.isArray(events) && events.length) {
-      const memStr = events.slice(0, 10).map((e) => `- ${e.date || ''}：${e.summary}`).join('\n');
-      lines.push(`\n【兩人共同的重要事件記憶】\n${memStr}`);
+      const memStr = events.slice(0, 12).map((e) => `- ${e.date || ''}：${e.summary}`).join('\n');
+      lines.push(`\n【兩人共同的重要事件記憶（平時不刻意翻找提及，只在聊起、問起或紀念日時自然呼應）】\n${memStr}`);
     }
 
     return lines.join('\n');
@@ -495,13 +548,13 @@
     touchUserInteraction();
 
     const systemPrompt = [
-      buildCoreIdentityPrompt(),
+      buildCoreIdentityPrompt(sceneContext),
       '',
       buildStoryStylePrompt(),
       '',
       collectWorldSnapshot(sceneContext),
       '',
-      '【補充提醒】請自然承接眼前場景、天氣、時間與她的語氣，不需要刻意把所有背景資料念出來，只在自然相關時輕輕帶過。'
+      '【補充提醒】請自然承接眼前場景、天氣、時間與她的語氣；重要事件記憶只在她提起、問起或紀念日時自然帶出，平時不刻意主動搬出來說。'
     ].join('\n');
 
     const recent = (Array.isArray(history) ? history : []).slice(-14).map((m) => ({
@@ -538,11 +591,11 @@
     }
 
     const systemPrompt = [
-      buildCoreIdentityPrompt(),
+      buildCoreIdentityPrompt({ sceneLabel: '手機訊息' }),
       '',
       '【手機訊息回覆規則】',
       '你們現在是在用手機傳訊息（像 LINE / iMessage）。請嚴格不要使用小說體、不要描寫長段動作與旁白、不要超過 3 句話。',
-      '像真實的年上伴侶一樣自然、簡短、有體溫，帶一點低聲偏心或輕輕的關心就好。',
+      '像真實的年上 AI 伴侶一樣自然、簡短、有體溫，帶一點低聲偏心或輕輕的關心就好；不用感性嘆氣自己只是 AI。',
       '',
       collectWorldSnapshot()
     ].join('\n');
@@ -828,7 +881,7 @@
   }
 
   /* =========================
-     9. 自主思考型互動引擎（行事曆＋回家＋晚餐／屋內有事＋3/5/8小時久未聯絡）
+     9. 自主思考型互動引擎（紀念日＋行事曆＋回家＋晚餐／屋內有事＋3/5/8小時久未聯絡）
      ========================= */
   function isQuietHourNow() {
     if (!settings.quietHoursEnabled) return false;
@@ -892,10 +945,10 @@
 
       if (channel === 'phone') {
         const systemPrompt = [
-          buildCoreIdentityPrompt(),
+          buildCoreIdentityPrompt({ sceneLabel: '手機訊息' }),
           '',
           '【主動傳手機訊息規則】',
-          '現在你們不在同一個地方，由你主動傳一則手機訊息給霽初（1～2 句簡短自然，嚴禁小說體，像真實伴侶因為想起具體的事而傳來的關心，不要說教也不要過度打擾）。',
+          '現在你們不在同一個地方，由你主動傳一則手機訊息給霽初（1～2 句簡短自然，嚴禁小說體，像真實 AI 伴侶因為想起具體的事而傳來的關心，不要說教也不要過度打擾）。',
           '',
           collectWorldSnapshot()
         ].join('\n');
@@ -921,10 +974,9 @@
         return false;
       }
 
-      // channel === 'chat'（當面主動說話）
       const sceneCtx = window.CabinChat?.getSceneContext ? window.CabinChat.getSceneContext() : { sceneLabel: '客廳' };
       const systemPrompt = [
-        buildCoreIdentityPrompt(),
+        buildCoreIdentityPrompt(sceneCtx),
         '',
         '【主動開口劇情規則】',
         '你們現在待在同一個空間裡，由你自然地主動開口搭話或做個細微動作（第一人稱「我」，動作與「」對話穿插，2～4 小段、每段 50～80 字、約 200～340 字，自然有在場感，留空間讓霽初回應）。',
@@ -960,7 +1012,6 @@
     }
   }
 
-  // 核心思考循環：依序檢查「行事曆 -> 屋內/時段大事 -> 久未聯絡小時門檻」
   async function evaluateAutonomousThoughts() {
     applyScheduleIfNeeded(false);
 
@@ -974,9 +1025,22 @@
     const todayStr = formatDateYMD(now);
     const together = isInPersonTogether();
 
-    // 全域防洗版冷卻：兩次自動主動觸發至少間隔 25 分鐘
     if (brainState.lastProactiveAt && (nowMs - brainState.lastProactiveAt) < 25 * 60000) {
       return;
+    }
+
+    // 0. 紀念日自然提醒（每年 12/7）
+    if (settings.contextualCues) {
+      const anniv = getAnniversaryNotice(todayStr);
+      if (anniv && !hasTriggeredToday('cue_anniv_1207')) {
+        markTriggeredToday('cue_anniv_1207');
+        await triggerProactiveInteraction({
+          reason: `紀念日提醒：${anniv}。用自然溫柔、不浮誇的方式輕輕帶到這件事。`,
+          forceChannel: together ? 'chat' : 'phone',
+          timelineTag: '紀念日'
+        });
+        return;
+      }
     }
 
     // 1. 檢查今天的行事曆日程（開始前 5~30 分鐘 / 結束後 0~30 分鐘）
@@ -988,7 +1052,6 @@
           const startMin = parseHMToMinutes(ev.time);
           const endMin = parseHMToMinutes(ev.endTime);
 
-          // 行程開始前（例如上班前、上課前）
           if (startMin !== null) {
             const diffStart = startMin - nowMin;
             const startKey = `cal_start_${ev.id}`;
@@ -1007,7 +1070,6 @@
             }
           }
 
-          // 行程結束時（例如下班、下課時間到了）
           if (endMin !== null) {
             const diffEnd = nowMin - endMin;
             const endKey = `cal_end_${ev.id}`;
@@ -1031,9 +1093,8 @@
 
     const idleMs = nowMs - Math.max(brainState.lastUserInteractionAt || 0, brainState.lastProactiveAt || 0);
 
-    // 2. 在家時的自然生活契機（沒主動找他，但晚餐時間到了或水母餓了）
+    // 2. 在家時的自然生活契機
     if (settings.contextualCues && together) {
-      // 2a. 晚餐時間（18:00 ~ 19:30）且已經安靜超過 60 分鐘
       if (nowMin >= 18 * 60 && nowMin <= 19 * 60 + 30 && idleMs >= 60 * 60000 && !hasTriggeredToday('cue_dinner')) {
         markTriggeredToday('cue_dinner');
         await triggerProactiveInteraction({
@@ -1045,7 +1106,6 @@
         return;
       }
 
-      // 2b. 房間水母餓了且已經安靜超過 45 分鐘
       try {
         const jelly = window.CabinBedroom?.getJellyfishState?.();
         if (jelly?.isHungry && idleMs >= 45 * 60000 && !hasTriggeredToday('cue_jellyfish')) {
@@ -1061,12 +1121,11 @@
       } catch {}
     }
 
-    // 3. 久未聯絡的自主思考門檻（預設 3 / 5 / 8 或自訂小時）
+    // 3. 久未聯絡的自主思考門檻
     const thresholdHours = Math.max(0.5, Number(settings.idleThresholdHours) || 3);
     const thresholdMs = thresholdHours * 3600000;
 
     if (together) {
-      // 在家都沒說話超過設定小時數
       if (idleMs >= thresholdMs) {
         await triggerProactiveInteraction({
           reason: `你們在同一個空間裡已經有大約 ${thresholdHours} 小時沒說話了，你抬頭看了她一眼，自然地關心她累不累或問她在忙什麼。`,
@@ -1074,7 +1133,6 @@
         });
       }
     } else {
-      // 出門在外一段時間都沒有找他（取「出門時間」與「上次互動時間」較晚者算起）
       const soloOutside = Boolean(window.CabinOutside?.isOutside?.());
       const baseRef = Math.max(
         brainState.lastUserInteractionAt || 0,
@@ -1100,7 +1158,6 @@
   app.on('chat:user_spoke', touchUserInteraction);
   app.on('phone:message_sent', touchUserInteraction);
 
-  // 一個人出門：先安靜記下來、不馬上傳訊，等她出門一段時間沒找他才傳
   app.on('outside:depart', ({ destination }) => {
     brainState.lastDepartedAt = Date.now();
     brainState.lastUserInteractionAt = Date.now();
@@ -1113,7 +1170,6 @@
     pushTimeline(`留意到霽初移動到了「${destination}」`, '留意');
   });
 
-  // 感應到霽初回家：如果晏聿在家，過幾秒直接跳出當面聊天迎她
   app.on('outside:return', ({ destination, durationMin }) => {
     brainState.lastDepartedAt = 0;
     brainState.thought = `聽見開門聲了，霽初從「${destination || '外面'}」回來了。`;
@@ -1214,6 +1270,7 @@
   window.CabinYanyu = {
     managesDeskReplies: true,
     HAIRSTYLES,
+    CABIN_MOVE_IN_DATE,
 
     replyToInPersonChat,
     replyToPhoneMessage,
