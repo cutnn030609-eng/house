@@ -97,12 +97,8 @@
   }
 
   function escapeHtml(str) {
-    return String(str ?? '')
-      .replace(/&/g, '&')
-      .replace(/</g, '<')
-      .replace(/>/g, '>')
-      .replace(/"/g, '"')
-      .replace(/'/g, ''');
+    const map = { '&': '&', '<': '<', '>': '>', '"': '"', "'": ''' };
+    return String(str ?? '').replace(/[&<>"']/g, (ch) => map[ch]);
   }
 
   function pad2(n) {
@@ -207,6 +203,9 @@
   /* =========================
      2. 注入手機外殼與共用 CSS
      ========================= */
+  const oldStyle = document.getElementById('phone-shell-styles');
+  if (oldStyle) oldStyle.remove();
+
   const styleEl = document.createElement('style');
   styleEl.id = 'phone-shell-styles';
   styleEl.textContent = `
@@ -247,15 +246,13 @@
       background: #000000;
       color: #f7f5f2;
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Noto Sans TC", sans-serif;
-      display: flex;
+      display: none;
       flex-direction: column;
-      opacity: 0;
-      transform: translateY(28px) scale(0.985);
-      pointer-events: none;
-      transition: opacity 0.28s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
       overflow: hidden;
     }
-    .ph-overlay.open { opacity: 1; transform: translateY(0) scale(1); pointer-events: auto; }
+    .ph-overlay.open {
+      display: flex;
+    }
 
     .ph-wallpaper {
       position: absolute;
@@ -284,28 +281,28 @@
       flex-direction: column;
       overflow: hidden;
     }
+
     .ph-statusbar {
       position: relative;
       flex-shrink: 0;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: calc(10px + env(safe-area-inset-top, 0px)) 20px 8px;
+      padding: calc(18px + env(safe-area-inset-top, 0px)) 20px 10px;
       font-size: 14px;
       font-weight: 600;
       z-index: 30;
-      pointer-events: auto;
     }
     .ph-status-left { display: flex; align-items: center; gap: 10px; }
     .ph-putdown-btn {
       position: relative;
       z-index: 31;
-      border: 1px solid rgba(255, 255, 255, 0.26);
-      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      background: rgba(255, 255, 255, 0.16);
       color: #fff;
       font-size: 12px;
       font-weight: 500;
-      padding: 5px 11px;
+      padding: 6px 12px;
       border-radius: 999px;
       cursor: pointer;
       backdrop-filter: blur(10px);
@@ -313,7 +310,7 @@
     }
     .ph-putdown-btn:active {
       transform: scale(0.95);
-      background: rgba(255, 255, 255, 0.24);
+      background: rgba(255, 255, 255, 0.28);
     }
     .ph-status-right { display: flex; align-items: center; gap: 6px; font-size: 12px; opacity: 0.92; }
     .ph-battery {
@@ -329,12 +326,21 @@
     }
     .ph-battery-fill { width: 82%; height: 100%; border-radius: 1.5px; background: #fff; }
 
+    .ph-stage-body {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
     .ph-home {
       flex: 1;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      padding: 18px 22px calc(10px + env(safe-area-inset-bottom, 0px));
+      padding: 12px 22px 10px;
       overflow-y: auto;
     }
     .ph-home-top { display: flex; flex-direction: column; gap: 22px; }
@@ -391,18 +397,32 @@
 
     .ph-homebar-wrap {
       position: relative;
-      flex-shrink: 0; display: flex; justify-content: center;
-      padding: 10px 0 calc(10px + env(safe-area-inset-bottom, 0px));
-      cursor: pointer; z-index: 30;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+      z-index: 30;
     }
-    .ph-homebar { width: 128px; height: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.65); }
+    .ph-homebar-btn {
+      border: none;
+      background: rgba(255, 255, 255, 0.12);
+      color: rgba(255, 255, 255, 0.86);
+      font-size: 12px;
+      font-family: inherit;
+      letter-spacing: 0.08em;
+      padding: 6px 26px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .ph-homebar-btn:active {
+      background: rgba(255, 255, 255, 0.24);
+    }
 
     .ph-app-view {
       position: absolute;
-      top: calc(44px + env(safe-area-inset-top, 0px));
-      left: 0;
-      right: 0;
-      bottom: calc(25px + env(safe-area-inset-bottom, 0px));
+      inset: 0;
       z-index: 8;
       background: #121216;
       display: none;
@@ -491,6 +511,9 @@
   /* =========================
      3. 建立手機桌面 DOM
      ========================= */
+  const oldOverlay = document.getElementById('virtualPhoneOverlay');
+  if (oldOverlay) oldOverlay.remove();
+
   const phoneOverlay = document.createElement('div');
   phoneOverlay.id = 'virtualPhoneOverlay';
   phoneOverlay.className = 'ph-overlay';
@@ -510,99 +533,101 @@
         </div>
       </div>
 
-      <div class="ph-home" id="phHome">
-        <div class="ph-home-top">
-          <div class="ph-widget">
-            <div>
-              <div class="ph-widget-date" id="phWidgetMonth">--</div>
-              <div class="ph-widget-bigday" id="phWidgetDay">--</div>
-              <div class="ph-widget-sub" id="phWidgetNextEvent">今天暫時沒有排定行程</div>
+      <div class="ph-stage-body">
+        <div class="ph-home" id="phHome">
+          <div class="ph-home-top">
+            <div class="ph-widget">
+              <div>
+                <div class="ph-widget-date" id="phWidgetMonth">--</div>
+                <div class="ph-widget-bigday" id="phWidgetDay">--</div>
+                <div class="ph-widget-sub" id="phWidgetNextEvent">今天暫時沒有排定行程</div>
+              </div>
+              <div style="text-align:right;">
+                <div style="font-size:12px; color:var(--ph-accent);" id="phWidgetPresence">在家</div>
+                <div class="ph-muted" id="phWidgetWeather">晴朗</div>
+              </div>
             </div>
-            <div style="text-align:right;">
-              <div style="font-size:12px; color:var(--ph-accent);" id="phWidgetPresence">在家</div>
-              <div class="ph-muted" id="phWidgetWeather">晴朗</div>
+
+            <div class="ph-app-grid">
+              <button class="ph-app-btn" type="button" data-open-app="earrings">
+                <span class="ph-app-icon">
+                  <svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3c0 1.4-1 2.2-1.8 3.2L12 11l-1.2-1.8C10 8.2 9 7.4 9 6a3 3 0 0 1 3-3z"/><path d="M12 11v3"/><polygon points="12 14 15.5 17.5 12 21 8.5 17.5 12 14"/></svg>
+                </span>
+                <span class="ph-app-name">耳環挑選</span>
+              </button>
+
+              <button class="ph-app-btn" type="button" data-open-app="expenses">
+                <span class="ph-app-icon">
+                  <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18"/><path d="M7 15h4"/></svg>
+                </span>
+                <span class="ph-app-name">記帳</span>
+              </button>
+
+              <button class="ph-app-btn" type="button" data-open-app="calendar">
+                <span class="ph-app-icon">
+                  <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+                </span>
+                <span class="ph-app-name">行事曆</span>
+              </button>
+
+              <button class="ph-app-btn" type="button" data-open-app="settings">
+                <span class="ph-app-icon">
+                  <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                </span>
+                <span class="ph-app-name">設定</span>
+              </button>
             </div>
           </div>
 
-          <div class="ph-app-grid">
-            <button class="ph-app-btn" type="button" data-open-app="earrings">
-              <span class="ph-app-icon">
-                <svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3c0 1.4-1 2.2-1.8 3.2L12 11l-1.2-1.8C10 8.2 9 7.4 9 6a3 3 0 0 1 3-3z"/><path d="M12 11v3"/><polygon points="12 14 15.5 17.5 12 21 8.5 17.5 12 14"/></svg>
-              </span>
-              <span class="ph-app-name">耳環挑選</span>
-            </button>
+          <div class="ph-dock-wrap">
+            <div class="ph-dock">
+              <button class="ph-app-btn" type="button" data-open-app="messages" aria-label="訊息">
+                <span class="ph-app-icon">
+                  <svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+                  <span class="ph-icon-badge ph-msg-app-badge">0</span>
+                </span>
+                <span class="ph-app-name">訊息</span>
+              </button>
 
-            <button class="ph-app-btn" type="button" data-open-app="expenses">
-              <span class="ph-app-icon">
-                <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18"/><path d="M7 15h4"/></svg>
-              </span>
-              <span class="ph-app-name">記帳</span>
-            </button>
+              <button class="ph-app-btn" type="button" data-open-app="video" aria-label="視訊">
+                <span class="ph-app-icon">
+                  <svg viewBox="0 0 24 24"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2.5"/></svg>
+                </span>
+                <span class="ph-app-name">視訊</span>
+              </button>
 
-            <button class="ph-app-btn" type="button" data-open-app="calendar">
-              <span class="ph-app-icon">
-                <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
-              </span>
-              <span class="ph-app-name">行事曆</span>
-            </button>
+              <button class="ph-app-btn" type="button" data-open-app="earrings" aria-label="耳環">
+                <span class="ph-app-icon">
+                  <svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3c0 1.4-1 2.2-1.8 3.2L12 11l-1.2-1.8C10 8.2 9 7.4 9 6a3 3 0 0 1 3-3z"/><path d="M12 11v3"/><polygon points="12 14 15.5 17.5 12 21 8.5 17.5 12 14"/></svg>
+                </span>
+                <span class="ph-app-name">耳環</span>
+              </button>
 
-            <button class="ph-app-btn" type="button" data-open-app="settings">
-              <span class="ph-app-icon">
-                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-              </span>
-              <span class="ph-app-name">設定</span>
-            </button>
+              <button class="ph-app-btn" type="button" data-open-app="settings" aria-label="設定">
+                <span class="ph-app-icon">
+                  <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                </span>
+                <span class="ph-app-name">設定</span>
+              </button>
+            </div>
           </div>
         </div>
 
-        <div class="ph-dock-wrap">
-          <div class="ph-dock">
-            <button class="ph-app-btn" type="button" data-open-app="messages" aria-label="訊息">
-              <span class="ph-app-icon">
-                <svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
-                <span class="ph-icon-badge ph-msg-app-badge">0</span>
-              </span>
-              <span class="ph-app-name">訊息</span>
-            </button>
+        <div class="ph-app-view" id="phAppView"></div>
 
-            <button class="ph-app-btn" type="button" data-open-app="video" aria-label="視訊">
-              <span class="ph-app-icon">
-                <svg viewBox="0 0 24 24"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2.5"/></svg>
-              </span>
-              <span class="ph-app-name">視訊</span>
-            </button>
-
-            <button class="ph-app-btn" type="button" data-open-app="earrings" aria-label="耳環">
-              <span class="ph-app-icon">
-                <svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3c0 1.4-1 2.2-1.8 3.2L12 11l-1.2-1.8C10 8.2 9 7.4 9 6a3 3 0 0 1 3-3z"/><path d="M12 11v3"/><polygon points="12 14 15.5 17.5 12 21 8.5 17.5 12 14"/></svg>
-              </span>
-              <span class="ph-app-name">耳環</span>
-            </button>
-
-            <button class="ph-app-btn" type="button" data-open-app="settings" aria-label="設定">
-              <span class="ph-app-icon">
-                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-              </span>
-              <span class="ph-app-name">設定</span>
-            </button>
+        <div class="ph-sheet-backdrop" id="phSheetBackdrop">
+          <div class="ph-sheet">
+            <div class="ph-sheet-head">
+              <strong id="phSheetTitle" style="font-size:15px;">標題</strong>
+              <button class="ph-nav-btn" type="button" id="phSheetClose">關閉</button>
+            </div>
+            <div class="ph-sheet-body" id="phSheetBody"></div>
           </div>
         </div>
       </div>
 
-      <div class="ph-app-view" id="phAppView"></div>
-
-      <div class="ph-sheet-backdrop" id="phSheetBackdrop">
-        <div class="ph-sheet">
-          <div class="ph-sheet-head">
-            <strong id="phSheetTitle" style="font-size:15px;">標題</strong>
-            <button class="ph-nav-btn" type="button" id="phSheetClose">關閉</button>
-          </div>
-          <div class="ph-sheet-body" id="phSheetBody"></div>
-        </div>
-      </div>
-
-      <div class="ph-homebar-wrap" id="phHomeBar" title="回到桌面 / 收起手機">
-        <div class="ph-homebar"></div>
+      <div class="ph-homebar-wrap">
+        <button class="ph-homebar-btn" id="phHomeBarBtn" type="button">收起手機</button>
       </div>
     </div>
   `;
@@ -622,6 +647,13 @@
   const phSheetBackdrop = document.getElementById('phSheetBackdrop');
   const phSheetTitle = document.getElementById('phSheetTitle');
   const phSheetBody = document.getElementById('phSheetBody');
+  const phHomeBarBtn = document.getElementById('phHomeBarBtn');
+
+  function updateBottomBarLabel() {
+    if (phHomeBarBtn) {
+      phHomeBarBtn.textContent = activeApp ? '回手機主畫面' : '收起手機';
+    }
+  }
 
   function openSheet(title, renderFn) {
     phSheetTitle.textContent = title;
@@ -667,7 +699,7 @@
   }
 
   function updatePhoneHomeWidget() {
-    const env = app.getEnvState();
+    const env = app.getEnvState ? app.getEnvState() : { weather: 'clear' };
     const mins = typeof env.minutes === 'number' ? env.minutes : (new Date().getHours() * 60 + new Date().getMinutes());
     phClock.textContent = `${pad2(Math.floor(mins / 60) % 24)}:${pad2(Math.floor(mins % 60))}`;
 
@@ -678,7 +710,9 @@
 
     const cal = loadJSON(KEYS.calendar, []);
     const todayStr = formatDateYMD(now);
-    const todayEvts = cal.filter((e) => e.date === todayStr).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
+    const todayEvts = Array.isArray(cal)
+      ? cal.filter((e) => e.date === todayStr).sort((a, b) => (a.time || '').localeCompare(b.time || ''))
+      : [];
     const nextEl = document.getElementById('phWidgetNextEvent');
     if (todayEvts.length) {
       const first = todayEvts[0];
@@ -687,7 +721,7 @@
       nextEl.textContent = '今天暫時沒有排定行程';
     }
 
-    const p = app.getPresence();
+    const p = app.getPresence ? app.getPresence() : { jichu: { mode: 'home' } };
     const jMap = { home: '在家中', away: '獨自外出中', together: '和晏聿出門中' };
     document.getElementById('phWidgetPresence').textContent = jMap[p.jichu?.mode] || '在家中';
     const wMap = { clear: '晴朗', rain: '細雨', fog: '微霧', snow: '飄雪' };
@@ -733,7 +767,8 @@
     activeApp = null;
     phAppView.classList.remove('open');
     phAppView.innerHTML = '';
-    updatePhoneHomeWidget();
+    updateBottomBarLabel();
+    try { updatePhoneHomeWidget(); } catch {}
   }
 
   function openApp(name) {
@@ -741,6 +776,7 @@
     closeSheet();
     activeApp = name;
     phAppView.classList.add('open');
+    updateBottomBarLabel();
 
     const handler = subApps.get(name);
     if (handler && typeof handler.render === 'function') {
@@ -764,32 +800,44 @@
 
   function openPhone(initialApp = null) {
     isPhoneOpen = true;
-    applyPhoneTheme();
-    applyPhoneWallpaper();
-    updatePhoneHomeWidget();
-    syncAllPhoneBadges();
+    phoneOverlay.style.display = 'flex';
     phoneOverlay.classList.add('open');
-    if (initialApp) openApp(initialApp);
+    try {
+      applyPhoneTheme();
+      applyPhoneWallpaper();
+      updatePhoneHomeWidget();
+      syncAllPhoneBadges();
+      updateBottomBarLabel();
+      if (initialApp) openApp(initialApp);
+    } catch (e) {
+      console.error('openPhone error:', e);
+    }
   }
 
   function closePhone() {
-    leaveCurrentApp();
     isPhoneOpen = false;
     phoneOverlay.classList.remove('open');
+    phoneOverlay.style.display = 'none';
+    try {
+      leaveCurrentApp();
+    } catch (e) {
+      console.error('closePhone error:', e);
+    }
   }
 
-  phoneOverlay.addEventListener('click', (e) => {
-    if (e.target.closest('#phPutDownBtn')) {
-      e.preventDefault();
-      e.stopPropagation();
-      closePhone();
-    }
+  document.getElementById('phPutDownBtn').addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    closePhone();
   });
 
-  document.getElementById('phHomeBar').addEventListener('click', () => {
+  phHomeBarBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
     if (activeApp) leaveCurrentApp();
     else closePhone();
   });
+
   phoneOverlay.querySelectorAll('[data-open-app]').forEach((btn) => {
     btn.addEventListener('click', () => openApp(btn.dataset.openApp));
   });
