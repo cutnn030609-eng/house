@@ -10,6 +10,7 @@
      ========================= */
   const STORAGE_KEY = 'cabin_bookshelf_books';
   const ACTIVITY_KEY = 'cabin_bookshelf_activity';
+  const SUMMARY_DB_PREFIX = 'book_summary_';
   const MAX_ACTIVITY = 15;
 
   const SPINE_COLORS = [
@@ -42,7 +43,7 @@
   const CATEGORIES = ['小說', '散文', '文學', '日文', '漫畫', '非虛構', '其他'];
 
   /* =========================
-     2. 安全工具函式
+     2. 安全工具與簡介檔 IndexedDB 讀寫
      ========================= */
   function escapeHtml(str) {
     const div = document.createElement('div');
@@ -76,11 +77,38 @@
     localStorage.setItem(key, JSON.stringify(val));
   }
 
+  async function saveBookSummary(bookId, text) {
+    const clean = String(text || '').trim();
+    if (!app.db || !bookId) return;
+    if (clean) {
+      await app.db.set('kv', clean, `${SUMMARY_DB_PREFIX}${bookId}`);
+    } else {
+      await app.db.delete('kv', `${SUMMARY_DB_PREFIX}${bookId}`);
+    }
+  }
+
+  async function loadBookSummary(bookId) {
+    if (!app.db || !bookId) return '';
+    try {
+      const val = await app.db.get('kv', `${SUMMARY_DB_PREFIX}${bookId}`);
+      return typeof val === 'string' ? val : '';
+    } catch {
+      return '';
+    }
+  }
+
+  async function deleteBookSummary(bookId) {
+    if (!app.db || !bookId) return;
+    try {
+      await app.db.delete('kv', `${SUMMARY_DB_PREFIX}${bookId}`);
+    } catch {}
+  }
+
   function randomSpineStyle() {
     const color = SPINE_COLORS[Math.floor(Math.random() * SPINE_COLORS.length)];
     const design = SPINE_DESIGNS[Math.floor(Math.random() * SPINE_DESIGNS.length)];
-    const height = 148 + Math.floor(Math.random() * 44); // 148 ~ 191px
-    const width = 34 + Math.floor(Math.random() * 20);   // 34 ~ 53px
+    const height = 148 + Math.floor(Math.random() * 44);
+    const width = 34 + Math.floor(Math.random() * 20);
     return {
       colorId: color.id,
       design: design.id,
@@ -107,6 +135,8 @@
         status: 'reading',
         progress: '看到第 4 章',
         owner: 'both',
+        hasSummary: false,
+        summaryFileName: '',
         style: { colorId: 'forest', design: 'obi', height: 178, width: 44 },
         notes: [
           {
@@ -130,6 +160,8 @@
         status: 'finished',
         progress: '已讀完',
         owner: 'jichu',
+        hasSummary: false,
+        summaryFileName: '',
         style: { colorId: 'burgundy', design: 'classic', height: 162, width: 48 },
         notes: [],
         yanyuReview: {
@@ -203,7 +235,6 @@
   const styleEl = document.createElement('style');
   styleEl.id = 'bookshelf-module-styles';
   styleEl.textContent = `
-    /* 書櫃全螢幕木質畫面：z-index 36（蓋過客廳與 HUD，位於聊天38、手機45、系統彈窗50之下） */
     .bs-overlay {
       position: fixed;
       inset: 0;
@@ -220,7 +251,6 @@
       display: flex;
     }
 
-    /* 頂部暖黃壁燈柔光 */
     .bs-warm-lamp-glow {
       position: absolute;
       top: -60px;
@@ -243,9 +273,7 @@
       gap: 8px;
       padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 10px;
       border-bottom: 1px solid rgba(250, 226, 196, 0.12);
-      background: rgba(24, 16, 12, 0.72);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
+      background: rgba(24, 16, 12, 0.88);
     }
 
     .bs-header-left,
@@ -289,7 +317,6 @@
       color: #fff4e4;
     }
 
-    /* 篩選與統計條 */
     .bs-filter-bar {
       position: relative;
       z-index: 3;
@@ -332,7 +359,6 @@
       color: #fff4e4;
     }
 
-    /* 木質書櫃本體捲動區 */
     .bs-cabinet-scroll {
       position: relative;
       z-index: 2;
@@ -359,7 +385,6 @@
       gap: 20px;
     }
 
-    /* 單層書架 */
     .bs-shelf-unit {
       position: relative;
     }
@@ -382,7 +407,6 @@
       display: none;
     }
 
-    /* 立體厚實木質層板 */
     .bs-shelf-plank {
       height: 16px;
       border-radius: 3px;
@@ -391,9 +415,6 @@
       box-shadow: 0 7px 14px rgba(0, 0, 0, 0.52);
     }
 
-    /* =========================
-       逼真書脊設計（高度/顏色/厚度/裝幀變化）
-       ========================= */
     .bs-spine {
       position: relative;
       flex: 0 0 auto;
@@ -434,7 +455,6 @@
       transform: rotate(-7.5deg);
     }
 
-    /* 書脊直排書名 */
     .bs-spine-title {
       writing-mode: vertical-rl;
       text-orientation: mixed;
@@ -452,7 +472,6 @@
       text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
     }
 
-    /* 裝幀風格 1：燙金經典 */
     .bs-spine.design-classic::before,
     .bs-spine.design-classic::after {
       content: "";
@@ -468,7 +487,6 @@
     .bs-spine.design-classic::before { top: 10px; }
     .bs-spine.design-classic::after { bottom: 11px; }
 
-    /* 裝幀風格 2：亞麻貼紙 */
     .bs-spine.design-linen {
       background-image:
         repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.03) 0px, rgba(255, 255, 255, 0.03) 2px, transparent 2px, transparent 5px),
@@ -484,7 +502,6 @@
       max-height: calc(100% - 34px);
     }
 
-    /* 裝幀風格 3：日式書腰 */
     .bs-spine.design-obi::after {
       content: "";
       position: absolute;
@@ -499,7 +516,6 @@
       z-index: 1;
     }
 
-    /* 裝幀風格 4：極簡線條 */
     .bs-spine.design-minimal::before {
       content: "";
       position: absolute;
@@ -514,7 +530,6 @@
       pointer-events: none;
     }
 
-    /* 裝幀風格 5：復古框線 */
     .bs-spine.design-vintage::before {
       content: "";
       position: absolute;
@@ -525,7 +540,6 @@
       pointer-events: none;
     }
 
-    /* 「看到一半」書頂露出的暖紅小書籤緞帶 */
     .bs-bookmark-ribbon {
       position: absolute;
       top: -9px;
@@ -540,7 +554,6 @@
       z-index: 3;
     }
 
-    /* 晏聿留過讀後感或紙條的書脊星記 */
     .bs-yanyu-mark {
       position: absolute;
       bottom: 4px;
@@ -555,7 +568,6 @@
       z-index: 3;
     }
 
-    /* 空架子或裝飾小擺設 */
     .bs-shelf-decor {
       margin-left: auto;
       padding: 0 8px 2px;
@@ -603,16 +615,11 @@
       letter-spacing: 0.06em;
     }
 
-    /* =========================
-       書本詳情／新增書彈窗（z-index 40）
-       ========================= */
     .bs-modal-backdrop {
       position: fixed;
       inset: 0;
       z-index: 40;
-      background: rgba(10, 7, 5, 0.72);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
+      background: rgba(10, 7, 5, 0.78);
       display: none;
       align-items: center;
       justify-content: center;
@@ -672,7 +679,19 @@
       color: #d6c8ba;
     }
 
-    /* 讀書小紙條（像夾在書頁裡的小紙片） */
+    .bs-summary-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      margin-top: 6px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      background: rgba(156, 180, 244, 0.14);
+      border: 1px solid rgba(156, 180, 244, 0.36);
+      color: #d6e2ff;
+    }
+
     .bs-note-list {
       display: flex;
       flex-direction: column;
@@ -710,7 +729,6 @@
       margin-bottom: 5px;
     }
 
-    /* 晏聿的讀後感卡片 */
     .bs-review-card {
       padding: 13px 14px;
       border-radius: 13px;
@@ -722,7 +740,6 @@
       white-space: pre-wrap;
     }
 
-    /* 顏色選擇圓點 */
     .bs-swatch-row {
       display: flex;
       flex-wrap: wrap;
@@ -743,6 +760,24 @@
       border-color: #fff;
       transform: scale(1.12);
       box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.24);
+    }
+
+    .bs-textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(250, 226, 196, 0.18);
+      background: rgba(14, 10, 8, 0.65);
+      color: var(--warm-text);
+      font-size: 13px;
+      line-height: 1.6;
+      font-family: inherit;
+      outline: none;
+      resize: vertical;
+    }
+
+    .bs-textarea:focus {
+      border-color: var(--accent);
     }
   `;
   document.head.appendChild(styleEl);
@@ -826,12 +861,15 @@
   });
 
   /* =========================
-     6. 呼叫晏聿寫讀書紙條／讀後感（優先接 yanyu.js）
+     6. 呼叫晏聿寫讀書紙條／讀後感（自動帶入簡介檔）
      ========================= */
   async function requestYanyuNote(book) {
+    const summary = await loadBookSummary(book.id);
+    const enrichedBook = summary ? { ...book, summary } : book;
+
     if (window.CabinYanyu && typeof window.CabinYanyu.leaveBookNote === 'function') {
       try {
-        const res = await window.CabinYanyu.leaveBookNote(book);
+        const res = await window.CabinYanyu.leaveBookNote(enrichedBook);
         if (res) return String(res).trim();
       } catch (err) {
         console.warn('CabinYanyu.leaveBookNote 失敗：', err);
@@ -845,11 +883,12 @@
         .map((n) => `${n.author === 'yanyu' ? '晏聿' : '霽初'}${n.page ? `(${n.page})` : ''}：${n.text}`)
         .join('\n');
 
+      const summaryBlock = summary ? `\n書本簡介／摘要：\n${summary.slice(0, 1800)}` : '';
       const reply = await app.callAI({
-        systemPrompt: '你是晏聿，35歲，霽初的年上伴侶，性格溫柔、細膩、理性高情商。現在你在你們共用的書櫃上翻開一本書，準備夾一張簡短手寫「讀書小紙條」給霽初（一到兩句話，有生活溫度，像是真的寫在便條紙上夾進書頁，不要說教也不要太長）。',
+        systemPrompt: '你是晏聿，35歲，霽初的年上伴侶，溫柔細膩。請寫一張夾在書頁裡的簡短手寫小紙條給霽初（1～2 句）。只輸出紙條文字，嚴禁任何括號動作、旁白或情境描寫。',
         messages: [{
           role: 'user',
-          content: `書名：《${book.title}》${book.author ? `（作者：${book.author}）` : ''}，目前狀態：${STATUS_META[book.status]?.label || '閱讀中'}${book.progress ? `（${book.progress}）` : ''}。\n書裡原本的紙條：\n${existingNotes || '目前還沒有紙條'}`
+          content: `書名：《${book.title}》${book.author ? `（作者：${book.author}）` : ''}，狀態：${STATUS_META[book.status]?.label || '閱讀中'}${book.progress ? `（${book.progress}）` : ''}。${summaryBlock}\n原本的紙條：\n${existingNotes || '無'}`
         }],
         temperature: 0.85
       });
@@ -865,9 +904,12 @@
   }
 
   async function requestYanyuReview(book) {
+    const summary = await loadBookSummary(book.id);
+    const enrichedBook = summary ? { ...book, summary } : book;
+
     if (window.CabinYanyu && typeof window.CabinYanyu.writeBookReview === 'function') {
       try {
-        const res = await window.CabinYanyu.writeBookReview(book);
+        const res = await window.CabinYanyu.writeBookReview(enrichedBook);
         if (res) return String(res).trim();
       } catch (err) {
         console.warn('CabinYanyu.writeBookReview 失敗：', err);
@@ -881,11 +923,12 @@
         .map((n) => `${n.author === 'yanyu' ? '晏聿' : '霽初'}：${n.text}`)
         .join('\n');
 
+      const summaryBlock = summary ? `\n書本簡介／摘要：\n${summary.slice(0, 2500)}` : '';
       const reply = await app.callAI({
-        systemPrompt: '你是晏聿，35歲，霽初的年上伴侶，溫柔、觀察入微、文筆細膩真實不浮誇。現在你讀完了書櫃上的這本書，請寫一段約 80～150 字的「讀後感」留在這本書的紀錄裡，像安靜寫在書末扉頁的感想，也可以輕輕回應霽初留下的紙條。如果書名是你不確定內容的虛構或私密書名，請誠實圍繞書名意境與兩人一起翻閱的感受來寫，不要瞎編情節。',
+        systemPrompt: '你是晏聿，35歲，霽初的年上伴侶，溫柔細膩。請針對這本書寫一段約 90～150 字的讀後感留在書末紀錄裡。若有提供書本簡介／摘要，請依據摘要寫出你的評價；只輸出讀後感文字，嚴禁任何括號動作、旁白或情境描寫。',
         messages: [{
           role: 'user',
-          content: `書名：《${book.title}》${book.author ? `，作者：${book.author}` : ''}${book.category ? `，分類：${book.category}` : ''}。\n書裡留過的紙條：\n${existingNotes || '無'}`
+          content: `書名：《${book.title}》${book.author ? `，作者：${book.author}` : ''}${book.category ? `，分類：${book.category}` : ''}。${summaryBlock}\n書裡留過的紙條：\n${existingNotes || '無'}`
         }],
         temperature: 0.85
       });
@@ -908,7 +951,6 @@
     const finishedCnt = allBooks.filter((b) => b.status === 'finished').length;
     bsCountLabel.textContent = `共 ${allBooks.length} 本 · 在看 ${readingCnt} · 已讀 ${finishedCnt}`;
 
-    // 依目前螢幕寬度決定每層放幾本書（讓每排都穩穩站在木頭層板上）
     const cabinetW = Math.min(760, window.innerWidth - 40);
     const booksPerRow = Math.max(5, Math.floor((cabinetW - 56) / 50));
 
@@ -916,7 +958,6 @@
     for (let i = 0; i < filtered.length; i += booksPerRow) {
       rows.push(filtered.slice(i, i + booksPerRow));
     }
-    // 至少保留 3 層書架，維持真實書櫃的比例
     while (rows.length < 3) {
       rows.push([]);
     }
@@ -963,7 +1004,6 @@
           recess.appendChild(btn);
         });
 
-        // 在空位較多的層板右側放一點溫暖小擺設（蠟燭）
         if (rowBooks.length < booksPerRow && rowIdx === 1) {
           const decor = document.createElement('div');
           decor.className = 'bs-shelf-decor';
@@ -982,7 +1022,7 @@
   }
 
   /* =========================
-     8. 新增／編輯書本彈窗（可自訂書脊顏色、厚度、高度與裝幀）
+     8. 新增／編輯書本彈窗（含 .md / .txt 簡介摘要上傳）
      ========================= */
   function openBookFormModal(existingBook = null) {
     const isEdit = Boolean(existingBook);
@@ -993,6 +1033,7 @@
     let draftStyle = { ...initialStyle };
     let draftStatus = existingBook?.status || 'reading';
     let draftOwner = existingBook?.owner || 'jichu';
+    let draftSummaryFileName = existingBook?.summaryFileName || '';
 
     openBsModal(isEdit ? '編輯書本與書脊' : '放一本新書上書櫃', (body) => {
       body.innerHTML = `
@@ -1039,6 +1080,28 @@
           </div>
         </div>
 
+        <!-- 書本簡介／摘要檔案區（不進一鍵備份） -->
+        <div class="section-block">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+            <h3 class="section-title" style="margin:0;">書本簡介／摘要（給晏聿讀）</h3>
+            <div class="row-actions" style="gap:6px;">
+              <label class="btn primary" style="padding:4px 10px; font-size:11.5px; cursor:pointer;">
+                ＋ 選 .md / .txt
+                <input type="file" id="bsSummaryFileInput" accept=".md,.txt,text/markdown,text/plain" hidden />
+              </label>
+              <button class="btn" type="button" id="bsClearSummaryBtn" style="padding:4px 9px; font-size:11.5px;">清除</button>
+            </div>
+          </div>
+
+          <textarea
+            class="bs-textarea"
+            id="bsInputSummary"
+            rows="4"
+            placeholder="可上傳 .md 或 .txt 檔，或直接貼上故事大綱、角色與重點。這段內容不會進備份檔，只留在本機給晏聿看過後寫評價。"
+          ></textarea>
+          <div class="hint-text" id="bsSummaryMeta" style="margin-top:5px;">尚未放入簡介或摘要。</div>
+        </div>
+
         <div class="section-block">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
             <h3 class="section-title" style="margin:0;">書脊外觀（已自動隨機，也可微調）</h3>
@@ -1079,11 +1142,13 @@
         </div>
       `;
 
-      // 填入初始值
       const titleInput = body.querySelector('#bsInputTitle');
       const authorInput = body.querySelector('#bsInputAuthor');
       const catSelect = body.querySelector('#bsInputCategory');
       const progInput = body.querySelector('#bsInputProgress');
+      const summaryInput = body.querySelector('#bsInputSummary');
+      const summaryMeta = body.querySelector('#bsSummaryMeta');
+      const summaryFileInput = body.querySelector('#bsSummaryFileInput');
       const heightRange = body.querySelector('#bsHeightRange');
       const widthRange = body.querySelector('#bsWidthRange');
 
@@ -1091,6 +1156,50 @@
       authorInput.value = existingBook?.author || '';
       catSelect.value = existingBook?.category || CATEGORIES[0];
       progInput.value = existingBook?.progress || '';
+
+      function updateSummaryMeta() {
+        const len = summaryInput.value.trim().length;
+        if (!len) {
+          summaryMeta.textContent = '尚未放入簡介或摘要（此欄不會寫進備份檔）。';
+        } else {
+          const fname = draftSummaryFileName ? `檔案：${draftSummaryFileName} · ` : '';
+          summaryMeta.textContent = `${fname}已填入約 ${len} 字（只存本機給晏聿讀，不佔備份空間）。`;
+        }
+      }
+
+      if (isEdit && existingBook?.id) {
+        loadBookSummary(existingBook.id).then((savedText) => {
+          if (savedText) {
+            summaryInput.value = savedText;
+            updateSummaryMeta();
+          }
+        });
+      }
+      updateSummaryMeta();
+
+      summaryInput.addEventListener('input', updateSummaryMeta);
+
+      summaryFileInput.addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+          const text = await file.text();
+          summaryInput.value = text.trim();
+          draftSummaryFileName = file.name;
+          updateSummaryMeta();
+          app.showToast(`已讀取「${file.name}」`);
+        } catch {
+          app.showToast('讀取檔案失敗，請確認是 .md 或 .txt 純文字檔');
+        } finally {
+          e.target.value = '';
+        }
+      });
+
+      body.querySelector('#bsClearSummaryBtn').addEventListener('click', () => {
+        summaryInput.value = '';
+        draftSummaryFileName = '';
+        updateSummaryMeta();
+      });
 
       function syncStyleControls() {
         body.querySelectorAll('#bsStatusGrid .chip-btn').forEach((b) => {
@@ -1161,7 +1270,7 @@
         else closeBsModal();
       });
 
-      body.querySelector('#bsFormSave').addEventListener('click', () => {
+      body.querySelector('#bsFormSave').addEventListener('click', async () => {
         const title = titleInput.value.trim();
         if (!title) {
           app.showToast('請輸入書名');
@@ -1169,6 +1278,8 @@
           return;
         }
 
+        const summaryText = summaryInput.value.trim();
+        const hasSummary = summaryText.length > 0;
         const all = getBooks();
         const now = Date.now();
 
@@ -1182,11 +1293,14 @@
             target.status = draftStatus;
             target.progress = progInput.value.trim();
             target.owner = draftOwner;
+            target.hasSummary = hasSummary;
+            target.summaryFileName = hasSummary ? draftSummaryFileName : '';
             target.style = { ...draftStyle };
             target.updatedAt = now;
             if (draftStatus === 'finished' && prevStatus !== 'finished') {
               target.finishedAt = now;
             }
+            await saveBookSummary(target.id, summaryText);
             saveBooks(all);
             if (prevStatus !== draftStatus) {
               recordActivity('status_change', `將《${title}》改為「${STATUS_META[draftStatus].label}」`, target);
@@ -1199,14 +1313,17 @@
             openBookDetailModal(target.id);
           }
         } else {
+          const newId = uid('bk');
           const newBook = {
-            id: uid('bk'),
+            id: newId,
             title,
             author: authorInput.value.trim(),
             category: catSelect.value,
             status: draftStatus,
             progress: progInput.value.trim(),
             owner: draftOwner,
+            hasSummary,
+            summaryFileName: hasSummary ? draftSummaryFileName : '',
             style: { ...draftStyle },
             notes: [],
             yanyuReview: null,
@@ -1214,6 +1331,7 @@
             updatedAt: now,
             finishedAt: draftStatus === 'finished' ? now : null
           };
+          await saveBookSummary(newId, summaryText);
           all.push(newBook);
           saveBooks(all);
           recordActivity('added', `在書櫃放上了新書《${title}》（${STATUS_META[draftStatus].label}）`, newBook);
@@ -1241,7 +1359,6 @@
 
     openBsModal(`《${book.title}》`, (body) => {
       body.innerHTML = `
-        <!-- 書本頭部摘要 -->
         <div class="bs-book-hero">
           <div class="bs-mini-spine-preview" style="background:linear-gradient(90deg, ${color.bg}, ${color.dark}); color:${color.text};">
             <span class="bs-spine-title" style="font-size:11px; max-height:84px;">${escapeHtml(book.title)}</span>
@@ -1254,6 +1371,9 @@
             <div style="font-size:15px; font-weight:500; margin-bottom:4px;">${escapeHtml(book.title)}</div>
             ${book.author ? `<div class="hint-text" style="margin:0 0 6px 0;">作者：${escapeHtml(book.author)}</div>` : ''}
             ${book.progress ? `<div class="hint-text" style="margin:0; color:#e5c59b;">目前進度：${escapeHtml(book.progress)}</div>` : ''}
+            ${book.hasSummary
+              ? `<div class="bs-summary-pill">📄 已附簡介／摘要${book.summaryFileName ? `（${escapeHtml(book.summaryFileName)}）` : ''}</div>`
+              : ''}
 
             <div class="row-actions" style="margin-top:10px;">
               <button class="btn" type="button" data-quick-st="reading" style="padding:5px 9px; font-size:11px;">看到一半</button>
@@ -1263,7 +1383,6 @@
           </div>
         </div>
 
-        <!-- 晏聿的讀後感 -->
         <div class="section-block">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
             <h3 class="section-title" style="margin:0;">晏聿的讀後感</h3>
@@ -1275,12 +1394,11 @@
             book.yanyuReview?.text
               ? escapeHtml(book.yanyuReview.text)
               : (book.status === 'finished'
-                  ? '這本書看完了，點右上角按鈕就能讓晏聿寫下他的感想（之後接上 yanyu.js 也會自動記錄）。'
+                  ? '這本書看完了，點右上角按鈕就能讓晏聿寫下他的感想。'
                   : '等這本書看完、或現在點右上角按鈕，晏聿就會把他的讀後感想寫在這裡。')
           }</div>
         </div>
 
-        <!-- 兩人的讀書小紙條 -->
         <div class="section-block">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
             <h3 class="section-title" style="margin:0;">讀書小紙條（${notes.length}）</h3>
@@ -1311,14 +1429,12 @@
           <button class="btn primary" type="button" id="bsAddNoteBtn" style="width:100%;">夾進書頁</button>
         </div>
 
-        <!-- 編輯與刪除書本 -->
         <div class="row-actions" style="justify-content:space-between;">
           <button class="btn danger" type="button" id="bsDeleteBookBtn">從書櫃移除這本書</button>
-          <button class="btn" type="button" id="bsEditBookBtn">編輯書本與書脊</button>
+          <button class="btn" type="button" id="bsEditBookBtn">編輯書本與簡介</button>
         </div>
       `;
 
-      // 高亮目前狀態按鈕
       body.querySelectorAll('[data-quick-st]').forEach((btn) => {
         if (btn.dataset.quickSt === book.status) btn.classList.add('primary');
         btn.addEventListener('click', () => {
@@ -1340,12 +1456,11 @@
         });
       });
 
-      // 請晏聿寫讀後感
       const reviewBtn = body.querySelector('#bsGenReviewBtn');
       const reviewBox = body.querySelector('#bsYanyuReviewBox');
       reviewBtn.addEventListener('click', async () => {
         reviewBtn.disabled = true;
-        reviewBox.textContent = '晏聿正在回想這本書，寫下感想中...';
+        reviewBox.textContent = '晏聿正在看這本書的資料，寫下感想中...';
         try {
           const curBook = getBooks().find((x) => x.id === bookId);
           if (!curBook) return;
@@ -1366,7 +1481,6 @@
         }
       });
 
-      // 讓晏聿夾一張小紙條
       const askNoteBtn = body.querySelector('#bsAskYanyuNoteBtn');
       askNoteBtn.addEventListener('click', async () => {
         askNoteBtn.disabled = true;
@@ -1384,7 +1498,6 @@
         }
       });
 
-      // 霽初自己新增紙條
       const addNoteSubmit = () => {
         const textInput = body.querySelector('#bsNoteTextInput');
         const pageInput = body.querySelector('#bsNotePageInput');
@@ -1406,7 +1519,6 @@
         }
       });
 
-      // 刪除單張紙條
       body.querySelectorAll('[data-del-note]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const noteId = btn.dataset.delNote;
@@ -1422,7 +1534,6 @@
         });
       });
 
-      // 編輯或刪除書本
       body.querySelector('#bsEditBookBtn').addEventListener('click', () => {
         const latest = getBooks().find((x) => x.id === bookId);
         if (latest) openBookFormModal(latest);
@@ -1430,7 +1541,7 @@
 
       let confirmDelBook = false;
       const delBookBtn = body.querySelector('#bsDeleteBookBtn');
-      delBookBtn.addEventListener('click', () => {
+      delBookBtn.addEventListener('click', async () => {
         if (!confirmDelBook) {
           confirmDelBook = true;
           delBookBtn.textContent = '再點一次確認移除';
@@ -1440,6 +1551,7 @@
         const target = list.find((x) => x.id === bookId);
         const next = list.filter((x) => x.id !== bookId);
         saveBooks(next);
+        await deleteBookSummary(bookId);
         if (target) {
           recordActivity('deleted', `將《${target.title}》從書櫃收起來了`, target);
           app.emit('bookshelf:book_deleted', { book: target });
@@ -1477,7 +1589,7 @@
   }
 
   /* =========================
-     10. 書櫃獨立備份與還原
+     10. 書櫃獨立備份與還原（只備份書單、讀後感與紙條，不含簡介檔案）
      ========================= */
   function openBackupModal() {
     openBsModal('書櫃資料備份', (body) => {
@@ -1487,7 +1599,8 @@
       body.innerHTML = `
         <div class="section-block">
           <div class="hint-text" style="margin:0 0 12px 0;">
-            目前書櫃共有 <strong>${books.length}</strong> 本書、<strong>${totalNotes}</strong> 張讀書小紙條。
+            目前書櫃共有 <strong>${books.length}</strong> 本書、<strong>${totalNotes}</strong> 張讀書小紙條。<br>
+            備份僅包含書本紀錄、晏聿的讀後感與紙條，<strong>不會</strong>打包上傳的 .md / .txt 簡介檔。
           </div>
           <div class="row-actions">
             <button class="btn primary" type="button" id="bsExportBtn" style="flex:1;">匯出書櫃備份 (JSON)</button>
@@ -1500,11 +1613,20 @@
       `;
 
       body.querySelector('#bsExportBtn').addEventListener('click', () => {
+        const cleanBooks = getBooks().map((b) => {
+          const { summary, content, ...rest } = b;
+          return {
+            ...rest,
+            hasSummary: false,
+            summaryFileName: ''
+          };
+        });
+
         const bundle = {
           app: 'CabinBookshelf',
-          version: 1,
+          version: 2,
           exportedAt: new Date().toISOString(),
-          books: getBooks(),
+          books: cleanBooks,
           activities: getActivities()
         };
         const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json;charset=utf-8' });
@@ -1517,7 +1639,7 @@
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1200);
-        app.showToast('書櫃資料已匯出下載');
+        app.showToast('書櫃備份已匯出（不含簡介檔）');
       });
 
       body.querySelector('#bsImportInput').addEventListener('change', async (e) => {
@@ -1594,10 +1716,10 @@
     close: closeBookshelf,
     isOpen: () => isBookshelfOpen,
     getBooks,
+    getBookSummary: loadBookSummary,
     getSummaryForYanyu,
     getRecentActivities: getActivities,
 
-    // 供 yanyu.js 主動操作書櫃使用
     addYanyuNote(bookId, text, page = '') {
       if (!bookId || !text) return null;
       return addNoteToBook(bookId, 'yanyu', text, page);
@@ -1626,6 +1748,8 @@
         status,
         progress,
         owner: 'yanyu',
+        hasSummary: false,
+        summaryFileName: '',
         style: randomSpineStyle(),
         notes: [],
         yanyuReview: null,
