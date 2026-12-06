@@ -175,7 +175,75 @@
       word-break: break-word;
     }
 
-    /* 表單顏色圓點列 */
+    /* 分類標籤選擇列 */
+    .cal-cat-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-bottom: 12px;
+    }
+
+    .cal-cat-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.05);
+      color: #f4f1ec;
+      font-size: 12.5px;
+      font-family: inherit;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+    }
+
+    .cal-cat-chip:active {
+      transform: scale(0.95);
+    }
+
+    .cal-cat-chip.active {
+      background: rgba(255, 255, 255, 0.18);
+      border-color: #ffffff;
+      font-weight: 600;
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.14);
+    }
+
+    .cal-cat-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    /* 分類管理列表 */
+    .cal-cat-manage-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .cal-cat-manage-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .cal-cat-manage-left {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 13.5px;
+      color: #f6f4f0;
+      min-width: 0;
+    }
+
+    /* 表單顏色圓點列（用於新增分類） */
     .cal-color-picker {
       display: flex;
       flex-wrap: wrap;
@@ -206,6 +274,13 @@
       display: block;
       font-size: 12px;
       color: rgba(255, 255, 255, 0.66);
+      margin-bottom: 6px;
+    }
+
+    .cal-label-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
       margin-bottom: 6px;
     }
 
@@ -277,8 +352,10 @@
   document.head.appendChild(styleEl);
 
   /* =========================
-     2. 顏色選項、日期工具與資料讀寫
+     2. 顏色選項、自訂分類與資料讀寫
      ========================= */
+  const CATEGORY_STORAGE_KEY = 'cabin_phone_calendar_categories';
+
   const COLOR_OPTIONS = [
     { id: 'rose', label: '玫瑰粉', hex: '#f08ca8' },
     { id: 'amber', label: '暖杏橘', hex: '#eba86c' },
@@ -289,10 +366,29 @@
     { id: 'silver', label: '霧銀灰', hex: '#b8bec7' }
   ];
 
+  const DEFAULT_CATEGORIES = [
+    { id: 'cat_class', name: '上課', color: '#eba86c' },
+    { id: 'cat_work', name: '打工', color: '#7cc0eb' },
+    { id: 'cat_date', name: '約會', color: '#f08ca8' },
+    { id: 'cat_life', name: '日常', color: '#7fd1a8' }
+  ];
+
   const WEEKDAY_LABELS = ['日', '一', '二', '三', '四', '五', '六'];
 
   let currentMonthYM = phone.formatMonthYM(new Date());
   let selectedDate = phone.formatDateYMD(new Date());
+
+  function getCategories() {
+    const raw = phone.loadJSON(CATEGORY_STORAGE_KEY, null);
+    if (Array.isArray(raw) && raw.length > 0) return raw;
+    const starter = DEFAULT_CATEGORIES.map((c) => ({ ...c }));
+    phone.saveJSON(CATEGORY_STORAGE_KEY, starter);
+    return starter;
+  }
+
+  function saveCategories(list) {
+    phone.saveJSON(CATEGORY_STORAGE_KEY, list);
+  }
 
   function getAllEvents() {
     const list = phone.loadJSON(phone.KEYS.calendar, []);
@@ -357,7 +453,127 @@
   }
 
   /* =========================
-     3. 新增／編輯行程底部面板（含每週固定行程）
+     3. 分類管理面板（先選顏色＋打標題，之後直接點選）
+     ========================= */
+  function openCategoryManagerSheet(container, onDone = null) {
+    let pickedHex = COLOR_OPTIONS[0].hex;
+
+    const renderBody = (body) => {
+      const cats = getCategories();
+
+      body.innerHTML = `
+        <div class="ph-card">
+          <div class="cal-form-label">新增分類（把某件事綁定成固定顏色）</div>
+          <div class="cal-color-picker" id="calNewCatColors">
+            ${COLOR_OPTIONS.map((c) => `
+              <button
+                class="cal-color-dot-btn ${c.hex === pickedHex ? 'active' : ''}"
+                type="button"
+                data-hex="${c.hex}"
+                title="${c.label}"
+                aria-label="${c.label}"
+                style="background:${c.hex};"
+              ></button>
+            `).join('')}
+          </div>
+
+          <div class="ph-row" style="gap:8px;">
+            <input
+              class="ph-input"
+              id="calNewCatName"
+              type="text"
+              placeholder="例如：上課、打工、聚餐、繳費"
+              style="flex:1;"
+            />
+            <button class="ph-btn primary" type="button" id="calAddCatBtn">新增</button>
+          </div>
+        </div>
+
+        <div class="ph-card">
+          <div class="cal-form-label">已設定的分類（${cats.length}）</div>
+          <div class="cal-cat-manage-list" id="calCatManageList">
+            ${cats.map((c) => `
+              <div class="cal-cat-manage-item">
+                <div class="cal-cat-manage-left">
+                  <span class="cal-cat-dot" style="background:${c.color}; width:12px; height:12px;"></span>
+                  <span>${phone.escapeHtml(c.name)}</span>
+                </div>
+                ${cats.length > 1
+                  ? `<button class="ph-btn danger sm" type="button" data-del-cat="${c.id}">刪除</button>`
+                  : '<span class="ph-muted" style="font-size:11px;">至少保留 1 個</span>'}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <button class="ph-btn primary" type="button" id="calCatDoneBtn" style="width:100%; padding:11px;">
+          ${onDone ? '完成並返回編輯行程' : '完成'}
+        </button>
+      `;
+
+      body.querySelector('#calNewCatColors').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-hex]');
+        if (!btn) return;
+        pickedHex = btn.dataset.hex;
+        body.querySelectorAll('#calNewCatColors .cal-color-dot-btn').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+        });
+      });
+
+      const addCat = () => {
+        const nameInput = body.querySelector('#calNewCatName');
+        const name = nameInput.value.trim();
+        if (!name) {
+          app.showToast('請輸入分類名稱');
+          nameInput.focus();
+          return;
+        }
+        const cur = getCategories();
+        cur.push({
+          id: phone.uid('cat'),
+          name,
+          color: pickedHex
+        });
+        saveCategories(cur);
+        app.showToast(`已新增分類「${name}」`);
+        renderBody(body);
+      };
+
+      body.querySelector('#calAddCatBtn').addEventListener('click', addCat);
+      body.querySelector('#calNewCatName').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          addCat();
+        }
+      });
+
+      body.querySelectorAll('[data-del-cat]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.delCat;
+          const next = getCategories().filter((c) => c.id !== id);
+          if (next.length > 0) {
+            saveCategories(next);
+            app.showToast('已刪除該分類');
+            renderBody(body);
+          }
+        });
+      });
+
+      body.querySelector('#calCatDoneBtn').addEventListener('click', () => {
+        if (onDone) {
+          onDone();
+        } else {
+          phone.closeSheet();
+          renderCalendarApp(container);
+        }
+      });
+    };
+
+    phone.openSheet('管理行程分類', renderBody);
+  }
+
+  /* =========================
+     4. 新增／編輯行程底部面板（選分類自動套色＋每週固定）
      ========================= */
   function openEventEditorSheet(container, existingEvent = null) {
     const isEdit = Boolean(existingEvent);
@@ -369,8 +585,19 @@
     const lastEndDay = new Date(lastAllowed.year, lastAllowed.month, 0).getDate();
     const maxDate = `${lastAllowed.ym}-${phone.pad2(lastEndDay)}`;
 
+    const categories = getCategories();
     const initialDate = existingEvent?.date || selectedDate;
-    let pickedColor = existingEvent?.color || COLOR_OPTIONS[0].hex;
+
+    // 找出目前對應的分類
+    let matchedCat = existingEvent
+      ? (categories.find((c) => c.id === existingEvent.categoryId) ||
+         categories.find((c) => c.color === existingEvent.color) ||
+         categories[0])
+      : categories[0];
+
+    let pickedCategoryId = matchedCat?.id || '';
+    let pickedCategoryName = matchedCat?.name || '';
+    let pickedColor = existingEvent?.color || matchedCat?.color || COLOR_OPTIONS[0].hex;
     let isAllDay = existingEvent ? !existingEvent.time : false;
     let isWeekly = Boolean(existingEvent?.isWeekly || existingEvent?.seriesId);
     let selectedWeekdays = Array.isArray(existingEvent?.weekdays) && existingEvent.weekdays.length
@@ -381,27 +608,30 @@
     phone.openSheet(isEdit ? '編輯行程' : '新增行程', (body) => {
       body.innerHTML = `
         <div class="ph-card">
-          <div class="cal-form-label">1. 選擇顏色</div>
-          <div class="cal-color-picker" id="calColorPicker">
-            ${COLOR_OPTIONS.map((c) => `
+          <div class="cal-label-row">
+            <span class="cal-form-label" style="margin:0;">1. 選擇分類（自動套用顏色）</span>
+            <button class="ph-btn sm soft" type="button" id="calOpenCatMgrBtn" style="padding:3px 9px; font-size:11px;">⚙ 管理分類</button>
+          </div>
+          <div class="cal-cat-grid" id="calCategoryPicker">
+            ${categories.map((c) => `
               <button
-                class="cal-color-dot-btn ${c.hex === pickedColor ? 'active' : ''}"
+                class="cal-cat-chip ${c.id === pickedCategoryId ? 'active' : ''}"
                 type="button"
-                data-hex="${c.hex}"
-                title="${c.label}"
-                aria-label="${c.label}"
-                style="background:${c.hex};"
-              ></button>
+                data-cat-id="${c.id}"
+              >
+                <span class="cal-cat-dot" style="background:${c.color};"></span>
+                <span>${phone.escapeHtml(c.name)}</span>
+              </button>
             `).join('')}
           </div>
 
           <div style="margin-bottom:12px;">
-            <label class="cal-form-label" for="calInputTitle">2. 行程標題</label>
+            <label class="cal-form-label" for="calInputTitle">2. 行程標題（留空會直接用分類名稱）</label>
             <input
               class="ph-input"
               id="calInputTitle"
               type="text"
-              placeholder="例如：上課、打工、跟朋友吃飯"
+              placeholder="例如：${phone.escapeHtml(pickedCategoryName || '上課')}、或自訂細節"
               value="${phone.escapeHtml(existingEvent?.title || '')}"
             />
           </div>
@@ -485,13 +715,35 @@
         </div>
       `;
 
-      const picker = body.querySelector('#calColorPicker');
-      picker.addEventListener('click', (e) => {
-        const btn = e.target.closest('[data-hex]');
+      const titleInput = body.querySelector('#calInputTitle');
+      const catPicker = body.querySelector('#calCategoryPicker');
+
+      catPicker.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-cat-id]');
         if (!btn) return;
-        pickedColor = btn.dataset.hex;
-        picker.querySelectorAll('.cal-color-dot-btn').forEach((b) => {
+        const nextCat = categories.find((c) => c.id === btn.dataset.catId);
+        if (!nextCat) return;
+
+        const prevName = pickedCategoryName;
+        pickedCategoryId = nextCat.id;
+        pickedCategoryName = nextCat.name;
+        pickedColor = nextCat.color;
+
+        catPicker.querySelectorAll('.cal-cat-chip').forEach((b) => {
           b.classList.toggle('active', b === btn);
+        });
+
+        titleInput.placeholder = `例如：${nextCat.name}、或自訂細節`;
+        // 若標題還是空的或等於上一個分類名，順手幫她切換成新分類名
+        const curVal = titleInput.value.trim();
+        if (!curVal || curVal === prevName) {
+          titleInput.value = nextCat.name;
+        }
+      });
+
+      body.querySelector('#calOpenCatMgrBtn').addEventListener('click', () => {
+        openCategoryManagerSheet(container, () => {
+          openEventEditorSheet(container, existingEvent);
         });
       });
 
@@ -547,7 +799,7 @@
       }
 
       body.querySelector('#calSaveBtn').addEventListener('click', () => {
-        const title = body.querySelector('#calInputTitle').value.trim();
+        const title = titleInput.value.trim() || pickedCategoryName;
         const date = dateInput.value || selectedDate;
         const startTime = isAllDay ? '' : (body.querySelector('#calInputStart').value || '');
         const endTime = isAllDay ? '' : (body.querySelector('#calInputEnd').value || '');
@@ -555,7 +807,7 @@
 
         if (!title) {
           app.showToast('請輸入行程標題');
-          body.querySelector('#calInputTitle').focus();
+          titleInput.focus();
           return;
         }
 
@@ -565,6 +817,8 @@
         if (isEdit && isSeries && applyToSeries) {
           all.forEach((item) => {
             if (item.seriesId === existingEvent.seriesId) {
+              item.categoryId = pickedCategoryId;
+              item.categoryName = pickedCategoryName;
               item.color = pickedColor;
               item.title = title;
               item.time = startTime;
@@ -576,6 +830,8 @@
         } else if (isEdit && !isWeekly) {
           const target = all.find((x) => x.id === existingEvent.id);
           if (target) {
+            target.categoryId = pickedCategoryId;
+            target.categoryName = pickedCategoryName;
             target.color = pickedColor;
             target.title = title;
             target.date = date;
@@ -599,6 +855,8 @@
               seriesId,
               isWeekly: true,
               weekdays: wks.slice(),
+              categoryId: pickedCategoryId,
+              categoryName: pickedCategoryName,
               color: pickedColor,
               title,
               date: dStr,
@@ -612,6 +870,8 @@
         } else {
           all.push({
             id: phone.uid('cal'),
+            categoryId: pickedCategoryId,
+            categoryName: pickedCategoryName,
             color: pickedColor,
             title,
             date,
@@ -677,7 +937,7 @@
   }
 
   /* =========================
-     4. 主畫面渲染
+     5. 主畫面渲染
      ========================= */
   function renderCalendarApp(container) {
     const allowedMonths = phone.getAllowedMonths();
@@ -741,6 +1001,7 @@
         <button class="ph-nav-btn" type="button" id="calBackHome">‹ 主畫面</button>
         <div class="ph-nav-title">行事曆</div>
         <div class="ph-nav-right">
+          <button class="ph-nav-btn" type="button" id="calNavCats" style="font-size:13px;">分類</button>
           <button class="ph-nav-btn" type="button" id="calJumpToday" style="font-size:13px;">今天</button>
           <button class="ph-nav-btn" type="button" id="calNavAdd" style="font-size:19px; line-height:1;">＋</button>
         </div>
@@ -776,25 +1037,30 @@
           ${selectedDayEvents.length === 0
             ? '<div class="ph-muted">這天目前沒有排定行程。</div>'
             : `<div class="cal-event-list" id="calDayEventList">
-                ${selectedDayEvents.map((ev) => `
-                  <div class="cal-event-item" data-edit-ev="${ev.id}">
-                    <span class="cal-event-bar" style="background:${ev.color || '#f08ca8'};"></span>
-                    <div class="cal-event-main">
-                      <div class="cal-event-title-row">
-                        <span class="cal-event-title">${phone.escapeHtml(ev.title)}</span>
-                        ${ev.isWeekly || ev.seriesId ? '<span class="cal-repeat-badge">每週固定</span>' : ''}
+                ${selectedDayEvents.map((ev) => {
+                  const timeStr = formatEventTimeLabel(ev);
+                  const catSuffix = (ev.categoryName && ev.categoryName !== ev.title) ? ` · ${ev.categoryName}` : '';
+                  return `
+                    <div class="cal-event-item" data-edit-ev="${ev.id}">
+                      <span class="cal-event-bar" style="background:${ev.color || '#f08ca8'};"></span>
+                      <div class="cal-event-main">
+                        <div class="cal-event-title-row">
+                          <span class="cal-event-title">${phone.escapeHtml(ev.title)}</span>
+                          ${ev.isWeekly || ev.seriesId ? '<span class="cal-repeat-badge">每週固定</span>' : ''}
+                        </div>
+                        <div class="cal-event-meta">${phone.escapeHtml(timeStr + catSuffix)}</div>
+                        ${ev.note ? `<div class="cal-event-note">${phone.escapeHtml(ev.note)}</div>` : ''}
                       </div>
-                      <div class="cal-event-meta">${phone.escapeHtml(formatEventTimeLabel(ev))}</div>
-                      ${ev.note ? `<div class="cal-event-note">${phone.escapeHtml(ev.note)}</div>` : ''}
                     </div>
-                  </div>
-                `).join('')}
+                  `;
+                }).join('')}
               </div>`}
         </div>
       </div>
     `;
 
     container.querySelector('#calBackHome').addEventListener('click', () => phone.leaveApp());
+    container.querySelector('#calNavCats').addEventListener('click', () => openCategoryManagerSheet(container, null));
 
     container.querySelector('#calJumpToday').addEventListener('click', () => {
       currentMonthYM = todayYM;
@@ -828,7 +1094,7 @@
   }
 
   /* =========================
-     5. 開放給 yanyu.js 讀取的行程摘要接口
+     6. 開放給 yanyu.js 讀取的行程摘要接口
      ========================= */
   function getUpcomingEvents(days = 7) {
     const all = getAllEvents();
