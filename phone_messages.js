@@ -51,6 +51,11 @@
       box-shadow: 0 0 8px rgba(244, 151, 182, 0.85);
     }
 
+    .msg-status-dot.sleeping {
+      background: #9cb4f4;
+      box-shadow: 0 0 8px rgba(156, 180, 244, 0.82);
+    }
+
     .msg-presence-bar {
       flex-shrink: 0;
       padding: 7px 14px;
@@ -304,7 +309,7 @@
   }
 
   /* =========================
-     3. 晏聿重要事件記錄編輯器
+     3. 晏聿重要事件記錄編輯器（支援匯入 .md / .txt）
      ========================= */
   function openImportantEventsEditor() {
     phone.openSheet('晏聿的重要事件記錄', (body) => {
@@ -314,21 +319,29 @@
           messages: '來自手機訊息',
           chat: '來自客廳對話',
           manual: '手動新增',
+          import: '匯入檔案',
           yanyu: '晏聿記下'
         };
 
         body.innerHTML = `
           <div class="ph-card">
-            <div class="ph-card-title">手動新增一則重要事件</div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+              <div class="ph-card-title" style="margin:0;">新增重要事件</div>
+              <label class="ph-btn sm soft" style="cursor:pointer;">
+                ＋ 匯入 .md / .txt
+                <input type="file" id="ieImportFile" accept=".md,.txt,text/markdown,text/plain" hidden />
+              </label>
+            </div>
             <textarea class="ph-textarea" id="ieNewText" rows="2" placeholder="輸入想讓晏聿一直記住的事情..."></textarea>
-            <div style="display:flex; justify-content:flex-end; margin-top:8px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:8px;">
+              <span class="ph-muted" style="font-size:11px;">匯入檔案時會自動依每行拆成一筆記憶</span>
               <button class="ph-btn primary sm" type="button" id="ieAddBtn">新增進記憶</button>
             </div>
           </div>
 
           <div>
             ${events.length === 0
-              ? '<div class="ph-muted" style="text-align:center; padding:18px 0;">還沒有重要事件紀錄。<br>點訊息右上角「儲存」就能挑選一段對話自動整理進來。</div>'
+              ? '<div class="ph-muted" style="text-align:center; padding:18px 0;">還沒有重要事件紀錄。<br>點訊息右上角「儲存」就能挑選一段對話自動整理進來，或直接匯入 .md / .txt 檔。</div>'
               : events.map((ev) => `
                 <div class="msg-event-card">
                   <div class="msg-event-head">
@@ -343,6 +356,43 @@
               `).join('')}
           </div>
         `;
+
+        body.querySelector('#ieImportFile').addEventListener('change', async (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          try {
+            const rawText = await file.text();
+            const lines = rawText
+              .split(/\r?\n/)
+              .map((line) => line.replace(/^\s*([-*•]|\d+[.)、])\s*/, '').replace(/^#+\s*/, '').trim())
+              .filter((line) => line.length > 0);
+
+            if (!lines.length) {
+              app.showToast('檔案裡沒有可匯入的文字');
+              return;
+            }
+
+            const today = phone.formatDateYMD(new Date());
+            const now = Date.now();
+            const next = getImportantEvents();
+            lines.reverse().forEach((line, idx) => {
+              next.unshift({
+                id: phone.uid(`evt_imp${idx}`),
+                date: today,
+                summary: line,
+                source: 'import',
+                createdAt: now + idx
+              });
+            });
+            saveImportantEvents(next);
+            app.showToast(`已從「${file.name}」匯入 ${lines.length} 則事件記憶`);
+            renderEditor();
+          } catch {
+            app.showToast('檔案讀取失敗，請確認是 .md 或 .txt 純文字檔');
+          } finally {
+            e.target.value = '';
+          }
+        });
 
         body.querySelector('#ieAddBtn').addEventListener('click', () => {
           const text = body.querySelector('#ieNewText').value.trim();
@@ -413,7 +463,6 @@
 
     let summary = '';
 
-    // 優先使用 yanyu.js 的摘要函式
     if (window.CabinYanyu && typeof window.CabinYanyu.summarizeEvent === 'function') {
       try {
         summary = await window.CabinYanyu.summarizeEvent(transcript);
@@ -422,7 +471,6 @@
       }
     }
 
-    // 其次透過主畫面設定的 API 整理成 1～2 句
     if (!summary && app.getApiConfig && app.getApiConfig().apiKey) {
       try {
         summary = await app.callAI({
@@ -435,7 +483,6 @@
       }
     }
 
-    // 若未填 API Key，先整理精簡文字供使用者自行微調
     if (!summary) {
       const joined = slice.map((m) => m.text || (m.imageKey ? '[分享照片]' : '')).filter(Boolean).join('；');
       summary = joined.length > 72 ? `${joined.slice(0, 72)}...` : (joined || '兩人傳了照片聊了一陣子。');
@@ -463,13 +510,12 @@
   }
 
   /* =========================
-     5. 呼叫晏聿回覆手機訊息（預留 yanyu.js 優先）
+     5. 呼叫晏聿回覆手機訊息（優先交給 yanyu.js）
      ========================= */
   async function requestYanyuReply(userText, hasImage) {
     const history = getMessages().slice(-14);
     const presence = app.getPresence ? app.getPresence() : { jichu: { mode: 'home' }, yanyu: { mode: 'home' } };
 
-    // 1. 優先交給 yanyu.js 大腦
     if (window.CabinYanyu && typeof window.CabinYanyu.replyToPhoneMessage === 'function') {
       try {
         const reply = await window.CabinYanyu.replyToPhoneMessage({
@@ -484,7 +530,6 @@
       }
     }
 
-    // 2. 透過主畫面設定的 API 呼叫
     const cfg = app.getApiConfig ? app.getApiConfig() : {};
     if (cfg && cfg.apiKey) {
       const events = getImportantEvents()
@@ -508,7 +553,6 @@
       if (reply) return reply.trim();
     }
 
-    // 3. 尚未設定 API Key 時的溫柔預設回應
     if (hasImage && !userText) {
       return '照片我看到了。等你在右上角設定裡填好 API Key 或接上 yanyu.js，我就能直接跟你聊天。';
     }
@@ -536,7 +580,9 @@
     const jMode = presence.jichu?.mode || 'home';
 
     let statusText = '';
-    if (jMode === 'home' && yMode === 'home') {
+    if (yMode === 'sleeping') {
+      statusText = '晏聿正在房間裡睡覺 · 訊息他醒來會看';
+    } else if (jMode === 'home' && yMode === 'home') {
       statusText = '兩人都在小木屋裡 · 也可以傳訊留話';
     } else if (jMode === 'together' || yMode === 'together') {
       statusText = '兩人正一起出門中';
@@ -601,7 +647,6 @@
       </div>
     `;
 
-    // 頂部導覽按鈕
     container.querySelector('#msgBackHome').addEventListener('click', () => phone.leaveApp());
     container.querySelector('#msgMemoryBtn').addEventListener('click', openImportantEventsEditor);
     container.querySelector('#msgToggleSelectBtn').addEventListener('click', () => {
@@ -611,7 +656,6 @@
       renderMessagesApp(container, false);
     });
 
-    // 填入對話清單
     const listEl = container.querySelector('#msgListEl');
     let lastDateStr = '';
 
@@ -683,7 +727,6 @@
       });
     }
 
-    // 選取模式：確認整理儲存
     if (ui.selectMode) {
       container.querySelector('#msgConfirmSaveBtn')?.addEventListener('click', async () => {
         if (bounds.count === 0 || ui.summarizing) return;
@@ -698,7 +741,6 @@
       return;
     }
 
-    // 單則刪除
     listEl.querySelectorAll('[data-del-msg]').forEach((btn) => {
       btn.addEventListener('click', async (e) => {
         e.stopPropagation();
@@ -716,13 +758,11 @@
       });
     });
 
-    // 移除預覽圖片
     container.querySelector('#msgCancelImgBtn')?.addEventListener('click', () => {
       ui.pendingImageDataUrl = '';
       renderMessagesApp(container, false);
     });
 
-    // 選擇圖片
     container.querySelector('#msgImgInput').addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
@@ -736,7 +776,6 @@
       }
     });
 
-    // 發送訊息
     const textInput = container.querySelector('#msgTextInput');
     const handleSend = async () => {
       if (ui.sending) return;
@@ -824,6 +863,7 @@
      9. 註冊進手機外殼與共用接口
      ========================= */
   phone.receiveYanyuMessage = receiveYanyuMessage;
+  phone.getRecentMessages = (limit = 6) => getMessages().slice(-limit);
   phone.openImportantEvents = () => {
     if (!phone.isOpen()) phone.open('messages');
     else if (phone.getActiveApp() !== 'messages') phone.openApp('messages');
