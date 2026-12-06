@@ -136,11 +136,28 @@
       min-width: 0;
     }
 
+    .cal-event-title-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
     .cal-event-title {
       font-size: 14px;
       font-weight: 500;
       color: #f7f4f0;
       word-break: break-word;
+    }
+
+    .cal-repeat-badge {
+      font-size: 10px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--ph-accent);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      white-space: nowrap;
     }
 
     .cal-event-meta {
@@ -192,10 +209,31 @@
       margin-bottom: 6px;
     }
 
+    /* 修正 iOS Safari 日期與時間輸入框跑版／重疊 */
     .cal-time-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 10px;
+      align-items: end;
+      width: 100%;
+    }
+
+    .cal-time-col {
+      min-width: 0;
+      width: 100%;
+    }
+
+    .cal-native-input {
+      width: 100% !important;
+      max-width: 100% !important;
+      min-width: 0 !important;
+      box-sizing: border-box !important;
+      display: block !important;
+      -webkit-appearance: none;
+      appearance: none;
+      min-height: 40px;
+      padding: 8px 10px !important;
+      text-align: center;
     }
 
     .cal-switch-row {
@@ -208,11 +246,38 @@
       margin-bottom: 10px;
       font-size: 13px;
     }
+
+    /* 每週星期選擇列 */
+    .cal-wk-picker {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
+    .cal-wk-btn {
+      height: 34px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.04);
+      color: rgba(255, 255, 255, 0.72);
+      font-size: 12px;
+      font-family: inherit;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .cal-wk-btn.active {
+      background: var(--ph-accent-strong);
+      border-color: var(--ph-accent);
+      color: #16141a;
+      font-weight: 700;
+    }
   `;
   document.head.appendChild(styleEl);
 
   /* =========================
-     2. 顏色選項與資料讀寫
+     2. 顏色選項、日期工具與資料讀寫
      ========================= */
   const COLOR_OPTIONS = [
     { id: 'rose', label: '玫瑰粉', hex: '#f08ca8' },
@@ -224,6 +289,8 @@
     { id: 'silver', label: '霧銀灰', hex: '#b8bec7' }
   ];
 
+  const WEEKDAY_LABELS = ['日', '一', '二', '三', '四', '五', '六'];
+
   let currentMonthYM = phone.formatMonthYM(new Date());
   let selectedDate = phone.formatDateYMD(new Date());
 
@@ -234,6 +301,32 @@
 
   function saveAllEvents(list) {
     phone.saveJSON(phone.KEYS.calendar, list);
+  }
+
+  function parseDateYMD(dateStr) {
+    const parts = String(dateStr || '').split('-').map(Number);
+    if (parts.length !== 3 || parts.some(Number.isNaN)) return new Date();
+    return new Date(parts[0], parts[1] - 1, parts[2]);
+  }
+
+  function getWeekdayOfDate(dateStr) {
+    return parseDateYMD(dateStr).getDay();
+  }
+
+  function generateWeeklyDates(startDateStr, endDateStr, weekdays) {
+    const wkSet = new Set(weekdays);
+    const start = parseDateYMD(startDateStr);
+    const end = parseDateYMD(endDateStr);
+    const results = [];
+
+    const cur = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+    while (cur <= end) {
+      if (wkSet.has(cur.getDay())) {
+        results.push(phone.formatDateYMD(cur));
+      }
+      cur.setDate(cur.getDate() + 1);
+    }
+    return results;
   }
 
   function sortEventsForDay(list) {
@@ -264,10 +357,11 @@
   }
 
   /* =========================
-     3. 新增／編輯行程底部面板（仿 iPhone 行事曆）
+     3. 新增／編輯行程底部面板（含每週固定行程）
      ========================= */
   function openEventEditorSheet(container, existingEvent = null) {
     const isEdit = Boolean(existingEvent);
+    const isSeries = Boolean(existingEvent?.seriesId);
     const allowedMonths = phone.getAllowedMonths();
     const firstAllowed = allowedMonths[0];
     const lastAllowed = allowedMonths[allowedMonths.length - 1];
@@ -275,8 +369,14 @@
     const lastEndDay = new Date(lastAllowed.year, lastAllowed.month, 0).getDate();
     const maxDate = `${lastAllowed.ym}-${phone.pad2(lastEndDay)}`;
 
+    const initialDate = existingEvent?.date || selectedDate;
     let pickedColor = existingEvent?.color || COLOR_OPTIONS[0].hex;
     let isAllDay = existingEvent ? !existingEvent.time : false;
+    let isWeekly = Boolean(existingEvent?.isWeekly || existingEvent?.seriesId);
+    let selectedWeekdays = Array.isArray(existingEvent?.weekdays) && existingEvent.weekdays.length
+      ? existingEvent.weekdays.slice()
+      : [getWeekdayOfDate(initialDate)];
+    let applyToSeries = isSeries;
 
     phone.openSheet(isEdit ? '編輯行程' : '新增行程', (body) => {
       body.innerHTML = `
@@ -307,12 +407,12 @@
           </div>
 
           <div style="margin-bottom:12px;">
-            <label class="cal-form-label" for="calInputDate">日期</label>
+            <label class="cal-form-label" for="calInputDate">${isWeekly ? '起始日期' : '日期'}</label>
             <input
-              class="ph-input"
+              class="ph-input cal-native-input"
               id="calInputDate"
               type="date"
-              value="${phone.escapeHtml(existingEvent?.date || selectedDate)}"
+              value="${phone.escapeHtml(initialDate)}"
               min="${minDate}"
               max="${maxDate}"
             />
@@ -324,16 +424,44 @@
             <input type="checkbox" id="calAllDayCheck" ${isAllDay ? 'checked' : ''} />
           </label>
 
-          <div class="cal-time-row" id="calTimeInputsWrap" style="display:${isAllDay ? 'none' : 'flex'}; margin-bottom:12px;">
-            <div style="flex:1;">
+          <div class="cal-time-row" id="calTimeInputsWrap" style="display:${isAllDay ? 'none' : 'grid'}; margin-bottom:12px;">
+            <div class="cal-time-col">
               <label class="cal-form-label" for="calInputStart" style="font-size:11px;">開始時間</label>
-              <input class="ph-input" id="calInputStart" type="time" value="${phone.escapeHtml(existingEvent?.time || '09:00')}" />
+              <input class="ph-input cal-native-input" id="calInputStart" type="time" value="${phone.escapeHtml(existingEvent?.time || '09:00')}" />
             </div>
-            <div style="flex:1;">
+            <div class="cal-time-col">
               <label class="cal-form-label" for="calInputEnd" style="font-size:11px;">結束時間（選填）</label>
-              <input class="ph-input" id="calInputEnd" type="time" value="${phone.escapeHtml(existingEvent?.endTime || '')}" />
+              <input class="ph-input cal-native-input" id="calInputEnd" type="time" value="${phone.escapeHtml(existingEvent?.endTime || '')}" />
             </div>
           </div>
+
+          <div class="cal-form-label">4. 重複設定</div>
+          ${isSeries ? `
+            <label class="cal-switch-row" style="cursor:pointer;">
+              <span>同步修改這組每週固定行程</span>
+              <input type="checkbox" id="calApplySeriesCheck" ${applyToSeries ? 'checked' : ''} />
+            </label>
+          ` : `
+            <label class="cal-switch-row" style="cursor:pointer;">
+              <span>設為每週固定行程</span>
+              <input type="checkbox" id="calWeeklyCheck" ${isWeekly ? 'checked' : ''} />
+            </label>
+
+            <div id="calWeeklyPickerWrap" style="display:${isWeekly ? 'block' : 'none'}; margin-bottom:12px;">
+              <div class="cal-wk-picker" id="calWkPicker">
+                ${WEEKDAY_LABELS.map((lb, idx) => `
+                  <button
+                    class="cal-wk-btn ${selectedWeekdays.includes(idx) ? 'active' : ''}"
+                    type="button"
+                    data-wk="${idx}"
+                  >${lb}</button>
+                `).join('')}
+              </div>
+              <div class="ph-muted" style="font-size:11px;">
+                會從起始日期開始，自動排進目前可檢視月份的每週固定時段，晏聿也會照這份課表／班表提醒你。
+              </div>
+            </div>
+          `}
 
           <div>
             <label class="cal-form-label" for="calInputNote">備註（選填，晏聿會看得到）</label>
@@ -346,8 +474,11 @@
           </div>
         </div>
 
-        <div class="ph-row">
-          ${isEdit ? '<button class="ph-btn danger" type="button" id="calDeleteBtn">刪除行程</button>' : ''}
+        <div class="ph-row" style="flex-wrap:wrap;">
+          ${isEdit && isSeries ? `
+            <button class="ph-btn danger sm" type="button" id="calDeleteOneBtn">只刪這天</button>
+            <button class="ph-btn danger sm" type="button" id="calDeleteSeriesBtn">刪除整組</button>
+          ` : (isEdit ? '<button class="ph-btn danger" type="button" id="calDeleteOneBtn">刪除行程</button>' : '')}
           <button class="ph-btn primary" type="button" id="calSaveBtn" style="flex:1; padding:11px;">
             ${isEdit ? '儲存修改' : '加入行事曆'}
           </button>
@@ -368,12 +499,56 @@
       const timeWrap = body.querySelector('#calTimeInputsWrap');
       allDayCheck.addEventListener('change', () => {
         isAllDay = allDayCheck.checked;
-        timeWrap.style.display = isAllDay ? 'none' : 'flex';
+        timeWrap.style.display = isAllDay ? 'none' : 'grid';
       });
+
+      const dateInput = body.querySelector('#calInputDate');
+      const weeklyCheck = body.querySelector('#calWeeklyCheck');
+      const weeklyWrap = body.querySelector('#calWeeklyPickerWrap');
+      const wkPicker = body.querySelector('#calWkPicker');
+
+      if (weeklyCheck && weeklyWrap) {
+        weeklyCheck.addEventListener('change', () => {
+          isWeekly = weeklyCheck.checked;
+          weeklyWrap.style.display = isWeekly ? 'block' : 'none';
+          if (isWeekly && selectedWeekdays.length === 0) {
+            const wk = getWeekdayOfDate(dateInput.value || selectedDate);
+            selectedWeekdays = [wk];
+            wkPicker?.querySelectorAll('.cal-wk-btn').forEach((b) => {
+              b.classList.toggle('active', Number(b.dataset.wk) === wk);
+            });
+          }
+        });
+      }
+
+      if (wkPicker) {
+        wkPicker.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-wk]');
+          if (!btn) return;
+          const wk = Number(btn.dataset.wk);
+          if (selectedWeekdays.includes(wk)) {
+            if (selectedWeekdays.length > 1) {
+              selectedWeekdays = selectedWeekdays.filter((x) => x !== wk);
+              btn.classList.remove('active');
+            }
+          } else {
+            selectedWeekdays.push(wk);
+            selectedWeekdays.sort((a, b) => a - b);
+            btn.classList.add('active');
+          }
+        });
+      }
+
+      const applySeriesCheck = body.querySelector('#calApplySeriesCheck');
+      if (applySeriesCheck) {
+        applySeriesCheck.addEventListener('change', () => {
+          applyToSeries = applySeriesCheck.checked;
+        });
+      }
 
       body.querySelector('#calSaveBtn').addEventListener('click', () => {
         const title = body.querySelector('#calInputTitle').value.trim();
-        const date = body.querySelector('#calInputDate').value || selectedDate;
+        const date = dateInput.value || selectedDate;
         const startTime = isAllDay ? '' : (body.querySelector('#calInputStart').value || '');
         const endTime = isAllDay ? '' : (body.querySelector('#calInputEnd').value || '');
         const note = body.querySelector('#calInputNote').value.trim();
@@ -384,8 +559,21 @@
           return;
         }
 
-        const all = getAllEvents();
-        if (isEdit) {
+        let all = getAllEvents();
+        let toastMsg = isEdit ? '行程已更新' : '已加入行事曆，晏聿也會知道';
+
+        if (isEdit && isSeries && applyToSeries) {
+          all.forEach((item) => {
+            if (item.seriesId === existingEvent.seriesId) {
+              item.color = pickedColor;
+              item.title = title;
+              item.time = startTime;
+              item.endTime = endTime;
+              item.note = note;
+            }
+          });
+          toastMsg = '已同步更新整組每週固定行程';
+        } else if (isEdit && !isWeekly) {
           const target = all.find((x) => x.id === existingEvent.id);
           if (target) {
             target.color = pickedColor;
@@ -395,6 +583,32 @@
             target.endTime = endTime;
             target.note = note;
           }
+        } else if (isWeekly) {
+          const wks = selectedWeekdays.length ? selectedWeekdays : [getWeekdayOfDate(date)];
+          const dates = generateWeeklyDates(date, maxDate, wks);
+          const seriesId = phone.uid('series');
+          const nowTs = Date.now();
+
+          if (isEdit && existingEvent) {
+            all = all.filter((x) => x.id !== existingEvent.id);
+          }
+
+          dates.forEach((dStr, idx) => {
+            all.push({
+              id: `${phone.uid('cal')}_${idx}`,
+              seriesId,
+              isWeekly: true,
+              weekdays: wks.slice(),
+              color: pickedColor,
+              title,
+              date: dStr,
+              time: startTime,
+              endTime,
+              note,
+              createdAt: nowTs + idx
+            });
+          });
+          toastMsg = `已建立每週固定行程（共排入 ${dates.length} 天）`;
         } else {
           all.push({
             id: phone.uid('cal'),
@@ -422,13 +636,13 @@
           date,
           events: all
         });
-        app.showToast(isEdit ? '行程已更新' : '已加入行事曆，晏聿也會知道');
+        app.showToast(toastMsg);
         renderCalendarApp(container);
       });
 
-      const delBtn = body.querySelector('#calDeleteBtn');
-      if (delBtn && existingEvent) {
-        delBtn.addEventListener('click', () => {
+      const delOneBtn = body.querySelector('#calDeleteOneBtn');
+      if (delOneBtn && existingEvent) {
+        delOneBtn.addEventListener('click', () => {
           const next = getAllEvents().filter((x) => x.id !== existingEvent.id);
           saveAllEvents(next);
           phone.closeSheet();
@@ -438,7 +652,24 @@
             id: existingEvent.id,
             events: next
           });
-          app.showToast('已刪除該行程');
+          app.showToast('已刪除這天的行程');
+          renderCalendarApp(container);
+        });
+      }
+
+      const delSeriesBtn = body.querySelector('#calDeleteSeriesBtn');
+      if (delSeriesBtn && existingEvent?.seriesId) {
+        delSeriesBtn.addEventListener('click', () => {
+          const next = getAllEvents().filter((x) => x.seriesId !== existingEvent.seriesId);
+          saveAllEvents(next);
+          phone.closeSheet();
+          phone.updateWidget();
+          app.emit('phone:calendar_change', {
+            action: 'delete_series',
+            seriesId: existingEvent.seriesId,
+            events: next
+          });
+          app.showToast('已刪除整組每週固定行程');
           renderCalendarApp(container);
         });
       }
@@ -516,7 +747,6 @@
       </div>
 
       <div class="ph-content">
-        <!-- 前後兩個月切換列 -->
         <div class="ph-month-tabs" id="calMonthTabs">
           ${allowedMonths.map((m) => `
             <button class="ph-month-tab ${m.ym === currentMonthYM ? 'active' : ''}" type="button" data-ym="${m.ym}">
@@ -525,7 +755,6 @@
           `).join('')}
         </div>
 
-        <!-- 月曆主格 -->
         <div class="ph-card">
           <div class="cal-header-row">
             <div class="ph-card-title" style="margin:0; font-size:13px;">${year}年${monthIdx + 1}月</div>
@@ -538,7 +767,6 @@
           <div class="cal-grid" id="calGrid">${gridHtml}</div>
         </div>
 
-        <!-- 選取日期的行程清單 -->
         <div class="ph-card">
           <div class="cal-header-row">
             <div class="ph-card-title" style="margin:0;">${phone.escapeHtml(formatDayHeading(selectedDate))}</div>
@@ -552,7 +780,10 @@
                   <div class="cal-event-item" data-edit-ev="${ev.id}">
                     <span class="cal-event-bar" style="background:${ev.color || '#f08ca8'};"></span>
                     <div class="cal-event-main">
-                      <div class="cal-event-title">${phone.escapeHtml(ev.title)}</div>
+                      <div class="cal-event-title-row">
+                        <span class="cal-event-title">${phone.escapeHtml(ev.title)}</span>
+                        ${ev.isWeekly || ev.seriesId ? '<span class="cal-repeat-badge">每週固定</span>' : ''}
+                      </div>
                       <div class="cal-event-meta">${phone.escapeHtml(formatEventTimeLabel(ev))}</div>
                       ${ev.note ? `<div class="cal-event-note">${phone.escapeHtml(ev.note)}</div>` : ''}
                     </div>
