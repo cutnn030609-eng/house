@@ -12,9 +12,9 @@
   <style>
     :root {
       --bg-dark: #130e0b;
-      --pill-bg: rgba(20, 15, 12, 0.56);
-      --pill-bg-hover: rgba(34, 25, 19, 0.78);
-      --pill-border: rgba(250, 226, 196, 0.16);
+      --pill-bg: rgba(20, 15, 12, 0.72);
+      --pill-bg-hover: rgba(34, 25, 19, 0.88);
+      --pill-border: rgba(250, 226, 196, 0.18);
       --warm-text: #f6ece0;
       --warm-muted: #c6b5a2;
       --accent: #e5a967;
@@ -45,15 +45,13 @@
       -webkit-user-select: none;
     }
 
+    /* 輕量化背景底層（移除耗效能的 blur(26px)） */
     .ambient-backdrop {
       position: fixed;
-      inset: -20px;
-      background-size: cover;
-      background-position: center;
-      filter: blur(26px) brightness(0.28);
+      inset: 0;
+      background: radial-gradient(circle at center, #241912 0%, #130e0b 100%);
       z-index: 0;
       pointer-events: none;
-      transition: background-image 0.4s ease;
     }
 
     /* 可左右滑動的主視窗 */
@@ -79,7 +77,7 @@
       cursor: grabbing;
     }
 
-    /* 舞台鎖定原圖比例，確保所有熱區與室內外光影對齊 */
+    /* 舞台鎖定原圖比例，開啟 GPU 合成層 */
     .scene-stage {
       position: relative;
       flex: 0 0 auto;
@@ -88,6 +86,7 @@
       margin: 0 auto;
       overflow: hidden;
       background: #1c140f;
+      transform: translateZ(0);
     }
 
     .scene-bg {
@@ -120,7 +119,7 @@
       display: none;
     }
 
-    /* 室內開燈與窗外時間光影分離層（SVG 柔焦遮罩） */
+    /* 室內開燈與窗外時間光影分離層 */
     .lighting-svg {
       position: absolute;
       inset: 0;
@@ -128,20 +127,25 @@
       height: 100%;
       pointer-events: none;
       z-index: 3;
+      transform: translateZ(0);
     }
 
     .lighting-svg rect {
-      transition: opacity 0.7s ease, fill 0.7s ease;
+      transition: opacity 0.45s ease, fill 0.45s ease;
     }
 
-    /* 窗外天氣粒子層（柔焦羽化邊緣） */
+    /* 窗外天氣粒子層：只覆蓋窗戶區域以大幅降低繪製負擔 */
     .weather-layer {
       position: absolute;
-      inset: 0;
+      left: 28%;
+      top: 0%;
+      width: 42%;
+      height: 62%;
       pointer-events: none;
       z-index: 4;
-      -webkit-mask-image: radial-gradient(ellipse 20% 29% at 49% 33%, #000 54%, rgba(0, 0, 0, 0.5) 78%, transparent 100%);
-      mask-image: radial-gradient(ellipse 20% 29% at 49% 33%, #000 54%, rgba(0, 0, 0, 0.5) 78%, transparent 100%);
+      -webkit-mask-image: radial-gradient(ellipse 46% 48% at 50% 53%, #000 52%, rgba(0, 0, 0, 0.48) 78%, transparent 100%);
+      mask-image: radial-gradient(ellipse 46% 48% at 50% 53%, #000 52%, rgba(0, 0, 0, 0.48) 78%, transparent 100%);
+      transform: translateZ(0);
     }
 
     #weatherCanvas {
@@ -159,7 +163,7 @@
       cursor: pointer;
       padding: 0;
       border-radius: 12px;
-      transition: background 0.25s ease;
+      touch-action: manipulation;
     }
 
     .hotspot:hover,
@@ -168,19 +172,20 @@
       background: rgba(255, 224, 178, 0.05);
     }
 
+    /* 純 GPU 加速光點呼吸（改用 transform/opacity，不再重繪 box-shadow） */
     .hotspot-dot {
       position: absolute;
       left: 50%;
       top: 50%;
-      transform: translate(-50%, -50%);
       width: 9px;
       height: 9px;
       border-radius: 50%;
-      background: rgba(255, 236, 206, 0.84);
-      box-shadow: 0 0 0 0 rgba(245, 194, 128, 0.5), 0 0 10px rgba(255, 214, 150, 0.75);
-      animation: softPulse 3.2s infinite ease-in-out;
+      background: rgba(255, 236, 206, 0.9);
+      box-shadow: 0 0 8px rgba(255, 214, 150, 0.72);
+      transform: translate(-50%, -50%) scale(1);
+      animation: softPulseGPU 2.8s infinite ease-in-out;
+      will-change: transform, opacity;
       pointer-events: none;
-      transition: opacity 0.25s ease;
     }
 
     .hotspot-label {
@@ -192,36 +197,37 @@
       font-size: 11px;
       letter-spacing: 0.08em;
       color: var(--warm-text);
-      background: rgba(20, 15, 12, 0.62);
-      border: 1px solid rgba(250, 226, 196, 0.2);
+      background: rgba(20, 15, 12, 0.76);
+      border: 1px solid rgba(250, 226, 196, 0.22);
       padding: 2px 9px;
       border-radius: 999px;
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
       pointer-events: none;
-      opacity: 0.86;
-      transition: opacity 0.25s ease;
+      opacity: 0.9;
+      transition: opacity 0.2s ease;
     }
 
     body.hide-hints .hotspot-dot,
     body.hide-hints .hotspot-label {
       opacity: 0;
+      animation: none;
     }
 
     body.hide-hints .hotspot:hover .hotspot-label {
-      opacity: 0.88;
+      opacity: 0.9;
     }
 
-    @keyframes softPulse {
+    @keyframes softPulseGPU {
       0%, 100% {
-        box-shadow: 0 0 0 0 rgba(245, 194, 128, 0.5), 0 0 9px rgba(255, 214, 150, 0.7);
+        transform: translate(-50%, -50%) scale(0.92);
+        opacity: 0.72;
       }
       50% {
-        box-shadow: 0 0 0 7px rgba(245, 194, 128, 0), 0 0 14px rgba(255, 214, 150, 0.85);
+        transform: translate(-50%, -50%) scale(1.28);
+        opacity: 1;
       }
     }
 
-    /* 落地燈小巧開關按鈕（只是一顆低調精緻的按鈕，點了控制整個房間開燈） */
+    /* 落地燈小巧開關按鈕 */
     .lamp-switch-btn {
       position: absolute;
       left: 88.2%;
@@ -232,32 +238,31 @@
       height: 34px;
       border-radius: 50%;
       border: 1px solid var(--pill-border);
-      background: rgba(20, 15, 12, 0.58);
-      color: rgba(245, 232, 216, 0.72);
+      background: rgba(20, 15, 12, 0.74);
+      color: rgba(245, 232, 216, 0.78);
       display: flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
-      transition: all 0.3s ease;
+      touch-action: manipulation;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+      transition: background 0.2s ease, border-color 0.2s ease, transform 0.12s ease;
     }
 
     .lamp-switch-btn:hover {
-      background: rgba(38, 28, 21, 0.82);
+      background: rgba(38, 28, 21, 0.88);
       border-color: rgba(246, 214, 173, 0.45);
     }
 
     .lamp-switch-btn:active {
-      transform: translate(-50%, -50%) scale(0.93);
+      transform: translate(-50%, -50%) scale(0.92);
     }
 
     .lamp-switch-btn.on {
-      border-color: rgba(245, 198, 128, 0.72);
-      background: rgba(62, 43, 24, 0.78);
+      border-color: rgba(245, 198, 128, 0.76);
+      background: rgba(62, 43, 24, 0.86);
       color: #ffe2a8;
-      box-shadow: 0 0 16px rgba(240, 184, 102, 0.35);
+      box-shadow: 0 0 14px rgba(240, 184, 102, 0.36);
     }
 
     /* 書櫃最左側「進入房間」按鈕 */
@@ -280,10 +285,9 @@
       letter-spacing: 0.12em;
       writing-mode: vertical-rl;
       cursor: pointer;
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.34);
-      transition: transform 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+      touch-action: manipulation;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.34);
+      transition: transform 0.18s ease, background 0.18s ease, border-color 0.18s ease;
     }
 
     .room-door-btn:hover {
@@ -292,11 +296,7 @@
       transform: translateY(-50%) translateX(-2px);
     }
 
-    /* =========================
-       頂部極簡氣泡列
-       左：現在時間 -> 晏聿狀態 -> 霽初狀態
-       右：聊天 -> 環境音 -> 設定（從右邊開始：設定、環境音、聊天）
-       ========================= */
+    /* 頂部極簡氣泡列 */
     .top-hud {
       position: fixed;
       top: calc(12px + var(--safe-top));
@@ -333,10 +333,9 @@
       font-family: inherit;
       letter-spacing: 0.05em;
       cursor: pointer;
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
-      transition: background 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+      touch-action: manipulation;
+      box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3);
+      transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
     }
 
     .pill-btn:hover {
@@ -364,7 +363,7 @@
 
     .pill-btn.active {
       border-color: rgba(229, 169, 103, 0.65);
-      background: rgba(56, 39, 24, 0.74);
+      background: rgba(56, 39, 24, 0.84);
       color: #ffe7c2;
     }
 
@@ -378,13 +377,12 @@
       stroke-linejoin: round;
     }
 
-    /* 狀態指示燈（綠燈在家 / 暗掉不在家 / 粉色一起出門） */
     .status-light {
       width: 7px;
       height: 7px;
       border-radius: 50%;
       flex-shrink: 0;
-      transition: background 0.35s ease, box-shadow 0.35s ease, border-color 0.35s ease;
+      transition: background 0.25s ease, box-shadow 0.25s ease;
     }
 
     .status-light.home {
@@ -402,7 +400,6 @@
       box-shadow: 0 0 9px rgba(244, 151, 182, 0.85);
     }
 
-    /* 聊天未讀小點 */
     .badge-dot {
       position: absolute;
       top: -2px;
@@ -425,7 +422,6 @@
       display: inline-block;
     }
 
-    /* 環境音播放中呼吸點 */
     .audio-dot {
       position: absolute;
       top: 5px;
@@ -450,28 +446,26 @@
       z-index: 15;
       padding: 5px 13px;
       border-radius: 999px;
-      background: rgba(20, 15, 12, 0.62);
+      background: rgba(20, 15, 12, 0.74);
       border: 1px solid var(--pill-border);
       color: var(--warm-muted);
       font-size: 11px;
       letter-spacing: 0.08em;
       pointer-events: none;
       opacity: 0;
-      transition: opacity 0.6s ease;
+      transition: opacity 0.5s ease;
     }
 
     .scroll-hint.show {
       opacity: 1;
     }
 
-    /* 通用彈窗 */
+    /* 通用彈窗（移除全螢幕 backdrop-filter，大幅提升開啟速度） */
     .modal-backdrop {
       position: fixed;
       inset: 0;
       z-index: 50;
-      background: rgba(10, 7, 5, 0.62);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
+      background: rgba(10, 7, 5, 0.72);
       display: none;
       align-items: center;
       justify-content: center;
@@ -487,10 +481,10 @@
       max-height: 86dvh;
       display: flex;
       flex-direction: column;
-      background: rgba(27, 20, 16, 0.94);
+      background: rgba(27, 20, 16, 0.96);
       border: 1px solid rgba(250, 226, 196, 0.18);
       border-radius: 20px;
-      box-shadow: 0 24px 56px rgba(0, 0, 0, 0.56);
+      box-shadow: 0 20px 48px rgba(0, 0, 0, 0.56);
       overflow: hidden;
     }
 
@@ -532,7 +526,7 @@
       height: 30px;
       border-radius: 50%;
       border: 1px solid rgba(250, 226, 196, 0.16);
-      background: rgba(255, 255, 255, 0.04);
+      background: rgba(255, 255, 255, 0.05);
       color: var(--warm-text);
       font-size: 17px;
       line-height: 1;
@@ -612,7 +606,7 @@
       font-size: 13px;
       font-family: inherit;
       cursor: pointer;
-      transition: background 0.2s ease, border-color 0.2s ease;
+      transition: background 0.16s ease, border-color 0.16s ease;
     }
 
     .btn:hover {
@@ -641,7 +635,6 @@
       margin: 6px 0 0 0;
     }
 
-    /* 霽初狀態選擇卡片 */
     .status-choice-list {
       display: flex;
       flex-direction: column;
@@ -662,7 +655,7 @@
       text-align: left;
       font-family: inherit;
       cursor: pointer;
-      transition: background 0.2s ease, border-color 0.2s ease;
+      transition: background 0.16s ease, border-color 0.16s ease;
     }
 
     .status-choice-btn:hover {
@@ -752,7 +745,6 @@
       accent-color: var(--accent);
     }
 
-    /* 環境音清單 */
     .audio-toolbar {
       display: flex;
       justify-content: space-between;
@@ -885,7 +877,7 @@
       letter-spacing: 0.04em;
       opacity: 0;
       pointer-events: none;
-      transition: opacity 0.25s ease, transform 0.25s ease;
+      transition: opacity 0.2s ease, transform 0.2s ease;
     }
 
     .toast.show {
@@ -918,7 +910,6 @@
 
   <!-- 頂部極簡氣泡列 -->
   <header class="top-hud">
-    <!-- 左邊開始：現在時間 -> 晏聿狀態 -> 霽初狀態 -->
     <div class="hud-group">
       <button class="pill-btn time-pill" id="btnClock" type="button" title="點此調整天色與天氣">
         <span id="clockText">--:--</span>
@@ -935,7 +926,6 @@
       </button>
     </div>
 
-    <!-- 右邊開始：設定 -> 環境音 -> 聊天 -->
     <div class="hud-group">
       <button class="pill-btn icon-pill" id="btnChat" type="button" aria-label="和晏聿聊天" title="和晏聿說話">
         <svg viewBox="0 0 24 24">
@@ -965,21 +955,20 @@
   <!-- 可左右滑動的主畫面舞台 -->
   <main class="viewport" id="viewport">
     <div class="scene-stage" id="sceneStage">
-      <img id="sceneBg" class="scene-bg" src="./bg.jpg" alt="小木屋主畫面" />
+      <img id="sceneBg" class="scene-bg" src="./bg.jpg" alt="小木屋主畫面" decoding="async" />
 
       <div class="empty-bg-hint hidden" id="emptyBgHint">
         <div>還沒有放主畫面照片</div>
         <div style="font-size:13px;">點右上角設定就能直接放照片，或把圖片命名為 bg.jpg 放進同資料夾</div>
       </div>
 
-      <!-- 室內開燈與窗外天色分離 SVG 層：開燈時整間屋內微亮暖光，窗外保持當前時間亮度 -->
+      <!-- 室內開燈與窗外天色分離 SVG 層（輕量化柔焦） -->
       <svg class="lighting-svg" viewBox="0 0 1000 750" preserveAspectRatio="none" aria-hidden="true">
         <defs>
-          <filter id="windowSoftBlur" x="-15%" y="-15%" width="130%" height="130%">
-            <feGaussianBlur stdDeviation="16" />
+          <filter id="windowSoftBlur" x="-10%" y="-10%" width="120%" height="120%">
+            <feGaussianBlur stdDeviation="8" />
           </filter>
 
-          <!-- 窗外遮罩（只涵蓋中央落地窗玻璃，邊緣柔焦） -->
           <mask id="maskWindowOnly">
             <rect width="1000" height="750" fill="black" />
             <polygon
@@ -989,7 +978,6 @@
             />
           </mask>
 
-          <!-- 室內遮罩（涵蓋整間屋子，排除窗外玻璃） -->
           <mask id="maskIndoorOnly">
             <rect width="1000" height="750" fill="white" />
             <polygon
@@ -1000,19 +988,16 @@
           </mask>
         </defs>
 
-        <!-- 室內隨時間變暗層（開燈時會大幅淡出，讓整間房間像開燈一樣亮起來） -->
         <rect id="svgIndoorDark" width="1000" height="750" fill="rgb(10,12,22)" opacity="0" mask="url(#maskIndoorOnly)" />
-        <!-- 室內開燈後的整室柔和暖光 -->
         <rect id="svgIndoorWarmSoft" width="1000" height="750" fill="#ffbe73" opacity="0" style="mix-blend-mode: soft-light;" mask="url(#maskIndoorOnly)" />
         <rect id="svgIndoorWarmLift" width="1000" height="750" fill="#ffd9a6" opacity="0" style="mix-blend-mode: screen;" mask="url(#maskIndoorOnly)" />
 
-        <!-- 窗外亮度與天色層（不受室內開燈影響，永遠保持當前時間的亮度） -->
         <rect id="svgWindowDark" width="1000" height="750" fill="rgb(8,14,30)" opacity="0" style="mix-blend-mode: multiply;" mask="url(#maskWindowOnly)" />
         <rect id="svgWindowTint" width="1000" height="750" fill="#ffae68" opacity="0" style="mix-blend-mode: soft-light;" mask="url(#maskWindowOnly)" />
       </svg>
 
       <!-- 窗外天氣粒子 -->
-      <div class="weather-layer">
+      <div class="weather-layer" id="weatherLayer">
         <canvas id="weatherCanvas"></canvas>
       </div>
 
@@ -1021,7 +1006,7 @@
         ← 進入房間
       </button>
 
-      <!-- 右邊落地燈小按鈕（點一下開關整個房間的暖燈） -->
+      <!-- 右邊落地燈小按鈕 -->
       <button class="lamp-switch-btn" id="btnFloorLamp" type="button" aria-label="開關室內暖燈" title="開關房間暖燈">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
           <path d="M9 18h6"/>
@@ -1139,7 +1124,7 @@
             </label>
             <button class="btn" type="button" id="btnResetBg">恢復預設 (bg.jpg)</button>
           </div>
-          <p class="hint-text">照片會存在瀏覽器本機資料庫裡，重新整理也不會消失。</p>
+          <p class="hint-text">照片會自動壓縮成適合螢幕的解析度並存在本機資料庫裡，重新整理也不會消失。</p>
         </div>
 
         <div class="section-block">
@@ -1347,7 +1332,43 @@
       };
 
       /* =========================
-         2. 提示與彈窗工具
+         2. 圖片自動壓縮工具（避免原圖吃光記憶體）
+         ========================= */
+      function compressImageToBlob(file, maxSide = 1600, quality = 0.85) {
+        return new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onerror = () => resolve(file);
+          reader.onload = () => {
+            const img = new Image();
+            img.onerror = () => resolve(file);
+            img.onload = () => {
+              let w = img.naturalWidth || img.width;
+              let h = img.naturalHeight || img.height;
+              if (w <= maxSide && h <= maxSide) {
+                resolve(file);
+                return;
+              }
+              if (w >= h) {
+                h = Math.round((h * maxSide) / w);
+                w = maxSide;
+              } else {
+                w = Math.round((w * maxSide) / h);
+                h = maxSide;
+              }
+              const canvas = document.createElement('canvas');
+              canvas.width = w;
+              canvas.height = h;
+              canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+              canvas.toBlob((blob) => resolve(blob || file), 'image/jpeg', quality);
+            };
+            img.src = reader.result;
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      /* =========================
+         3. 提示與彈窗工具
          ========================= */
       const toastEl = document.getElementById('toast');
       let toastTimer = null;
@@ -1361,10 +1382,12 @@
 
       function openModal(id) {
         document.getElementById(id)?.classList.add('open');
+        syncWeatherLoopState();
       }
 
       function closeModal(id) {
         document.getElementById(id)?.classList.remove('open');
+        syncWeatherLoopState();
       }
 
       document.querySelectorAll('[data-close]').forEach((btn) => {
@@ -1379,12 +1402,11 @@
       });
 
       /* =========================
-         3. 舞台比例鎖定 & 左右滑動
+         4. 舞台比例鎖定 & 左右滑動
          ========================= */
       const viewport = document.getElementById('viewport');
       const sceneStage = document.getElementById('sceneStage');
       const sceneBg = document.getElementById('sceneBg');
-      const ambientBackdrop = document.getElementById('ambientBackdrop');
       const emptyBgHint = document.getElementById('emptyBgHint');
       const scrollHint = document.getElementById('scrollHint');
 
@@ -1412,7 +1434,6 @@
 
       sceneBg.addEventListener('load', () => {
         emptyBgHint.classList.add('hidden');
-        ambientBackdrop.style.backgroundImage = `url("${sceneBg.src}")`;
         syncStageSize(true);
       });
 
@@ -1474,9 +1495,10 @@
         const file = e.target.files?.[0];
         if (!file) return;
         try {
-          await dbHelper.set('kv', file, 'main_bg_blob');
+          const optimizedBlob = await compressImageToBlob(file, 1600, 0.85);
+          await dbHelper.set('kv', optimizedBlob, 'main_bg_blob');
           if (currentBgObjectUrl) URL.revokeObjectURL(currentBgObjectUrl);
-          currentBgObjectUrl = URL.createObjectURL(file);
+          currentBgObjectUrl = URL.createObjectURL(optimizedBlob);
           sceneBg.src = currentBgObjectUrl;
           showToast('主畫面照片已更新並儲存');
         } catch {
@@ -1509,8 +1531,7 @@
       });
 
       /* =========================
-         4. 晏聿 & 霽初 在家/出門狀態燈系統
-            mode: 'home' (綠燈) | 'away' (暗掉) | 'together' (粉燈)
+         5. 晏聿 & 霽初 在家/出門狀態燈系統
          ========================= */
       const yanyuLightEl = document.getElementById('yanyuLight');
       const jichuLightEl = document.getElementById('jichuLight');
@@ -1626,7 +1647,7 @@
       });
 
       /* =========================
-         5. 時鐘、室內開燈 & 窗外連續光影天氣
+         6. 時鐘、室內開燈 & 窗外連續光影天氣（效能優化版）
          ========================= */
       const clockText = document.getElementById('clockText');
       const svgIndoorDark = document.getElementById('svgIndoorDark');
@@ -1635,6 +1656,7 @@
       const svgWindowDark = document.getElementById('svgWindowDark');
       const svgWindowTint = document.getElementById('svgWindowTint');
       const btnFloorLamp = document.getElementById('btnFloorLamp');
+      const weatherLayer = document.getElementById('weatherLayer');
       const weatherCanvas = document.getElementById('weatherCanvas');
       const weatherCtx = weatherCanvas.getContext('2d');
       const windowBadgeLabel = document.getElementById('windowBadgeLabel');
@@ -1692,7 +1714,6 @@
         clockText.textContent = envState.timeMode === 'auto' ? `${hh}:${mm}` : formatMinutes(getCurrentMinutes());
       }
 
-      // 24 小時平滑光影關鍵幀
       const LIGHTING_STOPS = [
         { h: 0.0,  roomDark: 0.68, r: 10, g: 12, b: 22, winDark: 0.64, winTint: [34, 52, 102, 0.14] },
         { h: 5.0,  roomDark: 0.60, r: 12, g: 15, b: 28, winDark: 0.54, winTint: [52, 70, 118, 0.16] },
@@ -1746,17 +1767,14 @@
         const baseRoomDark = Math.min(0.74, light.roomDark + weatherDimBonus * 0.5);
         const finalWinDark = Math.min(0.72, light.winDark + weatherDimBonus);
 
-        // 1. 窗外亮度永遠跟隨當前時間（不因室內開燈改變）
         svgWindowDark.setAttribute('fill', `rgb(${Math.max(6, light.r - 2)}, ${Math.max(10, light.g)}, ${Math.max(22, light.b + 6)})`);
         svgWindowDark.setAttribute('opacity', finalWinDark.toFixed(3));
         const [tr, tg, tb, ta] = light.winTint;
         svgWindowTint.setAttribute('fill', `rgb(${tr}, ${tg}, ${tb})`);
         svgWindowTint.setAttribute('opacity', ta.toFixed(3));
 
-        // 2. 室內亮度：沒開燈隨時間變暗；開燈時整間屋內像開了暖燈一樣微亮
         svgIndoorDark.setAttribute('fill', `rgb(${light.r}, ${light.g}, ${light.b})`);
         if (lampOn) {
-          // 即使在深夜開燈，屋內也會柔和亮起，但保留一點夜晚應有的溫柔沉靜感
           const litRoomDark = Math.max(0, baseRoomDark * 0.24);
           svgIndoorDark.setAttribute('opacity', litRoomDark.toFixed(3));
           svgIndoorWarmSoft.setAttribute('opacity', (0.20 + baseRoomDark * 0.26).toFixed(3));
@@ -1792,6 +1810,7 @@
 
         localStorage.setItem('cabin_env_state', JSON.stringify(envState));
         resetWeatherParticles();
+        syncWeatherLoopState();
 
         if (emitEvent && window.CabinApp) {
           window.CabinApp.emit('env:change', {
@@ -1832,15 +1851,16 @@
         applyEnvironment();
       });
 
-      // 天氣粒子動畫
+      // 天氣粒子動畫（只畫窗戶區域 + 需要時才跑，不空轉）
       let particles = [];
-      let weatherW = 300;
-      let weatherH = 300;
+      let weatherW = 240;
+      let weatherH = 240;
+      let weatherRafId = null;
 
       function resizeWeatherCanvas() {
-        const rect = sceneStage.getBoundingClientRect();
-        weatherW = Math.max(100, Math.round(rect.width));
-        weatherH = Math.max(100, Math.round(rect.height));
+        const rect = weatherLayer.getBoundingClientRect();
+        weatherW = Math.max(80, Math.round(rect.width));
+        weatherH = Math.max(80, Math.round(rect.height));
         weatherCanvas.width = weatherW;
         weatherCanvas.height = weatherH;
         resetWeatherParticles();
@@ -1849,63 +1869,87 @@
       function resetWeatherParticles() {
         particles = [];
         const w = envState.weather;
-        const minX = weatherW * 0.29;
-        const maxX = weatherW * 0.68;
-        const maxY = weatherH * 0.62;
 
         if (w === 'rain') {
-          for (let i = 0; i < 68; i++) {
+          for (let i = 0; i < 48; i++) {
             particles.push({
-              x: minX + Math.random() * (maxX - minX),
-              y: Math.random() * maxY,
-              len: 9 + Math.random() * 13,
-              vx: -1.1 - Math.random() * 0.7,
-              vy: 8.5 + Math.random() * 5.2,
-              a: 0.2 + Math.random() * 0.28
+              x: Math.random() * weatherW,
+              y: Math.random() * weatherH,
+              len: 9 + Math.random() * 12,
+              vx: -1.1 - Math.random() * 0.6,
+              vy: 8.2 + Math.random() * 4.8,
+              a: 0.22 + Math.random() * 0.26
             });
           }
         } else if (w === 'snow') {
-          for (let i = 0; i < 56; i++) {
+          for (let i = 0; i < 42; i++) {
             particles.push({
-              x: minX + Math.random() * (maxX - minX),
-              y: Math.random() * maxY,
-              r: 1.1 + Math.random() * 2.1,
-              vx: -0.35 + Math.random() * 0.7,
-              vy: 0.55 + Math.random() * 1.0,
+              x: Math.random() * weatherW,
+              y: Math.random() * weatherH,
+              r: 1.1 + Math.random() * 2.0,
+              vx: -0.3 + Math.random() * 0.6,
+              vy: 0.55 + Math.random() * 0.95,
               phase: Math.random() * Math.PI * 2,
-              a: 0.4 + Math.random() * 0.42
+              a: 0.42 + Math.random() * 0.4
             });
           }
         } else if (w === 'fog') {
-          for (let i = 0; i < 7; i++) {
+          for (let i = 0; i < 6; i++) {
             particles.push({
-              x: minX + Math.random() * (maxX - minX),
-              y: weatherH * (0.18 + Math.random() * 0.36),
-              r: weatherW * (0.08 + Math.random() * 0.06),
-              vx: 0.12 + Math.random() * 0.16,
-              a: 0.07 + Math.random() * 0.08
+              x: Math.random() * weatherW,
+              y: weatherH * (0.25 + Math.random() * 0.52),
+              r: weatherW * (0.18 + Math.random() * 0.14),
+              vx: 0.14 + Math.random() * 0.16,
+              a: 0.08 + Math.random() * 0.07
             });
           }
         } else {
-          for (let i = 0; i < 24; i++) {
+          for (let i = 0; i < 20; i++) {
             particles.push({
-              x: minX + Math.random() * (maxX - minX),
-              y: weatherH * (0.05 + Math.random() * 0.34),
-              r: 0.7 + Math.random() * 1.2,
+              x: Math.random() * weatherW,
+              y: weatherH * (0.08 + Math.random() * 0.55),
+              r: 0.7 + Math.random() * 1.1,
               phase: Math.random() * Math.PI * 2,
-              speed: 0.015 + Math.random() * 0.02
+              speed: 0.016 + Math.random() * 0.02
             });
           }
         }
       }
 
+      function shouldAnimateWeather() {
+        if (document.visibilityState !== 'visible') return false;
+        const w = envState.weather;
+        const slot = getSlotFromMinutes(getCurrentMinutes());
+        if (w === 'clear' && slot !== 'night') return false;
+        // 若被彈窗或聊天遮住，先暫停背景粒子省電
+        if (document.body.classList.contains('chat-open')) return false;
+        if (document.querySelector('.modal-backdrop.open')) return false;
+        return true;
+      }
+
+      function syncWeatherLoopState() {
+        if (shouldAnimateWeather()) {
+          if (!weatherRafId) {
+            weatherRafId = requestAnimationFrame(renderWeatherFrame);
+          }
+        } else {
+          if (weatherRafId) {
+            cancelAnimationFrame(weatherRafId);
+            weatherRafId = null;
+          }
+          if (envState.weather === 'clear' && getSlotFromMinutes(getCurrentMinutes()) !== 'night') {
+            weatherCtx.clearRect(0, 0, weatherW, weatherH);
+          }
+        }
+      }
+
       function renderWeatherFrame() {
+        weatherRafId = null;
+        if (!shouldAnimateWeather()) return;
+
         weatherCtx.clearRect(0, 0, weatherW, weatherH);
         const w = envState.weather;
         const slot = getSlotFromMinutes(getCurrentMinutes());
-        const minX = weatherW * 0.29;
-        const maxX = weatherW * 0.68;
-        const maxY = weatherH * 0.62;
 
         if (w === 'rain') {
           weatherCtx.lineWidth = 1.0;
@@ -1917,19 +1961,19 @@
             weatherCtx.stroke();
             p.x += p.vx;
             p.y += p.vy;
-            if (p.y > maxY || p.x < minX) {
-              p.x = minX + Math.random() * (maxX - minX + 35);
+            if (p.y > weatherH || p.x < -10) {
+              p.x = Math.random() * (weatherW + 30);
               p.y = -10;
             }
           }
         } else if (w === 'snow') {
           for (const p of particles) {
             p.phase += 0.02;
-            p.x += p.vx + Math.sin(p.phase) * 0.32;
+            p.x += p.vx + Math.sin(p.phase) * 0.3;
             p.y += p.vy;
-            if (p.y > maxY) {
+            if (p.y > weatherH) {
               p.y = -5;
-              p.x = minX + Math.random() * (maxX - minX);
+              p.x = Math.random() * weatherW;
             }
             weatherCtx.fillStyle = `rgba(245, 248, 255, ${p.a})`;
             weatherCtx.beginPath();
@@ -1939,7 +1983,7 @@
         } else if (w === 'fog') {
           for (const p of particles) {
             p.x += p.vx;
-            if (p.x - p.r > maxX) p.x = minX - p.r;
+            if (p.x - p.r > weatherW) p.x = -p.r;
             const g = weatherCtx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
             g.addColorStop(0, `rgba(222, 232, 242, ${p.a})`);
             g.addColorStop(1, 'rgba(222, 232, 242, 0)');
@@ -1959,8 +2003,10 @@
           }
         }
 
-        requestAnimationFrame(renderWeatherFrame);
+        weatherRafId = requestAnimationFrame(renderWeatherFrame);
       }
+
+      document.addEventListener('visibilitychange', syncWeatherLoopState);
 
       setInterval(() => {
         updateRealClock();
@@ -1968,7 +2014,7 @@
       }, 30000);
 
       /* =========================
-         6. 環境音系統（多軌疊播 + 鎖屏續播）
+         7. 環境音系統（多軌疊播 + 鎖屏續播）
          ========================= */
       const audioPool = document.getElementById('audioPool');
       const audioListEl = document.getElementById('audioList');
@@ -2187,7 +2233,7 @@
       });
 
       /* =========================
-         7. API 設定與共用呼叫接口
+         8. API 設定與共用呼叫接口
          ========================= */
       const apiProviderEl = document.getElementById('apiProvider');
       const apiKeyEl = document.getElementById('apiKey');
@@ -2310,7 +2356,7 @@
       });
 
       /* =========================
-         8. 外部模組統一掛載核心（CabinApp）
+         9. 外部模組統一掛載核心（CabinApp）
          ========================= */
       const MODULE_META = {
         bookshelf: { title: '書櫃', file: 'bookshelf.js' },
@@ -2345,6 +2391,7 @@
         moduleModal.classList.remove('open', 'fullscreen-mode');
         moduleCard.classList.remove('fullscreen');
         moduleHeader.style.display = 'flex';
+        syncWeatherLoopState();
       }
 
       function renderDefaultYanyuStatus(container) {
@@ -2401,6 +2448,7 @@
             `;
           }
         }
+        syncWeatherLoopState();
       }
 
       document.getElementById('btnCloseModule').addEventListener('click', closeCurrentModule);
@@ -2462,6 +2510,9 @@
           listeners.get(event).add(fn);
         },
         emit(event, payload) {
+          if (event === 'chat:open' || event === 'chat:close') {
+            setTimeout(syncWeatherLoopState, 0);
+          }
           listeners.get(event)?.forEach((fn) => {
             try { fn(payload); } catch (e) { console.error(e); }
           });
@@ -2469,19 +2520,18 @@
       };
 
       /* =========================
-         9. 初始化啟動
+         10. 初始化啟動
          ========================= */
       loadSavedBackground();
       loadSavedAudios();
       renderPresenceUI(false);
       applyEnvironment(false);
       resizeWeatherCanvas();
-      renderWeatherFrame();
+      syncWeatherLoopState();
     })();
   </script>
 
   <!-- 外部功能模組掛載點 -->
-<!-- 外部功能模組掛載點 -->
   <script src="./yanyu.js" defer></script>
   <script src="./bookshelf.js" defer></script>
   <script src="./desk.js" defer></script>
