@@ -47,14 +47,12 @@
     return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
   }
 
-  // 安全跳脫文字（不使用易被瀏覽器轉碼的單引號實體寫法）
   function escapeHtml(str) {
     const div = document.createElement('div');
     div.textContent = String(str ?? '');
     return div.innerHTML;
   }
 
-  // 將劇情與「對話」區分層次顯示
   function formatStoryHtml(text) {
     const safe = escapeHtml(text || '');
     return safe.replace(/「([^」]*)」/g, '<span class="ch-quote">「$1」</span>');
@@ -181,7 +179,7 @@
   }
 
   /* =========================
-     3. 注入半透明漸層聊天樣式
+     3. 注入半透明漸層聊天樣式＋背景 UI 自動隱藏規則
      ========================= */
   const oldStyle = document.getElementById('chat-module-styles');
   if (oldStyle) oldStyle.remove();
@@ -189,6 +187,29 @@
   const styleEl = document.createElement('style');
   styleEl.id = 'chat-module-styles';
   styleEl.textContent = `
+    /* 開啟聊天時暫時隱藏底層所有懸浮 UI、大時間、按鈕與互動標籤，關掉聊天自動恢復 */
+    body.chat-open .top-hud,
+    body.chat-open .scroll-hint,
+    body.chat-open .hotspot-dot,
+    body.chat-open .hotspot-label,
+    body.chat-open .room-door-btn,
+    body.chat-open .lamp-switch-btn,
+    body.chat-open .br-exit-btn,
+    body.chat-open .br-lamp-btn,
+    body.chat-open .br-jelly-bubble,
+    body.chat-open .dt-lock-header,
+    body.chat-open .dt-bottom-bar,
+    body.chat-open .dt-bg-switch-btn,
+    body.chat-open .rd-lock-header,
+    body.chat-open .rd-bottom-bar,
+    body.chat-open .out-lock-header,
+    body.chat-open .out-bottom-bar,
+    body.chat-open .out-bg-switch-btn {
+      opacity: 0 !important;
+      pointer-events: none !important;
+      transition: opacity 0.22s ease !important;
+    }
+
     /* 當面聊天全螢幕半透明漸層層：z-index 38（浮在客廳/房間/閱讀室/約會之上，手機45與設定50之下） */
     .ch-overlay {
       position: fixed;
@@ -198,7 +219,6 @@
       flex-direction: column;
       color: #f6ede2;
       font-family: "Noto Serif TC", "PingFang TC", "Hiragino Sans CNS", "Microsoft JhengHei", sans-serif;
-      /* 由下往上越來越透明的柔霧漸層 */
       background: linear-gradient(
         0deg,
         rgba(14, 10, 8, 0.90) 0%,
@@ -225,7 +245,6 @@
       overflow: hidden;
     }
 
-    /* 頂部懸浮極簡工具列（保留上方透出的背景視野） */
     .ch-topbar {
       flex-shrink: 0;
       display: flex;
@@ -304,7 +323,6 @@
       box-shadow: none;
     }
 
-    /* 不在同一個空間時的柔提醒列 */
     .ch-apart-banner {
       flex-shrink: 0;
       margin: 0 14px 6px;
@@ -322,7 +340,6 @@
       color: #dfd0be;
     }
 
-    /* 捲動劇情區：頂部自然漸隱到背景裡 */
     .ch-scroll {
       flex: 1;
       min-height: 0;
@@ -406,7 +423,6 @@
       border-bottom-right-radius: 6px;
     }
 
-    /* 劇情旁白與「對話」的視覺層次 */
     .ch-quote {
       color: #fffaf2;
       font-weight: 500;
@@ -460,7 +476,6 @@
       letter-spacing: 0.05em;
     }
 
-    /* 底部輸入列與待傳照片預覽 */
     .ch-bottom {
       flex-shrink: 0;
       padding: 8px 12px calc(12px + env(safe-area-inset-bottom, 0px));
@@ -555,7 +570,6 @@
       border: 1px solid rgba(229, 169, 103, 0.65);
     }
 
-    /* 記憶編輯與圖片放大彈窗 */
     .ch-submodal-backdrop {
       position: fixed;
       inset: 0;
@@ -598,7 +612,6 @@
       display: block;
     }
 
-    /* 閱讀室與約會按鈕上的當面聊天未讀紅點 */
     .ch-btn-badge {
       position: absolute;
       top: -5px;
@@ -733,7 +746,6 @@
     if (typeof app.setUnreadCount === 'function') {
       app.setUnreadCount(unreadCount);
     }
-    // 同時同步到閱讀室與約會底部的「和他說話」按鈕
     ['rdChatBtn', 'dtChatBtn'].forEach((btnId) => {
       const btn = document.getElementById(btnId);
       if (!btn) return;
@@ -796,7 +808,6 @@
           </div>
         `;
 
-        // 用 DOM value 寫入內容，避免引號與換行轉碼問題
         events.forEach((ev) => {
           const ta = body.querySelector(`[data-mem-ta="${ev.id}"]`);
           if (ta) ta.value = ev.summary || '';
@@ -920,7 +931,6 @@
     const cfg = app.getApiConfig ? app.getApiConfig() : {};
     if (!cfg || !cfg.apiKey) return '';
 
-    // 若沒有附圖，直接走主畫面的共用 callAI
     if (!latestImageDataUrl) {
       return await app.callAI({
         systemPrompt,
@@ -932,7 +942,6 @@
       });
     }
 
-    // 有附圖時支援 Gemini / OpenAI 視覺輸入，讓晏聿真的看到照片內容
     if (cfg.provider === 'gemini') {
       const match = latestImageDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
       const mimeType = match ? match[1] : 'image/jpeg';
@@ -1000,7 +1009,6 @@
   async function requestYanyuInPersonReply(userText, imageDataUrl, ctx) {
     const recentHistory = getHistory().slice(-14);
 
-    // 1. 優先交給 yanyu.js 大腦思考他要做什麼、說什麼
     if (window.CabinYanyu && typeof window.CabinYanyu.replyToInPersonChat === 'function') {
       try {
         const reply = await window.CabinYanyu.replyToInPersonChat({
@@ -1015,7 +1023,6 @@
       }
     }
 
-    // 2. 尚未上傳 yanyu.js 時，直接走 API 並帶入完整當面劇情風格
     const cfg = app.getApiConfig ? app.getApiConfig() : {};
     if (cfg && cfg.apiKey) {
       const memText = getImportantEvents()
@@ -1040,7 +1047,6 @@
       if (reply) return reply;
     }
 
-    // 3. 還沒設 API Key 的溫柔預設回應
     if (imageDataUrl) {
       return '我微微傾身湊近看了看你遞過來的畫面，目光停了兩秒才抬眼看你。\n\n「這個挺有意思的。等右上角設定好 API Key 並接上 yanyu.js，我就能真的細看你想分享給我的東西了。」';
     }
@@ -1059,7 +1065,6 @@
     const dotClass = ctx.sceneKey === 'date' ? 'date' : (ctx.together ? '' : 'away');
 
     chShell.innerHTML = `
-      <!-- 頂部懸浮欄 -->
       <div class="ch-topbar">
         <div class="ch-topbar-group">
           <span class="ch-pill scene-tag">
@@ -1084,10 +1089,8 @@
         </div>
       ` : ''}
 
-      <!-- 劇情對話捲動區 -->
       <div class="ch-scroll" id="chScrollArea"></div>
 
-      <!-- 底部輸入或記憶選取列 -->
       <div class="ch-bottom">
         ${ui.selectMode ? `
           <div class="ch-select-bar">
@@ -1123,7 +1126,6 @@
       </div>
     `;
 
-    // 頂部控制
     chShell.querySelector('#chCloseBtn').addEventListener('click', closeChat);
     chShell.querySelector('#chOpenMemory').addEventListener('click', openMemoryEditor);
     chShell.querySelector('#chToggleSelect').addEventListener('click', () => {
@@ -1142,7 +1144,6 @@
       }
     });
 
-    // 渲染每段劇情與對話
     const scrollArea = chShell.querySelector('#chScrollArea');
     let lastDateStr = '';
 
@@ -1218,7 +1219,6 @@
       });
     }
 
-    // 選取模式綁定
     if (ui.selectMode) {
       chShell.querySelector('#chSaveRangeBtn')?.addEventListener('click', async () => {
         if (bounds.count === 0 || ui.summarizing) return;
@@ -1233,7 +1233,6 @@
       return;
     }
 
-    // 單段刪除
     scrollArea.querySelectorAll('[data-del-ch]').forEach((btn) => {
       btn.addEventListener('click', async (e) => {
         e.stopPropagation();
@@ -1251,7 +1250,6 @@
       });
     });
 
-    // 照片選擇與移除
     chShell.querySelector('#chRemovePendingImg')?.addEventListener('click', () => {
       ui.pendingImageDataUrl = '';
       renderChat(false);
@@ -1270,7 +1268,6 @@
       }
     });
 
-    // 自動撐高輸入框與送出
     const textInput = chShell.querySelector('#chTextInput');
     textInput.addEventListener('input', () => {
       textInput.style.height = 'auto';
@@ -1340,6 +1337,7 @@
   function openChat(params = {}) {
     currentParams = params || {};
     isChatOpen = true;
+    document.body.classList.add('chat-open');
     setChatUnreadCount(0);
     chatOverlay.classList.add('open');
     renderChat(true);
@@ -1348,6 +1346,7 @@
 
   function closeChat() {
     isChatOpen = false;
+    document.body.classList.remove('chat-open');
     renderSeq++;
     ui.selectMode = false;
     ui.rangeStart = null;
