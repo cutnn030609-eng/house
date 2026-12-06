@@ -1603,24 +1603,33 @@
             presenceState.yanyu.location = '小木屋 · 客廳';
           }
         } else if (mode === 'sleeping') {
+          // 只切換霽初自己的狀態，不強制把晏聿拖去睡覺
           presenceState.jichu.location = '小木屋 · 房間';
-          if (presenceState.yanyu.mode === 'home') {
-            presenceState.yanyu.mode = 'sleeping';
-            presenceState.yanyu.location = '小木屋 · 房間';
-            presenceState.yanyu.activity = '在房間裡陪著霽初一起休息。';
-          }
         } else {
           presenceState.jichu.location = activeModuleName === 'bedroom' ? '小木屋 · 房間' : '小木屋 · 客廳';
           if (prevJichuMode === 'together' && presenceState.yanyu.mode === 'together') {
             presenceState.yanyu.mode = 'home';
             presenceState.yanyu.location = '小木屋 · 客廳';
             presenceState.yanyu.activity = '剛回到屋裡，正在整理外套。';
-          } else if (prevJichuMode === 'sleeping' && presenceState.yanyu.mode === 'sleeping') {
-            presenceState.yanyu.mode = 'home';
-            presenceState.yanyu.location = activeModuleName === 'bedroom' ? '小木屋 · 房間' : '小木屋 · 客廳';
-            presenceState.yanyu.activity = '剛醒來，正在屋裡慢慢清醒。';
           }
         }
+
+        renderPresenceUI(true);
+
+        if (triggerOutside && (mode === 'away' || mode === 'together')) {
+          if (registeredModules.has('outside')) {
+            closeModal('jichuModal');
+            openModule('outside', { mode });
+          } else {
+            showToast(mode === 'together' ? '已切換為和晏聿一起出門（待連接 outside.js）' : '已切換為一個人出門（待連接 outside.js）');
+          }
+        } else if (mode === 'sleeping') {
+          closeModal('jichuModal');
+          showToast('已切換為睡覺中');
+        } else {
+          showToast('已回到小木屋');
+        }
+      }
 
         renderPresenceUI(true);
 
