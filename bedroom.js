@@ -1378,8 +1378,28 @@
   };
 
   /* =========================
-     11. 初始化載入
+     11. 同步頂部狀態燈 & 初始化載入（重整自動鎖定睡覺畫面）
      ========================= */
+  app.on('presence:change', (presence) => {
+    const jMode = presence?.jichu?.mode;
+    if (jMode === 'sleeping' && !sleepState.jichuSleeping) {
+      if (!isBedroomOpen) openBedroomScene();
+      setJichuSleeping(true, false);
+    } else if (jMode && jMode !== 'sleeping' && sleepState.jichuSleeping) {
+      setJichuSleeping(false, false);
+    }
+  });
+
   loadSavedBedroomImages();
   renderJellyfishUI(false);
+
+  // 若上次進入睡覺還沒按起床，重整後自動回到房間並鎖定在睡覺畫面
+  const initPresence = app.getPresence ? app.getPresence() : null;
+  if (sleepState.jichuSleeping || initPresence?.jichu?.mode === 'sleeping') {
+    openBedroomScene();
+    sleepState.jichuSleeping = true;
+    sleepOverlay.classList.add('open');
+    syncBrWeatherLoop();
+    persistSleepState(false);
+  }
 })();
