@@ -45,7 +45,6 @@
       -webkit-user-select: none;
     }
 
-    /* 輕量化背景底層（移除耗效能的 blur(26px)） */
     .ambient-backdrop {
       position: fixed;
       inset: 0;
@@ -77,7 +76,7 @@
       cursor: grabbing;
     }
 
-    /* 舞台鎖定原圖比例，開啟 GPU 合成層 */
+    /* 舞台鎖定原圖比例 */
     .scene-stage {
       position: relative;
       flex: 0 0 auto;
@@ -86,7 +85,6 @@
       margin: 0 auto;
       overflow: hidden;
       background: #1c140f;
-      transform: translateZ(0);
     }
 
     .scene-bg {
@@ -119,21 +117,28 @@
       display: none;
     }
 
-    /* 室內開燈與窗外時間光影分離層 */
-    .lighting-svg {
+    /* 純 CSS 輕量天色與暖燈光影層（零 SVG 模糊濾鏡，不發燙） */
+    .atmosphere-layer {
       position: absolute;
       inset: 0;
-      width: 100%;
-      height: 100%;
       pointer-events: none;
       z-index: 3;
+      transition: background 0.6s ease, opacity 0.6s ease;
     }
 
-    .lighting-svg rect {
-      transition: opacity 0.45s ease, fill 0.45s ease;
+    #atmosphereGrade {
+      mix-blend-mode: multiply;
     }
 
-    /* 窗外天氣粒子層：只覆蓋窗戶區域以大幅降低繪製負擔 */
+    #lampWarmGlow {
+      background:
+        radial-gradient(ellipse 46% 58% at 86% 52%, rgba(255, 206, 132, 0.42) 0%, rgba(235, 168, 86, 0.16) 44%, rgba(235, 168, 86, 0) 76%),
+        radial-gradient(ellipse 52% 48% at 38% 68%, rgba(255, 204, 136, 0.22) 0%, rgba(230, 164, 88, 0.08) 48%, rgba(230, 164, 88, 0) 78%);
+      mix-blend-mode: screen;
+      opacity: 0;
+    }
+
+    /* 窗外天氣粒子層（移除 CSS mask-image，改由 Canvas 原生 clip 裁切） */
     .weather-layer {
       position: absolute;
       left: 28%;
@@ -142,9 +147,6 @@
       height: 62%;
       pointer-events: none;
       z-index: 4;
-      -webkit-mask-image: radial-gradient(ellipse 46% 48% at 50% 53%, #000 52%, rgba(0, 0, 0, 0.48) 78%, transparent 100%);
-      mask-image: radial-gradient(ellipse 46% 48% at 50% 53%, #000 52%, rgba(0, 0, 0, 0.48) 78%, transparent 100%);
-      transform: translateZ(0);
     }
 
     #weatherCanvas {
@@ -171,7 +173,7 @@
       background: rgba(255, 224, 178, 0.05);
     }
 
-    /* 純 GPU 加速光點呼吸（改用 transform/opacity，不再重繪 box-shadow） */
+    /* 純 GPU 加速光點呼吸 */
     .hotspot-dot {
       position: absolute;
       left: 50%;
@@ -459,7 +461,7 @@
       opacity: 1;
     }
 
-    /* 通用彈窗（移除全螢幕 backdrop-filter，大幅提升開啟速度） */
+    /* 通用彈窗 */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -961,39 +963,10 @@
         <div style="font-size:13px;">點右上角設定就能直接放照片，或把圖片命名為 bg.jpg 放進同資料夾</div>
       </div>
 
-      <!-- 室內開燈與窗外天色分離 SVG 層（輕量化柔焦） -->
-      <svg class="lighting-svg" viewBox="0 0 1000 750" preserveAspectRatio="none" aria-hidden="true">
-        <defs>
-          <filter id="windowSoftBlur" x="-15%" y="-15%" width="130%" height="130%">
-            <feGaussianBlur stdDeviation="16" />
-          </filter>
-
-          <mask id="maskWindowOnly">
-            <rect width="1000" height="750" fill="black" />
-            <polygon
-              points="498,18 575,98 618,205 654,340 662,452 322,452 328,336 368,202 424,98"
-              fill="white"
-              filter="url(#windowSoftBlur)"
-            />
-          </mask>
-
-          <mask id="maskIndoorOnly">
-            <rect width="1000" height="750" fill="white" />
-            <polygon
-              points="498,18 575,98 618,205 654,340 662,452 322,452 328,336 368,202 424,98"
-              fill="black"
-              filter="url(#windowSoftBlur)"
-            />
-          </mask>
-        </defs>
-
-        <rect id="svgIndoorDark" width="1000" height="750" fill="rgb(10,12,22)" opacity="0" mask="url(#maskIndoorOnly)" />
-        <rect id="svgIndoorWarmSoft" width="1000" height="750" fill="#ffbe73" opacity="0" style="mix-blend-mode: soft-light;" mask="url(#maskIndoorOnly)" />
-        <rect id="svgIndoorWarmLift" width="1000" height="750" fill="#ffd9a6" opacity="0" style="mix-blend-mode: screen;" mask="url(#maskIndoorOnly)" />
-
-        <rect id="svgWindowDark" width="1000" height="750" fill="rgb(8,14,30)" opacity="0" style="mix-blend-mode: multiply;" mask="url(#maskWindowOnly)" />
-        <rect id="svgWindowTint" width="1000" height="750" fill="#ffae68" opacity="0" style="mix-blend-mode: soft-light;" mask="url(#maskWindowOnly)" />
-      </svg>
+      <!-- 純 CSS 輕量天色與暖燈層 -->
+      <div class="atmosphere-layer" id="atmosphereGrade"></div>
+      <div class="atmosphere-layer" id="atmosphereTint"></div>
+      <div class="atmosphere-layer" id="lampWarmGlow"></div>
 
       <!-- 窗外天氣粒子 -->
       <div class="weather-layer" id="weatherLayer">
@@ -1331,7 +1304,7 @@
       };
 
       /* =========================
-         2. 圖片自動壓縮工具（避免原圖吃光記憶體）
+         2. 圖片自動壓縮工具
          ========================= */
       function compressImageToBlob(file, maxSide = 1600, quality = 0.85) {
         return new Promise((resolve) => {
@@ -1646,14 +1619,12 @@
       });
 
       /* =========================
-         6. 時鐘、室內開燈 & 窗外連續光影天氣（效能優化版）
+         6. 時鐘、純 CSS 光影開燈 & Canvas 原生裁切天氣
          ========================= */
       const clockText = document.getElementById('clockText');
-      const svgIndoorDark = document.getElementById('svgIndoorDark');
-      const svgIndoorWarmSoft = document.getElementById('svgIndoorWarmSoft');
-      const svgIndoorWarmLift = document.getElementById('svgIndoorWarmLift');
-      const svgWindowDark = document.getElementById('svgWindowDark');
-      const svgWindowTint = document.getElementById('svgWindowTint');
+      const atmosphereGrade = document.getElementById('atmosphereGrade');
+      const atmosphereTint = document.getElementById('atmosphereTint');
+      const lampWarmGlow = document.getElementById('lampWarmGlow');
       const btnFloorLamp = document.getElementById('btnFloorLamp');
       const weatherLayer = document.getElementById('weatherLayer');
       const weatherCanvas = document.getElementById('weatherCanvas');
@@ -1714,17 +1685,17 @@
       }
 
       const LIGHTING_STOPS = [
-        { h: 0.0,  roomDark: 0.68, r: 10, g: 12, b: 22, winDark: 0.64, winTint: [34, 52, 102, 0.14] },
-        { h: 5.0,  roomDark: 0.60, r: 12, g: 15, b: 28, winDark: 0.54, winTint: [52, 70, 118, 0.16] },
-        { h: 6.5,  roomDark: 0.28, r: 26, g: 22, b: 30, winDark: 0.18, winTint: [255, 206, 152, 0.24] },
-        { h: 8.5,  roomDark: 0.05, r: 24, g: 20, b: 18, winDark: 0.02, winTint: [255, 232, 196, 0.10] },
-        { h: 12.0, roomDark: 0.00, r: 18, g: 14, b: 12, winDark: 0.00, winTint: [255, 244, 224, 0.00] },
-        { h: 15.0, roomDark: 0.06, r: 22, g: 16, b: 12, winDark: 0.04, winTint: [255, 222, 178, 0.08] },
-        { h: 16.8, roomDark: 0.22, r: 28, g: 18, b: 14, winDark: 0.18, winTint: [252, 162, 92, 0.26] },
-        { h: 18.0, roomDark: 0.40, r: 22, g: 14, b: 18, winDark: 0.34, winTint: [236, 122, 74, 0.30] },
-        { h: 19.3, roomDark: 0.56, r: 14, g: 13, b: 22, winDark: 0.50, winTint: [64, 54, 96, 0.18] },
-        { h: 21.0, roomDark: 0.66, r: 10, g: 12, b: 22, winDark: 0.62, winTint: [34, 52, 102, 0.14] },
-        { h: 24.0, roomDark: 0.68, r: 10, g: 12, b: 22, winDark: 0.64, winTint: [34, 52, 102, 0.14] }
+        { h: 0.0,  dark: 0.64, r: 14, g: 18, b: 34, tint: [24, 38, 72, 0.16] },
+        { h: 5.0,  dark: 0.54, r: 16, g: 22, b: 40, tint: [42, 58, 96, 0.16] },
+        { h: 6.5,  dark: 0.22, r: 34, g: 28, b: 36, tint: [255, 206, 152, 0.16] },
+        { h: 8.5,  dark: 0.04, r: 28, g: 24, b: 22, tint: [255, 232, 196, 0.06] },
+        { h: 12.0, dark: 0.00, r: 18, g: 14, b: 12, tint: [255, 244, 224, 0.00] },
+        { h: 15.0, dark: 0.05, r: 24, g: 18, b: 14, tint: [255, 222, 178, 0.05] },
+        { h: 16.8, dark: 0.20, r: 42, g: 24, b: 16, tint: [242, 152, 82, 0.18] },
+        { h: 18.0, dark: 0.36, r: 34, g: 20, b: 24, tint: [228, 118, 68, 0.20] },
+        { h: 19.3, dark: 0.52, r: 18, g: 18, b: 32, tint: [46, 44, 82, 0.16] },
+        { h: 21.0, dark: 0.62, r: 14, g: 18, b: 34, tint: [24, 38, 72, 0.16] },
+        { h: 24.0, dark: 0.64, r: 14, g: 18, b: 34, tint: [24, 38, 72, 0.16] }
       ];
 
       function lerp(a, b, t) {
@@ -1739,16 +1710,15 @@
           if (h >= a.h && h <= b.h) {
             const t = (h - a.h) / (b.h - a.h || 1);
             return {
-              roomDark: lerp(a.roomDark, b.roomDark, t),
+              dark: lerp(a.dark, b.dark, t),
               r: Math.round(lerp(a.r, b.r, t)),
               g: Math.round(lerp(a.g, b.g, t)),
               b: Math.round(lerp(a.b, b.b, t)),
-              winDark: lerp(a.winDark, b.winDark, t),
-              winTint: [
-                Math.round(lerp(a.winTint[0], b.winTint[0], t)),
-                Math.round(lerp(a.winTint[1], b.winTint[1], t)),
-                Math.round(lerp(a.winTint[2], b.winTint[2], t)),
-                lerp(a.winTint[3], b.winTint[3], t)
+              tint: [
+                Math.round(lerp(a.tint[0], b.tint[0], t)),
+                Math.round(lerp(a.tint[1], b.tint[1], t)),
+                Math.round(lerp(a.tint[2], b.tint[2], t)),
+                lerp(a.tint[3], b.tint[3], t)
               ]
             };
           }
@@ -1763,26 +1733,22 @@
         const light = sampleLighting(mins / 60);
 
         const weatherDimBonus = weather === 'rain' ? 0.08 : (weather === 'fog' ? 0.04 : 0);
-        const baseRoomDark = Math.min(0.74, light.roomDark + weatherDimBonus * 0.5);
-        const finalWinDark = Math.min(0.72, light.winDark + weatherDimBonus);
+        const baseDark = Math.min(0.70, light.dark + weatherDimBonus);
 
-        svgWindowDark.setAttribute('fill', `rgb(${Math.max(6, light.r - 2)}, ${Math.max(10, light.g)}, ${Math.max(22, light.b + 6)})`);
-        svgWindowDark.setAttribute('opacity', finalWinDark.toFixed(3));
-        const [tr, tg, tb, ta] = light.winTint;
-        svgWindowTint.setAttribute('fill', `rgb(${tr}, ${tg}, ${tb})`);
-        svgWindowTint.setAttribute('opacity', ta.toFixed(3));
-
-        svgIndoorDark.setAttribute('fill', `rgb(${light.r}, ${light.g}, ${light.b})`);
+        // 純 CSS 漸層天色與暖燈光暈（無 SVG 模糊，不發燙且自然柔和）
         if (lampOn) {
-          const litRoomDark = Math.max(0, baseRoomDark * 0.24);
-          svgIndoorDark.setAttribute('opacity', litRoomDark.toFixed(3));
-          svgIndoorWarmSoft.setAttribute('opacity', (0.20 + baseRoomDark * 0.26).toFixed(3));
-          svgIndoorWarmLift.setAttribute('opacity', (0.04 + baseRoomDark * 0.09).toFixed(3));
+          const topDark = (baseDark * 0.68).toFixed(3);
+          const bottomDark = (baseDark * 0.28).toFixed(3);
+          atmosphereGrade.style.background = `linear-gradient(180deg, rgba(${light.r},${light.g},${light.b},${topDark}) 0%, rgba(${light.r},${light.g},${light.b},${bottomDark}) 100%)`;
+          lampWarmGlow.style.opacity = (0.55 + baseDark * 0.45).toFixed(2);
         } else {
-          svgIndoorDark.setAttribute('opacity', baseRoomDark.toFixed(3));
-          svgIndoorWarmSoft.setAttribute('opacity', '0');
-          svgIndoorWarmLift.setAttribute('opacity', '0');
+          const d = baseDark.toFixed(3);
+          atmosphereGrade.style.background = `rgba(${light.r},${light.g},${light.b},${d})`;
+          lampWarmGlow.style.opacity = '0';
         }
+
+        const [tr, tg, tb, ta] = light.tint;
+        atmosphereTint.style.background = ta > 0.005 ? `rgba(${tr},${tg},${tb},${ta.toFixed(3)})` : 'transparent';
 
         btnFloorLamp.classList.toggle('on', lampOn);
         localStorage.setItem('cabin_lamp_on', String(lampOn));
@@ -1850,7 +1816,7 @@
         applyEnvironment();
       });
 
-      // 天氣粒子動畫（只畫窗戶區域 + 需要時才跑，不空轉）
+      // 天氣粒子動畫（Canvas 原生 clip 裁切窗戶形狀 + 需要時才跑）
       let particles = [];
       let weatherW = 240;
       let weatherH = 240;
@@ -1920,7 +1886,6 @@
         const w = envState.weather;
         const slot = getSlotFromMinutes(getCurrentMinutes());
         if (w === 'clear' && slot !== 'night') return false;
-        // 若被彈窗或聊天遮住，先暫停背景粒子省電
         if (document.body.classList.contains('chat-open')) return false;
         if (document.querySelector('.modal-backdrop.open')) return false;
         return true;
@@ -1949,6 +1914,17 @@
         weatherCtx.clearRect(0, 0, weatherW, weatherH);
         const w = envState.weather;
         const slot = getSlotFromMinutes(getCurrentMinutes());
+
+        // 用 Canvas 原生路徑裁出落地窗範圍（極低耗電）
+        weatherCtx.save();
+        weatherCtx.beginPath();
+        weatherCtx.moveTo(weatherW * 0.52, weatherH * 0.04);
+        weatherCtx.lineTo(weatherW * 0.89, weatherH * 0.50);
+        weatherCtx.lineTo(weatherW * 0.91, weatherH * 0.96);
+        weatherCtx.lineTo(weatherW * 0.10, weatherH * 0.96);
+        weatherCtx.lineTo(weatherW * 0.12, weatherH * 0.50);
+        weatherCtx.closePath();
+        weatherCtx.clip();
 
         if (w === 'rain') {
           weatherCtx.lineWidth = 1.0;
@@ -2002,6 +1978,7 @@
           }
         }
 
+        weatherCtx.restore();
         weatherRafId = requestAnimationFrame(renderWeatherFrame);
       }
 
@@ -2542,7 +2519,7 @@
   <script src="./phone_settings.js" defer></script>
   <script src="./phone_earrings.js" defer></script>
   <script src="./phone_expenses.js" defer></script>
-  <script src="./phone_calendar.js" defer></script>
+  <script src="./phone_calendar.js?v=2" defer></script>
   <script src="./phone_video.js" defer></script>
   <script src="./phone_messages.js" defer></script>
   <script src="./outside.js" defer></script>
