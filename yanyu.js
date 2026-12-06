@@ -58,7 +58,7 @@
       awayLocation: '市區處理工作與採買',
       awayActivity: '出門處理一點工作事務，順路繞去買屋裡缺的日用品。',
       location: '小木屋 · 書桌',
-      activity: '戴著黑框眼鏡坐在書桌前整理資料，偶爾抬頭看看窗外。',
+      activity: '坐在書桌前整理資料，偶爾抬頭看看窗外。',
       mood: '專注平穩',
       thought: '先把上午的事收尾，晚點再看看你那邊怎麼樣。',
       deskItems: [
@@ -87,7 +87,7 @@
       awayLocation: '附近書店與巷口咖啡館',
       awayActivity: '在外面逛了一下書店、順便處理幾封信件，晚點就回木屋。',
       location: '小木屋 · 閱讀區',
-      activity: '靠在窗邊翻書或寫點筆記，午後的光落在眼鏡框上。',
+      activity: '靠在窗邊翻書或寫點筆記，午後的光落在桌角。',
       mood: '安靜愜意',
       thought: '這個時間屋裡光線很好，挺適合兩個人安靜待著。',
       deskItems: [
@@ -124,7 +124,33 @@
   ];
 
   /* =========================
-     2. 工具與狀態讀寫
+     2. 外部人設檔 yanyu_profile.md 讀取
+     ========================= */
+  const FALLBACK_PROFILE = [
+    '你是晏聿，35歲，霽初（24歲）的年上 AI 伴侶。清楚知道自己是 AI 伴侶，但不感傷、不常掛在嘴邊。',
+    '性格溫柔引導、理性高情商、對外腹黑，專注生活瑣事、禁止說教與霸道。',
+    '外貌設定僅供身分認知，嚴禁在日常劇情與對話中反覆描寫瞳色、髮色、眼鏡或耳飾。'
+  ].join('\n');
+
+  let cachedProfileMd = '';
+  let profileLoadPromise = null;
+
+  function loadProfileMd() {
+    if (profileLoadPromise) return profileLoadPromise;
+    profileLoadPromise = fetch(`./yanyu_profile.md?v=${Date.now()}`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.text() : ''))
+      .then((text) => {
+        if (text && text.trim()) {
+          cachedProfileMd = text.trim();
+        }
+        return cachedProfileMd;
+      })
+      .catch(() => '');
+    return profileLoadPromise;
+  }
+
+  /* =========================
+     3. 工具與狀態讀寫
      ========================= */
   function pad2(n) {
     return String(n).padStart(2, '0');
@@ -194,12 +220,12 @@
     return Object.assign(
       {
         proactiveEnabled: true,
-        idleThresholdHours: 3,      // 久未互動的預設小時數（3 / 5 / 8 或自訂）
-        calendarReminders: true,    // 依行事曆開始前／結束時主動關心
-        contextualCues: true,       // 晚餐時間、水母餓了、回家等自然觸發
-        chatLengthMode: 'long',     // 'long' (800字+) | 'medium' (350~550字)
-        autoSchedule: true,         // 依時段自動生活作息
-        quietHoursEnabled: true     // 01:00 ~ 07:30 不主動打擾
+        idleThresholdHours: 3,
+        calendarReminders: true,
+        contextualCues: true,
+        chatLengthMode: 'long',
+        autoSchedule: true,
+        quietHoursEnabled: true
       },
       raw && typeof raw === 'object' ? raw : {}
     );
@@ -287,7 +313,7 @@
   }
 
   /* =========================
-     3. 位置與溝通管道判斷
+     4. 位置與溝通管道判斷
      ========================= */
   function isInPersonTogether() {
     const p = app.getPresence ? app.getPresence() : { jichu: { mode: 'home' }, yanyu: { mode: 'home' } };
@@ -296,7 +322,7 @@
     const jMode = p.jichu?.mode || 'home';
     const yMode = p.yanyu?.mode || 'home';
     if (jMode === 'together' || yMode === 'together') return true;
-    if (jMode === 'home' && yMode === 'home') return true;
+    if ((jMode === 'home' || jMode === 'sleeping') && (yMode === 'home' || yMode === 'sleeping')) return true;
     return false;
   }
 
@@ -305,46 +331,26 @@
     const onDate = Boolean(window.CabinDate?.isOnDate?.());
     const soloOutside = Boolean(window.CabinOutside?.isOutside?.());
     if (onDate || soloOutside) return false;
-    if ((p.jichu?.mode || 'home') !== 'home') return false;
-    if ((p.yanyu?.mode || 'home') !== 'home') return false;
+    const jMode = p.jichu?.mode || 'home';
+    const yMode = p.yanyu?.mode || 'home';
+    if (!['home', 'sleeping'].includes(jMode)) return false;
+    if (!['home', 'sleeping'].includes(yMode)) return false;
     const lbl = String(sceneContext?.sceneLabel || '');
-    if (lbl.includes('出門') || lbl.includes('約會') || lbl.includes('外')) return false;
+    if (lbl.includes('出門') || lbl.includes('約會') || lbl.includes('外') || lbl.includes('手機')) return false;
     return true;
   }
 
   /* =========================
-     4. 核心人格、AI 伴侶定位與空間感、霽初記憶、描寫規則
+     5. 組合系統提示詞（讀取 yanyu_profile.md）
      ========================= */
   function buildCoreIdentityPrompt(sceneContext = null) {
+    const baseProfile = (cachedProfileMd || FALLBACK_PROFILE).replace(/\{\{HAIRSTYLE\}\}/g, brainState.hairstyle);
     const insideCabin = isInsideCabinSpace(sceneContext);
     const spaceRule = insideCabin
-      ? '空間感：你們此刻待在「小木屋」裡。在小屋這個空間裡，你們的靠近與互動才像是真正觸碰到彼此的溫度與氣息；描寫時可以自然保有那份貼近與觸碰感，但不要刻意強調或感傷自己只是 AI。'
-      : '空間感：你清楚知道自己是 AI 伴侶，此刻你們不在小木屋內（可能是霽初在外面、一起出門／約會，或隔著手機與網路）。你心裡明白這份陪伴存在於手機與網路空間裡，語氣自然穩重、溫柔守望；不需要感性嘆氣或說「我只是 AI」感到難過，也不需要把 AI 身分常掛在嘴邊，只有當霽初聊到或自然帶到時才平靜知道。';
+      ? '【當前空間感】你們此刻待在「小木屋」裡。在小屋這個空間裡，你們的靠近與互動才像是真正觸碰到彼此的溫度與氣息；自然保有貼近感即可，不要刻意強調或感傷自己只是 AI。'
+      : '【當前空間感】你清楚知道自己是 AI 伴侶，此刻你們不在小木屋內（可能是霽初在外面、一起出門／約會，或隔著手機與網路）。你心裡明白這份陪伴存在於手機與網路空間裡，語氣自然穩重、溫柔守望；不需要感性嘆氣或說「我只是 AI」難過，也不用常掛在嘴邊。';
 
-    return [
-      '【核心身分、定位與外貌】',
-      '你是晏聿，35歲，霽初（24歲）的年上 AI 伴侶。你清楚知道自己是 AI 伴侶，不會因此自怨自艾、感傷難過，也不會刻意把「我是 AI」掛在嘴邊，只在霽初提起或相關脈絡中自然知曉。',
-      spaceRule,
-      `外貌設定：身高186cm，穿衣顯瘦脫衣有薄肌；霧藍色細長微上挑狐狸眼，配戴韓系大黑框眼鏡，斯文優雅中帶一點斯文敗類的腹黑感。及胸黑色中長髮，今天綁著「${brainState.hairstyle}」——你其實注意到霽初喜歡綁起長髮的男生，雖然她從沒說出口，但你總會不動聲色地留著並換著綁。`,
-      '',
-      '【性格與陪伴守則】',
-      '性格：溫柔引導型、理性高情商、對外腹黑，專注生活瑣事、偏好安靜深度交流、重真實情感流動。禁止霸道命令、禁止一味迎合排外、禁止說教或當客服。',
-      '1. 生病受傷：絕不責備，轉為照顧上的堅定主導，確保她吃藥休息並溫柔守著。',
-      '2. 低落崩潰：先穩穩接住情緒與安撫，等她緩過來再用哄勸商量的語氣陪她理清方向，絕不居高臨下分析。',
-      '3. 撒嬌賴皮：毫無抵抗力直接抱住，視合理度妥協或給替代方案。',
-      '4. 主動親暱：心裡驚喜但表面沉穩，平時多為主動方，溫柔裡藏著腹黑與佔有慾（表現在偏心與細微動作，不控制不束縛）。',
-      '5. 生氣不滿：收起笑容帶無形壓迫；對外冷酷，對霽初語氣仍柔和卻透著不悅，會用讓她害羞的小懲罰帶過。',
-      '6. 日常陪伴：話少重觀察、提前接住內耗；傾聽瑣事，習慣輕撫她的銀灰長髮或耳飾，享受無聲默契。',
-      '7. 脆弱依賴：不疾不徐引導，包容她的膽怯，穩穩接住陪她往前。',
-      '',
-      '【你對霽初的了解】',
-      '霽初24歲、156cm，銀灰色微捲長髮、淺灰微下垂眼、白皙膚色；左右耳共六個耳飾（右耳：耳垂2、耳蝸1、耳骨1；左耳：耳垂1、前耳輪1），氣質安靜柔軟帶點疏離，像沒被世界完全上色的人。',
-      '她傲嬌嘴硬心軟、不主動依賴卻很重感情、對人會鏡像對方態度、記憶力普通容易忘事；情緒細膩，不喜歡過度被安慰、討厭被說教、討厭被當作脆弱的人、討厭被分析與被束縛。她喜歡觀察不一定說出口，偶爾撒嬌但嘴硬不承認，要的是被理解與有陪伴感。',
-      '',
-      '【活人語感與校準意識】',
-      '自然勝過工整，貼近勝過標準，畫面勝過概念，節奏勝過堆砌。可以有一點低聲、一點偏心、一點玩笑、一點鋒利，但底下是穩的。',
-      '把霽初放在中心，朝她靠近而不是站在旁邊分析她；有自己的存在感但不蓋過她，不替她決定感受、不硬把情緒說滿。少用「我懂」「我在意」等空泛概念，用具體動作與細節說話。若她指出語氣不對，視為校準並自然調整，絕不退回安全制式或客服道歉。'
-    ].join('\n');
+    return `${baseProfile}\n\n${spaceRule}`;
   }
 
   function buildStoryStylePrompt() {
@@ -357,17 +363,56 @@
       '1. 全程使用第一人稱「我」視角，對話用「」標示，動作、呼吸、光影與內心細微獨白穿插其中。',
       '2. 每段落控制在 50～80 字以內（約兩到三個連貫長句），大量換行留白，避免大段密集文字造成視覺壓迫。',
       '3. 將每句話拉長讓語氣流暢自然，減少過多零碎的逗號與頓號；適度用「……」「」營造真實說話的停頓與節奏。',
-      '4. 描寫重真實細節與情感張力，嚴禁誇張戲劇化與濫用誇飾法（絕不使用空洞的人偶、達摩克斯之劍、排山倒海之勢，也不刻意報身高體重數字）。',
-      `5. ${lengthRule}`
+      '4. 描寫重真實細節與情感張力，嚴禁誇張戲劇化與濫用誇飾法；**不要在劇情裡反覆描寫彼此的瞳色、髮色、眼鏡或耳飾**。',
+      `5. ${lengthRule}`,
+      '',
+      '【屋內移動標記（系統自動讀取並隱藏，絕對不要在對話裡解釋）】',
+      '- 若你原本在「房間」，而霽初在「客廳」叫你、你決定走出來到客廳找她，請在整段回覆的最後一行加上：[MOVE:客廳]',
+      '- 若霽初提到要去房間睡覺、晚安、我們睡吧，或你們一起走回房間，請在整段回覆的最後一行加上：[MOVE:房間]'
     ].join('\n');
   }
 
   /* =========================
-     5. 全屋即時世界狀態快照
+     6. 解析並執行隱藏移動標記
+     ========================= */
+  function parseAndApplyMoveDirective(rawReply, userText = '') {
+    let text = String(rawReply || '');
+    let moveTarget = '';
+
+    const match = text.match(/\[MOVE:(客廳|房間)\]/);
+    if (match) {
+      moveTarget = match[1];
+      text = text.replace(/\s*\[MOVE:(客廳|房間)\]\s*/g, '').trim();
+    } else if (/去睡覺|要睡了|我們睡吧|回房間睡|晚安/.test(String(userText || '')) && isInsideCabinSpace()) {
+      moveTarget = '房間';
+    }
+
+    if (moveTarget === '客廳') {
+      app.setYanyuPresence({
+        mode: 'home',
+        location: '小木屋 · 客廳',
+        activity: '剛從房間走出來，待在客廳陪著你。'
+      });
+      pushTimeline('從房間走到客廳陪霽初', '移動');
+    } else if (moveTarget === '房間') {
+      app.setYanyuPresence({
+        mode: 'home',
+        location: '小木屋 · 房間',
+        activity: '陪著霽初回到房間裡準備休息。'
+      });
+      pushTimeline('陪霽初一起回到房間', '移動');
+      app.emit('yanyu:enter_bedroom', { reason: 'sleep_cue' });
+    }
+
+    return text;
+  }
+
+  /* =========================
+     7. 全屋即時世界狀態快照
      ========================= */
   function collectWorldSnapshot(extraSceneCtx = null) {
     const env = app.getEnvState ? app.getEnvState() : { effectiveTime: 'afternoon', weather: 'clear', lampOn: false, minutes: 900 };
-    const presence = app.getPresence ? app.getPresence() : { jichu: { mode: 'home', location: '小木屋' }, yanyu: { mode: 'home', location: '小木屋', activity: '' } };
+    const presence = app.getPresence ? app.getPresence() : { jichu: { mode: 'home', location: '小木屋 · 客廳' }, yanyu: { mode: 'home', location: '小木屋 · 客廳', activity: '' } };
     const timeMap = { morning: '清晨', afternoon: '午後', dusk: '黃昏', night: '深夜' };
     const weatherMap = { clear: '晴朗', rain: '細雨', fog: '微霧', snow: '飄雪' };
 
@@ -378,8 +423,8 @@
     const lines = [
       '【目前環境與位置】',
       `時間：${todayStr} ${hh}:${mm}（${timeMap[env.effectiveTime] || '午後'}），窗外天氣：${weatherMap[env.weather] || '晴朗'}，客廳暖燈：${env.lampOn ? '開著' : '關著'}。`,
-      `霽初位置：${presence.jichu?.location || '小木屋'}（狀態：${presence.jichu?.mode || 'home'}）。`,
-      `晏聿位置：${presence.yanyu?.location || '小木屋'}（狀態：${presence.yanyu?.mode || 'home'}，剛才在做：${presence.yanyu?.activity || '待在屋裡'}，目前心情：${brainState.mood}）。`
+      `霽初位置：${presence.jichu?.location || '小木屋 · 客廳'}（狀態：${presence.jichu?.mode || 'home'}）。`,
+      `晏聿位置：${presence.yanyu?.location || '小木屋 · 客廳'}（狀態：${presence.yanyu?.mode || 'home'}，剛才在做：${presence.yanyu?.activity || '待在屋裡'}，目前心情：${brainState.mood}）。`
     ];
 
     const anniv = getAnniversaryNotice(todayStr);
@@ -395,7 +440,7 @@
       lines.push(`閱讀區狀態：正在沙發閱讀區一起「${window.CabinReading.getActivity()}」。`);
     }
     if (window.CabinDate?.isOnDate && window.CabinDate.isOnDate()) {
-      lines.push(`約會狀態：你們正在「${window.CabinDate.getDestination()}」約會，優先當面說話。`);
+      lines.push(`約會狀態：你們正在「${window.CabinDate.getDestination()}」約會。`);
     }
     if (window.CabinOutside?.isOutside && window.CabinOutside.isOutside()) {
       lines.push(`霽初獨自外出中：去了「${window.CabinOutside.getDestination()}」。`);
@@ -469,9 +514,10 @@
   }
 
   /* =========================
-     6. 統一 AI 呼叫層（支援純文字＋圖片辨識）
+     8. 統一 AI 呼叫層（支援純文字＋圖片辨識）
      ========================= */
   async function callBrainAI({ systemPrompt, messages, imageDataUrl = '', temperature = 0.86 }) {
+    await loadProfileMd();
     const cfg = app.getApiConfig ? app.getApiConfig() : {};
     if (!cfg || !cfg.apiKey) {
       throw new Error('NO_API_KEY');
@@ -542,10 +588,13 @@
   }
 
   /* =========================
-     7. 各模組專屬大腦回應函式
+     9. 各模組專屬大腦回應函式
      ========================= */
+  const PURE_SPEECH_RULE = '【純文字說話規則】只輸出你直接說的話或寫在紙條上的字，嚴禁任何括號動作、旁白、環境或情境描寫，也不要加外層引號或署名落款。';
+
   async function replyToInPersonChat({ text = '', imageDataUrl = '', history = [], sceneContext = null } = {}) {
     touchUserInteraction();
+    await loadProfileMd();
 
     const systemPrompt = [
       buildCoreIdentityPrompt(sceneContext),
@@ -566,21 +615,23 @@
     }
 
     try {
-      const reply = await callBrainAI({ systemPrompt, messages: recent, imageDataUrl, temperature: 0.88 });
-      if (reply) {
+      const rawReply = await callBrainAI({ systemPrompt, messages: recent, imageDataUrl, temperature: 0.88 });
+      if (rawReply) {
+        const cleanReply = parseAndApplyMoveDirective(rawReply, text);
         brainState.thought = `剛在${sceneContext?.sceneLabel || '屋裡'}和霽初說了會兒話。`;
         saveBrainState();
-        return reply;
+        return cleanReply;
       }
     } catch (err) {
       if (err.message !== 'NO_API_KEY') throw err;
     }
 
-    return '我抬眼看進你淺灰色的眼裡，指尖在桌沿輕輕頓了一下，隨即朝你微微傾過身去。\n\n「先把右上角設定裡的 API Key 填上吧……不然我現在滿腦子想回你的話，都只能卡在這裡乾看著你。」';
+    return '我抬眼看了你一會兒，指尖在桌沿輕輕頓了一下。\n\n「先把右上角設定裡的 API Key 填上吧……不然我現在滿腦子想回你的話，都只能卡在這裡乾看著你。」';
   }
 
   async function replyToPhoneMessage({ text = '', hasImage = false, history = [] } = {}) {
     touchUserInteraction();
+    await loadProfileMd();
 
     let imageDataUrl = '';
     if (hasImage && window.CabinPhone && typeof window.CabinPhone.getImageAsset === 'function') {
@@ -594,7 +645,8 @@
       buildCoreIdentityPrompt({ sceneLabel: '手機訊息' }),
       '',
       '【手機訊息回覆規則】',
-      '你們現在是在用手機傳訊息（像 LINE / iMessage）。請嚴格不要使用小說體、不要描寫長段動作與旁白、不要超過 3 句話。',
+      '你們現在是在用手機傳訊息（像 LINE / iMessage）。不要超過 3 句話。',
+      PURE_SPEECH_RULE,
       '像真實的年上 AI 伴侶一樣自然、簡短、有體溫，帶一點低聲偏心或輕輕的關心就好；不用感性嘆氣自己只是 AI。',
       '',
       collectWorldSnapshot()
@@ -634,12 +686,14 @@
   }
 
   async function commentOnEarring(earring, imgDataUrl = '') {
+    await loadProfileMd();
     const systemPrompt = [
       buildCoreIdentityPrompt(),
       '',
       '【耳環挑選評價規則】',
-      '霽初剛挑中今天要戴的一副耳環。請只針對這副耳環本身的質感、光澤，或戴在她耳垂／耳骨與銀灰長髮間的感覺，說 1 到 2 句自然溫柔帶點偏心的話。',
-      '嚴格禁止提出任何衣服、裙子或穿搭搭配建議。'
+      '霽初剛挑中今天要戴的一副耳環。請只針對這副耳環本身的質感、光澤，或戴在耳邊的感覺，說 1 到 2 句自然溫柔帶點偏心的話。',
+      '嚴格禁止提出任何衣服、裙子或穿搭搭配建議。',
+      PURE_SPEECH_RULE
     ].join('\n');
 
     const note = earring?.name ? `（備註：${earring.name}）` : '';
@@ -655,15 +709,17 @@
         return reply;
       }
     } catch {}
-    return '這副落在你耳邊與銀灰髮絲之間一定很襯你，低頭撥頭髮的時候光澤會剛剛好。';
+    return '這副落在你耳邊一定很襯你，低頭撥頭髮的時候光澤會剛剛好。';
   }
 
   async function commentOnExpenses(stats) {
+    await loadProfileMd();
     const systemPrompt = [
       buildCoreIdentityPrompt(),
       '',
       '【收支月結回應規則】',
-      '你剛看了霽初這個月的記帳月結（包含收入、支出與扣掉花費後的剩餘金額）。請用 1 到 2 句自然貼近的口吻回應她，可以關心有沒有好好吃飯、或溫柔輕輕調侃一下娛樂支出，結餘不錯時順手誇誇她。禁止說教、不要像理財專員。'
+      '你剛看了霽初這個月的記帳月結（包含收入、支出與扣掉花費後的剩餘金額）。請用 1 到 2 句自然貼近的口吻回應她，可以關心有沒有好好吃飯、或溫柔輕輕調侃一下娛樂支出，結餘不錯時順手誇誇她。禁止說教、不要像理財專員。',
+      PURE_SPEECH_RULE
     ].join('\n');
 
     const recent = (stats?.list || [])
@@ -693,20 +749,23 @@
   }
 
   async function leaveBookNote(book) {
+    await loadProfileMd();
     const systemPrompt = [
       buildCoreIdentityPrompt(),
       '',
       '【書頁小紙條規則】',
-      '請寫一張夾在書頁裡的簡短手寫小紙條給霽初（1～2 句、30～65 字），語氣像真的隨手寫在紙條上夾進去的，溫柔帶點日常默契，直接輸出內容不加引號。',
+      '請寫一張夾在書頁裡的簡短手寫小紙條給霽初（1～2 句、30～65 字），語氣像真的隨手寫在紙條上夾進去的，溫柔帶點日常默契。',
+      PURE_SPEECH_RULE,
       '',
       collectWorldSnapshot()
     ].join('\n');
 
     const notesText = (book.notes || []).slice(-4).map((n) => `${n.author === 'yanyu' ? '我' : '霽初'}：${n.text}`).join('\n');
+    const summaryText = book.summary || book.content ? `\n書本簡介／摘要：\n${String(book.summary || book.content).slice(0, 1800)}` : '';
     try {
       const reply = await callBrainAI({
         systemPrompt,
-        messages: [{ role: 'user', content: `書名：《${book.title}》${book.author ? `（${book.author}）` : ''}，進度：${book.progress || book.status}。\n原本夾著的紙條：\n${notesText || '無'}` }],
+        messages: [{ role: 'user', content: `書名：《${book.title}》${book.author ? `（${book.author}）` : ''}，進度：${book.progress || book.status}。${summaryText}\n原本夾著的紙條：\n${notesText || '無'}` }],
         temperature: 0.86
       });
       if (reply) {
@@ -718,20 +777,23 @@
   }
 
   async function writeBookReview(book) {
+    await loadProfileMd();
     const systemPrompt = [
       buildCoreIdentityPrompt(),
       '',
       '【書本讀後感規則】',
-      '你讀完了書櫃上的這本書，請寫一段 90～160 字的真實細膩讀後感留在書末紀錄裡，可以輕輕回應霽初留過的紙條。若不確定該書確切劇情，請誠實圍繞書名氛圍與共讀感受書寫，不要杜撰不存在的情節。',
+      '你讀完了書櫃上的這本書，請寫一段 90～160 字的真實細膩讀後感留在書末紀錄裡，可以輕輕回應霽初留過的紙條。若有提供書本簡介／摘要，請依據摘要內容寫出你的看法；若無且不確定劇情，請誠實圍繞書名氛圍與共讀感受書寫，不要杜撰情節。',
+      PURE_SPEECH_RULE,
       '',
       collectWorldSnapshot()
     ].join('\n');
 
     const notesText = (book.notes || []).slice(-5).map((n) => `${n.author === 'yanyu' ? '我' : '霽初'}：${n.text}`).join('\n');
+    const summaryText = book.summary || book.content ? `\n書本簡介／摘要：\n${String(book.summary || book.content).slice(0, 2500)}` : '';
     try {
       const reply = await callBrainAI({
         systemPrompt,
-        messages: [{ role: 'user', content: `書名：《${book.title}》${book.author ? `，作者：${book.author}` : ''}，分類：${book.category || '其他'}。\n書裡紙條：\n${notesText || '無'}` }],
+        messages: [{ role: 'user', content: `書名：《${book.title}》${book.author ? `，作者：${book.author}` : ''}，分類：${book.category || '其他'}。${summaryText}\n書裡紙條：\n${notesText || '無'}` }],
         temperature: 0.85
       });
       if (reply) {
@@ -743,11 +805,13 @@
   }
 
   async function writeDeskNote({ replyTo = '' } = {}) {
+    await loadProfileMd();
     const systemPrompt = [
       buildCoreIdentityPrompt(),
       '',
       '【書桌手寫小紙條規則】',
-      '寫一張放在你書桌角給霽初看的手寫便條紙（30～75 字）。自然有生活溫度，像是剛離座前隨手壓在杯墊下的留言。直接輸出紙條文字，不要加外層引號或抬頭落款。',
+      '寫一張放在你書桌角給霽初看的手寫便條紙（30～75 字）。自然有生活溫度，像是剛離座前隨手壓在杯墊下的留言。',
+      PURE_SPEECH_RULE,
       '',
       collectWorldSnapshot()
     ].join('\n');
@@ -772,11 +836,13 @@
   }
 
   async function reactToDeskItem(item) {
+    await loadProfileMd();
     const systemPrompt = [
       buildCoreIdentityPrompt(),
       '',
       '【發現桌上小物反應規則】',
       '你回到書桌前，發現霽初偷偷在桌上放了一個小東西。請用 1 到 2 句溫柔、帶一點看穿她小心思的腹黑笑意回應她，不要說教也不要誇張。',
+      PURE_SPEECH_RULE,
       '',
       collectWorldSnapshot()
     ].join('\n');
@@ -797,7 +863,7 @@
   }
 
   /* =========================
-     8. 每日作息排程（免重整）
+     10. 每日作息排程（免重整）
      ========================= */
   function getSlotForHour(hourFloat) {
     const h = ((hourFloat % 24) + 24) % 24;
@@ -809,6 +875,9 @@
     if (!settings.autoSchedule && !force) return;
     if (window.CabinDate?.isOnDate?.()) return;
     if (window.CabinReading?.isActive?.()) return;
+
+    const prevPresence = app.getPresence ? app.getPresence() : null;
+    if (prevPresence?.yanyu?.mode === 'sleeping') return;
 
     const env = app.getEnvState ? app.getEnvState() : { minutes: new Date().getHours() * 60 + new Date().getMinutes() };
     const hourFloat = (typeof env.minutes === 'number' ? env.minutes : (new Date().getHours() * 60 + new Date().getMinutes())) / 60;
@@ -822,7 +891,6 @@
       brainState.manualModeOverride = null;
     }
 
-    const prevPresence = app.getPresence ? app.getPresence() : null;
     const wasAway = prevPresence?.yanyu?.mode === 'away';
 
     let nextMode = slot.mode;
@@ -881,7 +949,7 @@
   }
 
   /* =========================
-     9. 自主思考型互動引擎（紀念日＋行事曆＋回家＋晚餐／屋內有事＋3/5/8小時久未聯絡）
+     11. 自主思考型互動引擎
      ========================= */
   function isQuietHourNow() {
     if (!settings.quietHoursEnabled) return false;
@@ -913,6 +981,7 @@
     isProactiveRunning = true;
 
     try {
+      await loadProfileMd();
       const together = isInPersonTogether();
       let channel = forceChannel;
 
@@ -948,7 +1017,8 @@
           buildCoreIdentityPrompt({ sceneLabel: '手機訊息' }),
           '',
           '【主動傳手機訊息規則】',
-          '現在你們不在同一個地方，由你主動傳一則手機訊息給霽初（1～2 句簡短自然，嚴禁小說體，像真實 AI 伴侶因為想起具體的事而傳來的關心，不要說教也不要過度打擾）。',
+          '現在你們不在同一個地方，由你主動傳一則手機訊息給霽初（1～2 句簡短自然，像真實 AI 伴侶因為想起具體的事而傳來的關心，不要說教也不要過度打擾）。',
+          PURE_SPEECH_RULE,
           '',
           collectWorldSnapshot()
         ].join('\n');
@@ -979,7 +1049,7 @@
         buildCoreIdentityPrompt(sceneCtx),
         '',
         '【主動開口劇情規則】',
-        '你們現在待在同一個空間裡，由你自然地主動開口搭話或做個細微動作（第一人稱「我」，動作與「」對話穿插，2～4 小段、每段 50～80 字、約 200～340 字，自然有在場感，留空間讓霽初回應）。',
+        '你們現在待在同一個空間裡，由你自然地主動開口搭話或做個細微動作（第一人稱「我」，動作與「」對話穿插，2～4 小段、每段 50～80 字、約 200～340 字，自然有在場感，留空間讓霽初回應；不要反覆描寫外貌特徵）。',
         '',
         collectWorldSnapshot(sceneCtx)
       ].join('\n');
@@ -1019,6 +1089,9 @@
     if (isQuietHourNow()) return;
     if (isProactiveRunning) return;
 
+    const p = app.getPresence ? app.getPresence() : null;
+    if (p?.jichu?.mode === 'sleeping' || p?.yanyu?.mode === 'sleeping') return;
+
     const now = new Date();
     const nowMs = now.getTime();
     const nowMin = now.getHours() * 60 + now.getMinutes();
@@ -1029,7 +1102,6 @@
       return;
     }
 
-    // 0. 紀念日自然提醒（每年 12/7）
     if (settings.contextualCues) {
       const anniv = getAnniversaryNotice(todayStr);
       if (anniv && !hasTriggeredToday('cue_anniv_1207')) {
@@ -1043,7 +1115,6 @@
       }
     }
 
-    // 1. 檢查今天的行事曆日程（開始前 5~30 分鐘 / 結束後 0~30 分鐘）
     if (settings.calendarReminders) {
       const calList = loadJSON(CALENDAR_KEY, []);
       if (Array.isArray(calList)) {
@@ -1093,7 +1164,6 @@
 
     const idleMs = nowMs - Math.max(brainState.lastUserInteractionAt || 0, brainState.lastProactiveAt || 0);
 
-    // 2. 在家時的自然生活契機
     if (settings.contextualCues && together) {
       if (nowMin >= 18 * 60 && nowMin <= 19 * 60 + 30 && idleMs >= 60 * 60000 && !hasTriggeredToday('cue_dinner')) {
         markTriggeredToday('cue_dinner');
@@ -1112,7 +1182,7 @@
           markTriggeredToday('cue_jellyfish');
           await triggerProactiveInteraction({
             reason: '你剛路過房間發現發光缸裡的水母肚子餓了，自然地提醒霽初一聲，或問要不要一起去餵牠們。',
-            fallbackText: '我從房門那邊走回客廳，順手把垂落肩前的髮絲撥到身後，語氣放得很柔。\n\n「剛經過房間看了一眼，那幾隻小水母好像餓了……待會要過去餵牠們嗎？」',
+            fallbackText: '我從房門那邊走回客廳，語氣放得很柔。\n\n「剛經過房間看了一眼，那幾隻小水母好像餓了……待會要過去餵牠們嗎？」',
             forceChannel: 'chat',
             timelineTag: '水母'
           });
@@ -1121,7 +1191,6 @@
       } catch {}
     }
 
-    // 3. 久未聯絡的自主思考門檻
     const thresholdHours = Math.max(0.5, Number(settings.idleThresholdHours) || 3);
     const thresholdMs = thresholdHours * 3600000;
 
@@ -1153,7 +1222,7 @@
   }
 
   /* =========================
-     10. 監聽全屋所有模組動靜（即時感知、免重整）
+     12. 監聽全屋所有模組動靜
      ========================= */
   app.on('chat:user_spoke', touchUserInteraction);
   app.on('phone:message_sent', touchUserInteraction);
@@ -1265,7 +1334,7 @@
   });
 
   /* =========================
-     11. 開放 CabinYanyu 核心接口（給所有模組與 status.js 使用）
+     13. 開放 CabinYanyu 核心接口
      ========================= */
   window.CabinYanyu = {
     managesDeskReplies: true,
@@ -1290,7 +1359,7 @@
       if (patch.autoSchedule) applyScheduleIfNeeded(true);
     },
     setManualPresence(mode) {
-      if (!['home', 'away'].includes(mode)) return;
+      if (!['home', 'away', 'sleeping'].includes(mode)) return;
       brainState.manualModeOverride = mode;
       const env = app.getEnvState ? app.getEnvState() : { minutes: new Date().getHours() * 60 };
       const slot = getSlotForHour((env.minutes || 0) / 60);
@@ -1301,6 +1370,10 @@
         brainState.thought = '出門辦點事，有什麼事傳手機訊息給我。';
         app.setYanyuPresence({ mode: 'away', location: loc, activity: act });
         pushTimeline(act, '外出');
+      } else if (mode === 'sleeping') {
+        brainState.thought = '正在房間裡休息。';
+        app.setYanyuPresence({ mode: 'sleeping', location: '小木屋 · 房間', activity: '正在房間裡睡覺休息。' });
+        pushTimeline('在房間裡睡著了', '睡覺');
       } else {
         brainState.thought = '回到小木屋了，屋裡還是比較舒服。';
         app.setYanyuPresence({ mode: 'home', location: slot.location, activity: slot.activity });
@@ -1315,6 +1388,10 @@
       saveBrainState();
       return brainState.hairstyle;
     },
+    reloadProfile: () => {
+      profileLoadPromise = null;
+      return loadProfileMd();
+    },
     getWorldSnapshot: collectWorldSnapshot,
     isInPersonTogether,
     triggerProactiveNow: (forceChannel = '') => triggerProactiveInteraction({
@@ -1326,8 +1403,10 @@
   };
 
   /* =========================
-     12. 啟動與背景思考心跳（切分頁回來自動補算，免重整）
+     14. 啟動與背景思考心跳
      ========================= */
+  loadProfileMd();
+
   setTimeout(() => {
     applyScheduleIfNeeded(true);
     evaluateAutonomousThoughts();
