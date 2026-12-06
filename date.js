@@ -9,11 +9,16 @@
      1. 共用小工具與狀態儲存
      ========================= */
   const STORAGE_KEY = 'cabin_date_state';
-  const BG_DB_KEY = 'date_bg_blob';
+  const LEGACY_BG_DB_KEY = 'date_bg_blob';
+  const BG_LIST_DB_KEY = 'date_bg_blobs_v2';
   const QUICK_DATE_PLACES = ['咖啡廳', '看電影', '逛書店', '吃晚餐', '海邊散步', '逛街'];
 
   function pad2(n) {
     return String(n).padStart(2, '0');
+  }
+
+  function uid(prefix = 'dtbg') {
+    return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   }
 
   function loadState() {
@@ -47,7 +52,9 @@
   }
 
   let dateState = loadState();
+  let savedBgItems = []; // [{ id, blob }]
   let bgObjectUrl = null;
+  let lastPickedBgId = '';
   let isOverlayOpen = false;
   let pendingCancelShouldRestoreHome = false;
 
@@ -60,7 +67,6 @@
   const styleEl = document.createElement('style');
   styleEl.id = 'date-module-styles';
   styleEl.textContent = `
-    /* 約會全螢幕畫面：z-index 26（蓋過客廳/房間/頂部HUD，讓手機45與聊天彈窗50疊在上方） */
     .dt-overlay {
       position: fixed;
       inset: 0;
@@ -108,7 +114,7 @@
       );
     }
 
-    /* 右上角換照片小按鈕 */
+    /* 右上角照片管理按鈕 */
     .dt-bg-switch-btn {
       position: absolute;
       top: calc(14px + env(safe-area-inset-top, 0px));
@@ -118,20 +124,18 @@
       height: 36px;
       border-radius: 50%;
       border: 1px solid rgba(255, 255, 255, 0.22);
-      background: rgba(24, 18, 22, 0.44);
-      color: rgba(255, 255, 255, 0.88);
+      background: rgba(24, 18, 22, 0.52);
+      color: rgba(255, 255, 255, 0.9);
       display: flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
       transition: background 0.2s ease, transform 0.15s ease;
     }
 
     .dt-bg-switch-btn:active {
       transform: scale(0.93);
-      background: rgba(46, 34, 42, 0.68);
+      background: rgba(46, 34, 42, 0.74);
     }
 
     /* 上方靠中間：iPhone 鎖定畫面風格時間 */
@@ -175,14 +179,12 @@
       padding: 6px 14px;
       border-radius: 999px;
       border: 1px solid rgba(244, 151, 182, 0.42);
-      background: rgba(28, 18, 24, 0.5);
+      background: rgba(28, 18, 24, 0.58);
       color: rgba(255, 244, 248, 0.95);
       font-size: 13px;
       font-family: inherit;
       letter-spacing: 0.05em;
       cursor: pointer;
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
       box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
     }
 
@@ -209,13 +211,11 @@
       gap: 10px;
       padding: 16px 20px;
       border-radius: 16px;
-      background: rgba(24, 18, 22, 0.56);
+      background: rgba(24, 18, 22, 0.66);
       border: 1px solid rgba(255, 255, 255, 0.16);
-      color: rgba(255, 255, 255, 0.82);
+      color: rgba(255, 255, 255, 0.85);
       font-size: 13px;
       text-align: center;
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
     }
 
     .dt-empty-bg-hint.hidden {
@@ -241,7 +241,7 @@
       padding: 0 8px;
       border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.22);
-      background: rgba(22, 18, 24, 0.56);
+      background: rgba(22, 18, 24, 0.64);
       color: #ffffff;
       font-size: 13px;
       font-weight: 500;
@@ -253,14 +253,12 @@
       justify-content: center;
       gap: 5px;
       cursor: pointer;
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
       transition: background 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
     }
 
     .dt-action-btn:hover {
-      background: rgba(38, 30, 40, 0.74);
+      background: rgba(38, 30, 40, 0.8);
     }
 
     .dt-action-btn:active {
@@ -268,19 +266,19 @@
     }
 
     .dt-action-btn.home-btn {
-      background: rgba(229, 169, 103, 0.22);
+      background: rgba(229, 169, 103, 0.26);
       border-color: rgba(242, 198, 142, 0.5);
       color: #fff4e4;
     }
 
     .dt-action-btn.chat-btn {
-      background: rgba(244, 151, 182, 0.26);
+      background: rgba(244, 151, 182, 0.3);
       border-color: rgba(244, 151, 182, 0.62);
       color: #fff2f6;
     }
 
     .dt-action-btn.chat-btn:hover {
-      background: rgba(244, 151, 182, 0.38);
+      background: rgba(244, 151, 182, 0.42);
     }
 
     .dt-action-btn svg {
@@ -294,14 +292,12 @@
       flex-shrink: 0;
     }
 
-    /* 詢問約會地點彈窗 */
+    /* 地點彈窗 & 照片管理彈窗 */
     .dt-prompt-backdrop {
       position: fixed;
       inset: 0;
       z-index: 55;
-      background: rgba(10, 7, 5, 0.68);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
+      background: rgba(10, 7, 5, 0.74);
       display: none;
       align-items: center;
       justify-content: center;
@@ -335,31 +331,73 @@
       border-color: rgba(244, 151, 182, 0.72);
       background: rgba(244, 151, 182, 0.2);
     }
+
+    /* 多張約會照片縮圖網格 */
+    .dt-photo-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .dt-photo-thumb {
+      position: relative;
+      aspect-ratio: 3 / 4;
+      border-radius: 10px;
+      overflow: hidden;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(250, 226, 196, 0.16);
+    }
+
+    .dt-photo-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .dt-photo-del {
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(16, 12, 14, 0.78);
+      color: #fff;
+      font-size: 13px;
+      line-height: 1;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
   `;
   document.head.appendChild(styleEl);
 
   /* =========================
-     3. 建立約會畫面與地點彈窗 DOM
+     3. 建立約會畫面、地點彈窗與照片管理彈窗 DOM
      ========================= */
   document.getElementById('dateSceneOverlay')?.remove();
   document.getElementById('datePromptModal')?.remove();
+  document.getElementById('dateBgManagerModal')?.remove();
 
   const dateOverlay = document.createElement('div');
   dateOverlay.id = 'dateSceneOverlay';
   dateOverlay.className = 'dt-overlay';
   dateOverlay.innerHTML = `
-    <img id="dtBgImg" class="dt-bg" src="./date.jpg" alt="約會背景" />
+    <img id="dtBgImg" class="dt-bg" src="./date.jpg" alt="約會背景" decoding="async" />
     <div class="dt-scrim"></div>
 
-    <!-- 右上角換照片按鈕 -->
-    <label class="dt-bg-switch-btn" title="更換約會畫面背景">
+    <!-- 右上角管理約會照片按鈕 -->
+    <button class="dt-bg-switch-btn" id="dtOpenBgMgrBtn" type="button" title="管理約會背景照片（多張隨機）">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <rect x="3" y="3" width="18" height="18" rx="3"/>
         <circle cx="8.5" cy="8.5" r="1.5"/>
         <path d="M21 15l-5-5L5 21"/>
       </svg>
-      <input type="file" id="dtQuickBgInput" accept="image/*" hidden />
-    </label>
+    </button>
 
     <!-- 上方靠中：iPhone 鎖定畫面風格時間 -->
     <div class="dt-lock-header">
@@ -375,8 +413,8 @@
     <div class="dt-empty-bg-hint hidden" id="dtEmptyBgHint">
       <div>還沒有設定約會畫面背景</div>
       <label class="btn primary" style="cursor:pointer;">
-        選擇約會背景照片
-        <input type="file" id="dtEmptyBgInput" accept="image/*" hidden />
+        選擇約會背景照片（可多選）
+        <input type="file" id="dtEmptyBgInput" accept="image/*" multiple hidden />
       </label>
     </div>
 
@@ -432,11 +470,38 @@
     </div>
   `;
 
+  const bgManagerModal = document.createElement('div');
+  bgManagerModal.id = 'dateBgManagerModal';
+  bgManagerModal.className = 'dt-prompt-backdrop';
+  bgManagerModal.innerHTML = `
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title">約會背景照片（隨機輪播）</h2>
+        <button class="close-btn" type="button" id="dtBgMgrClose">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="row-actions">
+          <label class="btn primary" style="cursor:pointer; flex:1; text-align:center;">
+            ＋ 新增照片（可多選）
+            <input type="file" id="dtBgMgrInput" accept="image/*" multiple hidden />
+          </label>
+          <button class="btn" type="button" id="dtBgShuffleBtn">隨機換一張</button>
+        </div>
+        <p class="hint-text" id="dtBgMgrCount">目前尚未加入約會照片，每次進入約會畫面會從這裡隨機抽一張。</p>
+        <div class="dt-photo-grid" id="dtPhotoGrid"></div>
+        <div class="row-actions" style="justify-content:flex-end; margin-top:14px;">
+          <button class="btn danger" type="button" id="dtBgClearAllBtn">清空並恢復預設</button>
+        </div>
+      </div>
+    </div>
+  `;
+
   document.body.appendChild(dateOverlay);
   document.body.appendChild(promptModal);
+  document.body.appendChild(bgManagerModal);
 
   /* =========================
-     4. 在主畫面「⚙ 設定」中加入約會畫面照片設定
+     4. 在主畫面「⚙ 設定」中加入約會照片管理入口
      ========================= */
   const settingsModalBody = document.querySelector('#settingsModal .modal-body');
   if (settingsModalBody && !document.getElementById('dtSettingsSection')) {
@@ -444,15 +509,15 @@
     sec.id = 'dtSettingsSection';
     sec.className = 'section-block';
     sec.innerHTML = `
-      <h3 class="section-title">約會畫面照片</h3>
+      <h3 class="section-title">約會畫面照片（多張隨機）</h3>
       <div class="row-actions">
         <label class="btn primary" style="cursor:pointer;">
-          選擇約會照片
-          <input type="file" id="dtSettingsBgInput" accept="image/*" hidden />
+          新增約會照片（可多選）
+          <input type="file" id="dtSettingsBgInput" accept="image/*" multiple hidden />
         </label>
-        <button class="btn" type="button" id="dtSettingsResetBg">恢復預設 (date.jpg)</button>
+        <button class="btn" type="button" id="dtSettingsOpenMgr">管理照片清單</button>
       </div>
-      <p class="hint-text">照片會存在瀏覽器本機資料庫裡，重整也不會不見。</p>
+      <p class="hint-text">可放入多張照片，每次打開約會畫面都會隨機抽一張當背景。</p>
     `;
 
     const outSec = document.getElementById('outSettingsSection');
@@ -467,35 +532,122 @@
   }
 
   /* =========================
-     5. 背景圖片永久儲存（IndexedDB）
+     5. 多張背景圖片永久儲存（IndexedDB）與隨機抽圖
      ========================= */
   const dtBgImg = document.getElementById('dtBgImg');
   const dtEmptyBgHint = document.getElementById('dtEmptyBgHint');
+  const dtPhotoGrid = document.getElementById('dtPhotoGrid');
+  const dtBgMgrCount = document.getElementById('dtBgMgrCount');
+  let thumbUrls = [];
 
-  async function loadSavedDateBg() {
+  function revokeThumbUrls() {
+    thumbUrls.forEach((u) => URL.revokeObjectURL(u));
+    thumbUrls = [];
+  }
+
+  async function loadSavedDateBgs() {
     try {
-      const blob = await app.db.get('kv', BG_DB_KEY);
-      if (blob instanceof Blob) {
-        if (bgObjectUrl) URL.revokeObjectURL(bgObjectUrl);
-        bgObjectUrl = URL.createObjectURL(blob);
-        dtBgImg.src = bgObjectUrl;
+      const list = await app.db.get('kv', BG_LIST_DB_KEY);
+      if (Array.isArray(list) && list.length > 0) {
+        savedBgItems = list.filter((x) => x && x.blob instanceof Blob);
+      } else {
+        // 相容舊版單張照片：若有存過就自動移轉成第 1 張
+        const legacyBlob = await app.db.get('kv', LEGACY_BG_DB_KEY);
+        if (legacyBlob instanceof Blob) {
+          savedBgItems = [{ id: uid('dtbg'), blob: legacyBlob }];
+          await app.db.set('kv', savedBgItems, BG_LIST_DB_KEY);
+        } else {
+          savedBgItems = [];
+        }
       }
     } catch (err) {
       console.warn('讀取約會背景失敗：', err);
+      savedBgItems = [];
     }
+    pickRandomDateBg();
   }
 
-  async function saveDateBgFile(file) {
-    if (!file) return;
+  function pickRandomDateBg() {
+    if (!savedBgItems.length) {
+      if (bgObjectUrl) {
+        URL.revokeObjectURL(bgObjectUrl);
+        bgObjectUrl = null;
+      }
+      lastPickedBgId = '';
+      dtBgImg.src = './date.jpg';
+      return;
+    }
+
+    let pool = savedBgItems;
+    if (savedBgItems.length > 1 && lastPickedBgId) {
+      const filtered = savedBgItems.filter((x) => x.id !== lastPickedBgId);
+      if (filtered.length) pool = filtered;
+    }
+    const chosen = pool[Math.floor(Math.random() * pool.length)];
+    lastPickedBgId = chosen.id;
+
+    if (bgObjectUrl) URL.revokeObjectURL(bgObjectUrl);
+    bgObjectUrl = URL.createObjectURL(chosen.blob);
+    dtBgImg.src = bgObjectUrl;
+  }
+
+  async function addDateBgFiles(fileList) {
+    const files = Array.from(fileList || []).filter((f) => f && f.type.startsWith('image/'));
+    if (!files.length) return;
+
     try {
-      await app.db.set('kv', file, BG_DB_KEY);
-      if (bgObjectUrl) URL.revokeObjectURL(bgObjectUrl);
-      bgObjectUrl = URL.createObjectURL(file);
-      dtBgImg.src = bgObjectUrl;
-      app.showToast('約會畫面背景已更新並儲存');
+      for (const file of files) {
+        savedBgItems.push({ id: uid('dtbg'), blob: file });
+      }
+      await app.db.set('kv', savedBgItems, BG_LIST_DB_KEY);
+      pickRandomDateBg();
+      renderBgManagerGrid();
+      app.showToast(`已加入 ${files.length} 張約會照片（目前共 ${savedBgItems.length} 張）`);
     } catch {
       app.showToast('照片儲存失敗，請再試一次');
     }
+  }
+
+  function renderBgManagerGrid() {
+    revokeThumbUrls();
+    dtBgMgrCount.textContent = savedBgItems.length
+      ? `目前共有 ${savedBgItems.length} 張約會照片，每次進入約會畫面都會隨機抽一張。`
+      : '目前尚未加入約會照片，加入多張後每次打開都會隨機輪播。';
+
+    dtPhotoGrid.innerHTML = '';
+    savedBgItems.forEach((item) => {
+      const url = URL.createObjectURL(item.blob);
+      thumbUrls.push(url);
+
+      const cell = document.createElement('div');
+      cell.className = 'dt-photo-thumb';
+      cell.innerHTML = `
+        <img src="${url}" alt="約會照片縮圖" />
+        <button class="dt-photo-del" type="button" title="刪除這張照片">×</button>
+      `;
+
+      cell.querySelector('.dt-photo-del').addEventListener('click', async () => {
+        savedBgItems = savedBgItems.filter((x) => x.id !== item.id);
+        await app.db.set('kv', savedBgItems, BG_LIST_DB_KEY);
+        if (lastPickedBgId === item.id) {
+          pickRandomDateBg();
+        }
+        renderBgManagerGrid();
+        app.showToast('已刪除這張照片');
+      });
+
+      dtPhotoGrid.appendChild(cell);
+    });
+  }
+
+  function openBgManagerModal() {
+    renderBgManagerGrid();
+    bgManagerModal.classList.add('open');
+  }
+
+  function closeBgManagerModal() {
+    bgManagerModal.classList.remove('open');
+    revokeThumbUrls();
   }
 
   dtBgImg.addEventListener('load', () => {
@@ -508,21 +660,37 @@
     dtEmptyBgHint.classList.remove('hidden');
   });
 
-  ['dtQuickBgInput', 'dtEmptyBgInput', 'dtSettingsBgInput'].forEach((id) => {
+  document.getElementById('dtOpenBgMgrBtn').addEventListener('click', openBgManagerModal);
+  document.getElementById('dtBgMgrClose').addEventListener('click', closeBgManagerModal);
+  bgManagerModal.addEventListener('click', (e) => {
+    if (e.target === bgManagerModal) closeBgManagerModal();
+  });
+
+  ['dtEmptyBgInput', 'dtBgMgrInput', 'dtSettingsBgInput'].forEach((id) => {
     document.getElementById(id)?.addEventListener('change', async (e) => {
-      await saveDateBgFile(e.target.files?.[0]);
+      await addDateBgFiles(e.target.files);
       e.target.value = '';
     });
   });
 
-  document.getElementById('dtSettingsResetBg')?.addEventListener('click', async () => {
-    await app.db.delete('kv', BG_DB_KEY);
-    if (bgObjectUrl) {
-      URL.revokeObjectURL(bgObjectUrl);
-      bgObjectUrl = null;
+  document.getElementById('dtSettingsOpenMgr')?.addEventListener('click', openBgManagerModal);
+
+  document.getElementById('dtBgShuffleBtn').addEventListener('click', () => {
+    if (!savedBgItems.length) {
+      app.showToast('請先加入至少一張約會照片');
+      return;
     }
-    dtBgImg.src = './date.jpg';
-    app.showToast('已切回預設 date.jpg');
+    pickRandomDateBg();
+    app.showToast('已隨機換了一張約會背景');
+  });
+
+  document.getElementById('dtBgClearAllBtn').addEventListener('click', async () => {
+    savedBgItems = [];
+    await app.db.delete('kv', BG_LIST_DB_KEY);
+    await app.db.delete('kv', LEGACY_BG_DB_KEY);
+    pickRandomDateBg();
+    renderBgManagerGrid();
+    app.showToast('已清空並恢復預設 date.jpg');
   });
 
   /* =========================
@@ -591,6 +759,7 @@
 
   function openDateScreen() {
     isOverlayOpen = true;
+    pickRandomDateBg(); // 每次打開約會畫面都隨機抽一張照片
     updateDateClock();
     updateDestinationDisplay();
     dateOverlay.classList.add('open');
@@ -599,6 +768,7 @@
 
   function closeDateScreen() {
     isOverlayOpen = false;
+    closeBgManagerModal();
     dateOverlay.classList.remove('open');
   }
 
@@ -609,7 +779,7 @@
 
     dateState.active = true;
     dateState.destination = dest;
-    dateState.preferInPersonChat = true; // 告訴 yanyu.js 兩人在一起，優先面對面聊天而非手機訊息
+    dateState.preferInPersonChat = true;
 
     if (!wasAlreadyActive) {
       dateState.startedAt = now;
@@ -624,7 +794,6 @@
 
     saveState();
 
-    // 同步讓晏聿知道現在跟霽初在一起的位置與狀態
     app.setYanyuPresence({
       mode: 'together',
       location: dest,
@@ -665,16 +834,14 @@
 
     closeDateScreen();
 
-    // 若之前在臥室，回到客廳大門
     if (window.CabinBedroom && typeof window.CabinBedroom.close === 'function') {
       try { window.CabinBedroom.close(); } catch {}
     }
 
-    // 把兩人狀態燈都切回綠燈（在家）
     app.setJichuPresence('home', false);
     app.setYanyuPresence({
       mode: 'home',
-      location: '小木屋',
+      location: '小木屋 · 客廳',
       activity: `剛和霽初從「${prevDest}」約會回來，正在屋裡放東西。`
     });
 
@@ -687,7 +854,6 @@
     app.showToast('和晏聿一起回到小木屋了');
   }
 
-  // 快捷地點選擇
   document.getElementById('dtQuickChips').addEventListener('click', (e) => {
     const chip = e.target.closest('[data-place]');
     if (!chip) return;
@@ -718,7 +884,6 @@
     if (e.target === promptModal) closeDestinationPrompt(true);
   });
 
-  // 畫面互動按鈕
   document.getElementById('dtDestPill').addEventListener('click', () => {
     openDestinationPrompt({ isChangingPlace: true, cancelRestoresHome: false });
   });
@@ -734,7 +899,6 @@
   });
 
   document.getElementById('dtChatBtn').addEventListener('click', () => {
-    // 預留參數給之後的 chat.js：開啟由下往上越來越透明的半透明漸層聊天介面
     app.openModule('chat', {
       from: 'date',
       presentation: 'gradient',
@@ -744,7 +908,7 @@
   });
 
   /* =========================
-     8. 開放 CabinDate 接口（讓 outside.js / yanyu.js / chat.js 呼叫）
+     8. 開放 CabinDate 接口
      ========================= */
   window.CabinDate = {
     open() {
@@ -763,7 +927,8 @@
       ...dateState,
       history: Array.isArray(dateState.history) ? dateState.history.slice(0, 10) : []
     }),
-    openPrompt: () => openDestinationPrompt({ isChangingPlace: false, cancelRestoresHome: false })
+    openPrompt: () => openDestinationPrompt({ isChangingPlace: false, cancelRestoresHome: false }),
+    openBgManager: openBgManagerModal
   };
 
   app.on('env:change', () => {
@@ -789,17 +954,17 @@
   /* =========================
      9. 初始化啟動
      ========================= */
-  loadSavedDateBg();
+  loadSavedDateBgs().then(() => {
+    const currentPresence = app.getPresence ? app.getPresence() : null;
+    if (dateState.active && currentPresence?.jichu?.mode === 'together') {
+      openDateScreen();
+    } else if (dateState.active && currentPresence?.jichu?.mode !== 'together') {
+      dateState.active = false;
+      dateState.preferInPersonChat = false;
+      saveState();
+    }
+  });
+
   updateDateClock();
   syncPhoneBadgeOnDate();
-
-  // 若上次約會中還沒按回家，重整後自動維持在約會畫面
-  const currentPresence = app.getPresence ? app.getPresence() : null;
-  if (dateState.active && currentPresence?.jichu?.mode === 'together') {
-    openDateScreen();
-  } else if (dateState.active && currentPresence?.jichu?.mode !== 'together') {
-    dateState.active = false;
-    dateState.preferInPersonChat = false;
-    saveState();
-  }
 })();
