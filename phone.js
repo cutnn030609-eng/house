@@ -98,11 +98,11 @@
 
   function escapeHtml(str) {
     return String(str ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
+      .replace(/&/g, '&')
+      .replace(/</g, '<')
+      .replace(/>/g, '>')
+      .replace(/"/g, '"')
+      .replace(/'/g, ''');
   }
 
   function pad2(n) {
@@ -264,6 +264,7 @@
       background-size: cover;
       background-position: center;
       z-index: 0;
+      pointer-events: none;
     }
     .ph-wallpaper-scrim {
       position: absolute;
@@ -284,6 +285,7 @@
       overflow: hidden;
     }
     .ph-statusbar {
+      position: relative;
       flex-shrink: 0;
       display: flex;
       align-items: center;
@@ -291,20 +293,27 @@
       padding: calc(10px + env(safe-area-inset-top, 0px)) 20px 8px;
       font-size: 14px;
       font-weight: 600;
-      z-index: 10;
+      z-index: 30;
+      pointer-events: auto;
     }
     .ph-status-left { display: flex; align-items: center; gap: 10px; }
     .ph-putdown-btn {
-      border: 1px solid rgba(255, 255, 255, 0.22);
-      background: rgba(255, 255, 255, 0.12);
+      position: relative;
+      z-index: 31;
+      border: 1px solid rgba(255, 255, 255, 0.26);
+      background: rgba(255, 255, 255, 0.14);
       color: #fff;
-      font-size: 11px;
+      font-size: 12px;
       font-weight: 500;
-      padding: 3px 9px;
+      padding: 5px 11px;
       border-radius: 999px;
       cursor: pointer;
       backdrop-filter: blur(10px);
       -webkit-backdrop-filter: blur(10px);
+    }
+    .ph-putdown-btn:active {
+      transform: scale(0.95);
+      background: rgba(255, 255, 255, 0.24);
     }
     .ph-status-right { display: flex; align-items: center; gap: 6px; font-size: 12px; opacity: 0.92; }
     .ph-battery {
@@ -381,16 +390,25 @@
     .ph-dock .ph-app-btn { width: auto; }
 
     .ph-homebar-wrap {
+      position: relative;
       flex-shrink: 0; display: flex; justify-content: center;
-      padding: 8px 0 calc(8px + env(safe-area-inset-bottom, 0px));
-      cursor: pointer; z-index: 12;
+      padding: 10px 0 calc(10px + env(safe-area-inset-bottom, 0px));
+      cursor: pointer; z-index: 30;
     }
     .ph-homebar { width: 128px; height: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.65); }
 
     .ph-app-view {
-      position: absolute; inset: 0; z-index: 8; background: #121216;
-      display: none; flex-direction: column;
-      padding-top: calc(36px + env(safe-area-inset-top, 0px));
+      position: absolute;
+      top: calc(44px + env(safe-area-inset-top, 0px));
+      left: 0;
+      right: 0;
+      bottom: calc(25px + env(safe-area-inset-bottom, 0px));
+      z-index: 8;
+      background: #121216;
+      display: none;
+      flex-direction: column;
+      border-radius: 18px 18px 0 0;
+      overflow: hidden;
     }
     .ph-app-view.open { display: flex; }
     .ph-nav {
@@ -760,7 +778,14 @@
     phoneOverlay.classList.remove('open');
   }
 
-  document.getElementById('phPutDownBtn').addEventListener('click', closePhone);
+  phoneOverlay.addEventListener('click', (e) => {
+    if (e.target.closest('#phPutDownBtn')) {
+      e.preventDefault();
+      e.stopPropagation();
+      closePhone();
+    }
+  });
+
   document.getElementById('phHomeBar').addEventListener('click', () => {
     if (activeApp) leaveCurrentApp();
     else closePhone();
@@ -805,7 +830,6 @@
     getUnreadCount: () => unreadCount,
     setUnreadCount: setPhoneUnreadCount,
 
-    // 共用工具函式
     loadJSON,
     saveJSON,
     uid,
@@ -820,7 +844,6 @@
     getImageAsset,
     deleteImageAsset,
 
-    // 供外部模組（yanyu.js 等）讀取或推送資料
     getExpenses: (ym) => {
       const list = loadJSON(KEYS.expenses, []);
       if (!ym) return list;
