@@ -22,6 +22,7 @@
       --status-home: #7be0a3;
       --status-away: rgba(240, 226, 210, 0.22);
       --status-together: #f497b6;
+      --status-sleeping: #9cb4f4;
       --danger: #d97a6c;
       --safe-top: env(safe-area-inset-top, 0px);
       --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -138,7 +139,7 @@
       opacity: 0;
     }
 
-    /* 窗外天氣粒子層（移除 CSS mask-image，改由 Canvas 原生 clip 裁切） */
+    /* 窗外天氣粒子層（Canvas 原生 clip 裁切） */
     .weather-layer {
       position: absolute;
       left: 28%;
@@ -311,6 +312,11 @@
       pointer-events: none;
     }
 
+    /* 房間與睡覺畫面時保持頂部氣泡列可見 */
+    body.keep-top-hud .top-hud {
+      z-index: 65;
+    }
+
     .hud-group {
       display: flex;
       align-items: center;
@@ -399,6 +405,11 @@
     .status-light.together {
       background: var(--status-together);
       box-shadow: 0 0 9px rgba(244, 151, 182, 0.85);
+    }
+
+    .status-light.sleeping {
+      background: var(--status-sleeping);
+      box-shadow: 0 0 9px rgba(156, 180, 244, 0.82);
     }
 
     .badge-dot {
@@ -1035,7 +1046,7 @@
             <span class="status-light home" id="jichuModalLight"></span>
             <strong id="jichuModalStateText" style="font-weight:500;">正在小木屋裡</strong>
           </div>
-          <div class="hint-text" id="jichuModalSubText" style="margin:0;">選擇要待在家裡，還是出門走走。</div>
+          <div class="hint-text" id="jichuModalSubText" style="margin:0;">選擇要待在家裡、睡覺，還是出門走走。</div>
         </div>
 
         <div class="status-choice-list">
@@ -1045,6 +1056,16 @@
               <div>
                 <div class="status-choice-title">待在小木屋裡</div>
                 <div class="status-choice-sub">綠燈 · 在家休息、看書或陪水母</div>
+              </div>
+            </div>
+          </button>
+
+          <button class="status-choice-btn" type="button" data-jichu-mode="sleeping">
+            <div class="status-choice-left">
+              <span class="status-light sleeping"></span>
+              <div>
+                <div class="status-choice-title">在房間睡覺</div>
+                <div class="status-choice-sub">月光藍 · 進房間休息，晏聿也會放輕動作</div>
               </div>
             </div>
           </button>
@@ -1503,8 +1524,9 @@
       });
 
       /* =========================
-         5. 晏聿 & 霽初 在家/出門狀態燈系統
+         5. 晏聿 & 霽初 在家/睡覺/出門狀態燈系統
          ========================= */
+      const VALID_MODES = ['home', 'away', 'together', 'sleeping'];
       const yanyuLightEl = document.getElementById('yanyuLight');
       const jichuLightEl = document.getElementById('jichuLight');
       const jichuModalLight = document.getElementById('jichuModalLight');
@@ -1516,23 +1538,23 @@
         try {
           return Object.assign(
             {
-              yanyu: { mode: 'home', activity: '正在屋裡看書，桌邊放著一杯剛泡好的茶。', location: '小木屋' },
-              jichu: { mode: 'home', location: '小木屋' }
+              yanyu: { mode: 'home', activity: '正在屋裡看書，桌邊放著一杯剛泡好的茶。', location: '小木屋 · 客廳' },
+              jichu: { mode: 'home', location: '小木屋 · 客廳' }
             },
             JSON.parse(localStorage.getItem('cabin_presence_state') || '{}')
           );
         } catch {
           return {
-            yanyu: { mode: 'home', activity: '正在屋裡看書，桌邊放著一杯剛泡好的茶。', location: '小木屋' },
-            jichu: { mode: 'home', location: '小木屋' }
+            yanyu: { mode: 'home', activity: '正在屋裡看書，桌邊放著一杯剛泡好的茶。', location: '小木屋 · 客廳' },
+            jichu: { mode: 'home', location: '小木屋 · 客廳' }
           };
         }
       })();
 
       function applyLightClass(el, mode) {
         if (!el) return;
-        el.classList.remove('home', 'away', 'together');
-        el.classList.add(['home', 'away', 'together'].includes(mode) ? mode : 'home');
+        el.classList.remove('home', 'away', 'together', 'sleeping');
+        el.classList.add(VALID_MODES.includes(mode) ? mode : 'home');
       }
 
       function renderPresenceUI(emitEvent = true) {
@@ -1544,7 +1566,8 @@
         applyLightClass(jichuModalLight, jMode);
 
         const jTextMap = {
-          home: ['正在小木屋裡', '待在家裡休息，隨時都可以換個心情出門。'],
+          home: [`正在${presenceState.jichu.location || '小木屋'}`, '待在家裡休息，隨時都可以換個心情出門。'],
+          sleeping: ['正在房間裡睡覺', '月光藍 · 休息中，醒來再切回綠燈。'],
           away: ['正一個人出門在外', '目前自己在外頭走走，回到屋裡再切回綠燈。'],
           together: ['正和晏聿一起出門', '你們兩人的狀態已同步亮起粉色燈。']
         };
@@ -1556,7 +1579,7 @@
           btn.classList.toggle('active', btn.dataset.jichuMode === jMode);
         });
 
-        btnOpenOutsideFromJichu.style.display = jMode === 'home' ? 'none' : 'inline-block';
+        btnOpenOutsideFromJichu.style.display = (jMode === 'away' || jMode === 'together') ? 'inline-block' : 'none';
         localStorage.setItem('cabin_presence_state', JSON.stringify(presenceState));
 
         if (emitEvent && window.CabinApp) {
@@ -1577,26 +1600,40 @@
           presenceState.jichu.location = '獨自出門中';
           if (prevJichuMode === 'together' && presenceState.yanyu.mode === 'together') {
             presenceState.yanyu.mode = 'home';
-            presenceState.yanyu.location = '小木屋';
+            presenceState.yanyu.location = '小木屋 · 客廳';
+          }
+        } else if (mode === 'sleeping') {
+          presenceState.jichu.location = '小木屋 · 房間';
+          if (presenceState.yanyu.mode === 'home') {
+            presenceState.yanyu.mode = 'sleeping';
+            presenceState.yanyu.location = '小木屋 · 房間';
+            presenceState.yanyu.activity = '在房間裡陪著霽初一起休息。';
           }
         } else {
-          presenceState.jichu.location = '小木屋';
+          presenceState.jichu.location = activeModuleName === 'bedroom' ? '小木屋 · 房間' : '小木屋 · 客廳';
           if (prevJichuMode === 'together' && presenceState.yanyu.mode === 'together') {
             presenceState.yanyu.mode = 'home';
-            presenceState.yanyu.location = '小木屋';
+            presenceState.yanyu.location = '小木屋 · 客廳';
             presenceState.yanyu.activity = '剛回到屋裡，正在整理外套。';
+          } else if (prevJichuMode === 'sleeping' && presenceState.yanyu.mode === 'sleeping') {
+            presenceState.yanyu.mode = 'home';
+            presenceState.yanyu.location = activeModuleName === 'bedroom' ? '小木屋 · 房間' : '小木屋 · 客廳';
+            presenceState.yanyu.activity = '剛醒來，正在屋裡慢慢清醒。';
           }
         }
 
         renderPresenceUI(true);
 
-        if (triggerOutside && mode !== 'home') {
+        if (triggerOutside && (mode === 'away' || mode === 'together')) {
           if (registeredModules.has('outside')) {
             closeModal('jichuModal');
             openModule('outside', { mode });
           } else {
             showToast(mode === 'together' ? '已切換為和晏聿一起出門（待連接 outside.js）' : '已切換為一個人出門（待連接 outside.js）');
           }
+        } else if (mode === 'sleeping') {
+          closeModal('jichuModal');
+          showToast('已切換為睡覺中');
         } else {
           showToast('已回到小木屋');
         }
@@ -1735,7 +1772,6 @@
         const weatherDimBonus = weather === 'rain' ? 0.08 : (weather === 'fog' ? 0.04 : 0);
         const baseDark = Math.min(0.70, light.dark + weatherDimBonus);
 
-        // 純 CSS 漸層天色與暖燈光暈（無 SVG 模糊，不發燙且自然柔和）
         if (lampOn) {
           const topDark = (baseDark * 0.68).toFixed(3);
           const bottomDark = (baseDark * 0.28).toFixed(3);
@@ -1915,7 +1951,6 @@
         const w = envState.weather;
         const slot = getSlotFromMinutes(getCurrentMinutes());
 
-        // 用 Canvas 原生路徑裁出落地窗範圍（極低耗電）
         weatherCtx.save();
         weatherCtx.beginPath();
         weatherCtx.moveTo(weatherW * 0.52, weatherH * 0.04);
@@ -2356,6 +2391,7 @@
       const moduleMount = document.getElementById('moduleMount');
 
       function closeCurrentModule() {
+        const prevName = activeModuleName;
         if (activeModuleName) {
           const mod = registeredModules.get(activeModuleName);
           if (mod && typeof mod.close === 'function') {
@@ -2367,12 +2403,19 @@
         moduleModal.classList.remove('open', 'fullscreen-mode');
         moduleCard.classList.remove('fullscreen');
         moduleHeader.style.display = 'flex';
+        document.body.classList.remove('keep-top-hud');
+
+        // 從房間退回客廳時，自動把霽初位置切回客廳
+        if (prevName === 'bedroom' && presenceState.jichu.mode === 'home') {
+          presenceState.jichu.location = '小木屋 · 客廳';
+          renderPresenceUI(true);
+        }
         syncWeatherLoopState();
       }
 
       function renderDefaultYanyuStatus(container) {
         const y = presenceState.yanyu;
-        const labelMap = { home: '在家', away: '不在家', together: '正和你一起出門' };
+        const labelMap = { home: '在家', away: '不在家', together: '正和你一起出門', sleeping: '睡覺中' };
         container.innerHTML = `
           <div class="status-summary-card">
             <div class="status-summary-head">
@@ -2401,6 +2444,12 @@
           moduleModal.classList.add('fullscreen-mode');
           moduleCard.classList.add('fullscreen');
           moduleHeader.style.display = mod.hideHeader ? 'none' : 'flex';
+        }
+
+        // 進入房間時，自動更新霽初位置為「小木屋 · 房間」
+        if (name === 'bedroom' && (presenceState.jichu.mode === 'home' || presenceState.jichu.mode === 'sleeping')) {
+          presenceState.jichu.location = '小木屋 · 房間';
+          renderPresenceUI(true);
         }
 
         if (mod && typeof mod.open === 'function') {
@@ -2446,6 +2495,10 @@
         },
         openModule,
         closeModule: closeCurrentModule,
+        getActiveModule: () => activeModuleName,
+        setKeepTopHud(keep) {
+          document.body.classList.toggle('keep-top-hud', Boolean(keep));
+        },
         getApiConfig,
         callAI,
         getEnvState() {
@@ -2460,7 +2513,7 @@
           return JSON.parse(JSON.stringify(presenceState));
         },
         setYanyuPresence({ mode, activity, location } = {}) {
-          if (mode && ['home', 'away', 'together'].includes(mode)) {
+          if (mode && VALID_MODES.includes(mode)) {
             presenceState.yanyu.mode = mode;
             if (mode === 'together') presenceState.jichu.mode = 'together';
           }
@@ -2469,7 +2522,7 @@
           renderPresenceUI(true);
         },
         setJichuPresence(mode, triggerOutside = false) {
-          if (['home', 'away', 'together'].includes(mode)) {
+          if (VALID_MODES.includes(mode)) {
             setJichuMode(mode, triggerOutside);
           }
         },
@@ -2495,6 +2548,15 @@
         }
       };
 
+      // 接收晏聿發出的進房訊號，自動切進房間畫面（不強制進入睡覺黑屏）
+      window.CabinApp.on('yanyu:enter_bedroom', () => {
+        if (activeModuleName !== 'bedroom') {
+          setTimeout(() => {
+            openModule('bedroom');
+          }, 1200);
+        }
+      });
+
       /* =========================
          10. 初始化啟動
          ========================= */
@@ -2508,7 +2570,7 @@
   </script>
 
   <!-- 外部功能模組掛載點 -->
-  <script src="./yanyu.js" defer></script>
+  <script src="./yanyu.js?v=4" defer></script>
   <script src="./bookshelf.js" defer></script>
   <script src="./desk.js" defer></script>
   <script src="./reading.js" defer></script>
@@ -2519,7 +2581,7 @@
   <script src="./phone_settings.js" defer></script>
   <script src="./phone_earrings.js" defer></script>
   <script src="./phone_expenses.js" defer></script>
-  <script src="./phone_calendar.js?v=2" defer></script>
+  <script src="./phone_calendar.js?v=3" defer></script>
   <script src="./phone_video.js" defer></script>
   <script src="./phone_messages.js" defer></script>
   <script src="./outside.js" defer></script>
