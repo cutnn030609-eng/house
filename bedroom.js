@@ -8,6 +8,9 @@
   /* =========================
      1. 注入房間與睡眠畫面專屬樣式
      ========================= */
+  const oldStyle = document.getElementById('bedroom-module-styles');
+  if (oldStyle) oldStyle.remove();
+
   const styleEl = document.createElement('style');
   styleEl.id = 'bedroom-module-styles';
   styleEl.textContent = `
@@ -29,10 +32,8 @@
 
     .br-ambient-backdrop {
       position: absolute;
-      inset: -20px;
-      background-size: cover;
-      background-position: center;
-      filter: blur(26px) brightness(0.24);
+      inset: 0;
+      background: radial-gradient(circle at center, #221d1a 0%, #110e0c 100%);
       pointer-events: none;
       z-index: 0;
     }
@@ -100,31 +101,34 @@
       display: none;
     }
 
-    /* 室內開燈與窗外天色分離 SVG 層 */
-    .br-lighting-svg {
+    /* 純 CSS 輕量天色、暖燈與水母缸柔光層（零 SVG 模糊濾鏡，不發燙） */
+    .br-atmo-layer {
       position: absolute;
       inset: 0;
-      width: 100%;
-      height: 100%;
       pointer-events: none;
       z-index: 3;
+      transition: background 0.6s ease, opacity 0.6s ease;
     }
 
-    .br-lighting-svg rect,
-    .br-lighting-svg ellipse {
-      transition: opacity 0.7s ease, fill 0.7s ease;
+    #brAtmoGrade {
+      mix-blend-mode: multiply;
     }
 
-    /* 窗外天氣層（柔焦貼合房間大片窗戶） */
-    .br-weather-layer {
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      z-index: 4;
-      -webkit-mask-image: linear-gradient(180deg, transparent 9%, #000 15%, #000 47%, transparent 53%);
-      mask-image: linear-gradient(180deg, transparent 9%, #000 15%, #000 47%, transparent 53%);
+    #brLampWarmGlow {
+      background:
+        radial-gradient(ellipse 56% 52% at 66% 48%, rgba(255, 206, 132, 0.42) 0%, rgba(235, 168, 86, 0.14) 46%, rgba(235, 168, 86, 0) 78%);
+      mix-blend-mode: screen;
+      opacity: 0;
     }
 
+    #brJellyGlowLayer {
+      background:
+        radial-gradient(ellipse 28% 18% at 14% 47%, rgba(138, 210, 255, 0.34) 0%, rgba(138, 210, 255, 0) 75%);
+      mix-blend-mode: screen;
+      opacity: 0;
+    }
+
+    /* 窗外天氣層（無 CSS mask-image，改由畫布範圍裁切） */
     .br-weather-clip {
       position: absolute;
       left: 5%;
@@ -132,8 +136,8 @@
       width: 67%;
       height: 41%;
       overflow: hidden;
-      -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 6%, #000 94%, transparent 100%);
-      mask-image: linear-gradient(90deg, transparent 0%, #000 6%, #000 94%, transparent 100%);
+      pointer-events: none;
+      z-index: 4;
     }
 
     #brWeatherCanvas {
@@ -156,20 +160,18 @@
       padding: 10px 7px;
       border-radius: 999px;
       border: 1px solid rgba(250, 226, 196, 0.18);
-      background: rgba(20, 15, 12, 0.58);
+      background: rgba(20, 15, 12, 0.72);
       color: var(--warm-text, #f6ece0);
       font-size: 11px;
       letter-spacing: 0.12em;
       writing-mode: vertical-rl;
       cursor: pointer;
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
       box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
       transition: transform 0.2s ease, background 0.2s ease, border-color 0.2s ease;
     }
 
     .br-exit-btn:hover {
-      background: rgba(38, 28, 21, 0.84);
+      background: rgba(38, 28, 21, 0.88);
       border-color: rgba(229, 169, 103, 0.55);
       transform: translateY(-50%) translateX(2px);
     }
@@ -185,21 +187,14 @@
       height: 34px;
       border-radius: 50%;
       border: 1px solid rgba(250, 226, 196, 0.18);
-      background: rgba(20, 15, 12, 0.58);
-      color: rgba(245, 232, 216, 0.72);
+      background: rgba(20, 15, 12, 0.72);
+      color: rgba(245, 232, 216, 0.76);
       display: flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
       box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
-      transition: all 0.3s ease;
-    }
-
-    .br-lamp-btn:hover {
-      background: rgba(38, 28, 21, 0.84);
-      border-color: rgba(246, 214, 173, 0.45);
+      transition: background 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
     }
 
     .br-lamp-btn:active {
@@ -207,13 +202,13 @@
     }
 
     .br-lamp-btn.on {
-      border-color: rgba(245, 198, 128, 0.72);
-      background: rgba(62, 43, 24, 0.78);
+      border-color: rgba(245, 198, 128, 0.76);
+      background: rgba(62, 43, 24, 0.86);
       color: #ffe2a8;
-      box-shadow: 0 0 16px rgba(240, 184, 102, 0.35);
+      box-shadow: 0 0 14px rgba(240, 184, 102, 0.36);
     }
 
-    /* 水母肚子餓提示小泡泡（點了直接餵食） */
+    /* 水母肚子餓提示小泡泡 */
     .br-jelly-bubble {
       position: absolute;
       left: 13.8%;
@@ -226,15 +221,13 @@
       padding: 5px 10px;
       border-radius: 999px;
       border: 1px solid rgba(178, 224, 255, 0.42);
-      background: rgba(16, 28, 42, 0.76);
+      background: rgba(16, 28, 42, 0.84);
       color: #e6f5ff;
       font-size: 11px;
       letter-spacing: 0.05em;
       white-space: nowrap;
       cursor: pointer;
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.38), 0 0 12px rgba(132, 204, 255, 0.25);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.38);
       animation: brBubbleFloat 2.8s ease-in-out infinite;
     }
 
@@ -250,7 +243,7 @@
       transform: translateX(-50%) rotate(45deg);
       width: 8px;
       height: 8px;
-      background: rgba(16, 28, 42, 0.78);
+      background: rgba(16, 28, 42, 0.84);
       border-right: 1px solid rgba(178, 224, 255, 0.38);
       border-bottom: 1px solid rgba(178, 224, 255, 0.38);
     }
@@ -264,12 +257,8 @@
     }
 
     @keyframes brBubbleFloat {
-      0%, 100% {
-        transform: translate(-50%, -100%) translateY(0px);
-      }
-      50% {
-        transform: translate(-50%, -100%) translateY(-5px);
-      }
+      0%, 100% { transform: translate(-50%, -100%) translateY(0px); }
+      50% { transform: translate(-50%, -100%) translateY(-5px); }
     }
 
     /* 餵完水母彈出的 ❤️ 小泡泡 */
@@ -287,25 +276,10 @@
       padding: 5px 10px;
       border-radius: 999px;
       border: 1px solid rgba(255, 192, 208, 0.5);
-      background: rgba(34, 20, 26, 0.76);
+      background: rgba(34, 20, 26, 0.84);
       font-size: 13px;
       line-height: 1;
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.34), 0 0 12px rgba(255, 146, 174, 0.32);
-    }
-
-    .br-jelly-heart-bubble::after {
-      content: "";
-      position: absolute;
-      left: 50%;
-      bottom: -4px;
-      transform: translateX(-50%) rotate(45deg);
-      width: 7px;
-      height: 7px;
-      background: rgba(34, 20, 26, 0.78);
-      border-right: 1px solid rgba(255, 192, 208, 0.45);
-      border-bottom: 1px solid rgba(255, 192, 208, 0.45);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.34);
     }
 
     .br-jelly-heart-bubble.pop {
@@ -313,33 +287,21 @@
     }
 
     @keyframes brHeartPop {
-      0% {
-        opacity: 0;
-        transform: translate(-50%, -85%) scale(0.7);
-      }
-      18% {
-        opacity: 1;
-        transform: translate(-50%, -108%) scale(1.06);
-      }
-      70% {
-        opacity: 1;
-        transform: translate(-50%, -125%) scale(1);
-      }
-      100% {
-        opacity: 0;
-        transform: translate(-50%, -152%) scale(0.92);
-      }
+      0% { opacity: 0; transform: translate(-50%, -85%) scale(0.7); }
+      18% { opacity: 1; transform: translate(-50%, -108%) scale(1.06); }
+      70% { opacity: 1; transform: translate(-50%, -125%) scale(1); }
+      100% { opacity: 0; transform: translate(-50%, -152%) scale(0.92); }
     }
 
-    /* 睡眠畫面：位在頂部 HUD(20)之上，畫面純淨只保留起床按鍵 */
+    /* 睡眠畫面：z-index 19（在房間 18 之上，但保留頂部 HUD 20 可見！） */
     .br-sleep-overlay {
       position: fixed;
       inset: 0;
-      z-index: 35;
+      z-index: 19;
       background: radial-gradient(circle at 50% 35%, #191d2c 0%, #090b12 100%);
       opacity: 0;
       pointer-events: none;
-      transition: opacity 0.55s ease;
+      transition: opacity 0.5s ease;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -370,7 +332,7 @@
     .br-sleep-vignette {
       position: absolute;
       inset: 0;
-      background: linear-gradient(180deg, rgba(6, 8, 14, 0.14) 0%, rgba(6, 8, 14, 0.08) 55%, rgba(6, 8, 14, 0.48) 100%);
+      background: linear-gradient(180deg, rgba(6, 8, 14, 0.28) 0%, rgba(6, 8, 14, 0.08) 45%, rgba(6, 8, 14, 0.56) 100%);
       pointer-events: none;
     }
 
@@ -391,32 +353,47 @@
       display: none;
     }
 
-    .br-wake-btn {
+    /* 睡眠底部操作列（起床 + 偷玩手機） */
+    .br-sleep-actions {
       position: relative;
       z-index: 2;
-      padding: 12px 34px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .br-wake-btn,
+    .br-sleep-phone-btn {
+      padding: 12px 26px;
       border-radius: 999px;
       border: 1px solid rgba(250, 226, 196, 0.28);
-      background: rgba(20, 16, 14, 0.52);
+      background: rgba(20, 16, 14, 0.66);
       color: #f6ece0;
       font-size: 14px;
       font-family: inherit;
-      letter-spacing: 0.18em;
-      text-indent: 0.18em;
+      letter-spacing: 0.14em;
       cursor: pointer;
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.42);
-      transition: background 0.25s ease, border-color 0.25s ease, transform 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+      transition: background 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
     }
 
-    .br-wake-btn:hover {
-      background: rgba(42, 32, 26, 0.74);
+    .br-wake-btn:hover,
+    .br-sleep-phone-btn:hover {
+      background: rgba(42, 32, 26, 0.84);
       border-color: rgba(229, 169, 103, 0.65);
     }
 
-    .br-wake-btn:active {
-      transform: scale(0.96);
+    .br-wake-btn:active,
+    .br-sleep-phone-btn:active {
+      transform: scale(0.95);
+    }
+
+    .br-sleep-phone-btn {
+      border-color: rgba(156, 180, 244, 0.36);
+      color: #dce6ff;
     }
 
     /* 水母彈窗內的紀錄卡片 */
@@ -472,6 +449,10 @@
   /* =========================
      2. 建立房間場景、睡眠畫面與水母彈窗 DOM
      ========================= */
+  document.getElementById('bedroomSceneOverlay')?.remove();
+  document.getElementById('sleepScreenOverlay')?.remove();
+  document.getElementById('brJellyModal')?.remove();
+
   const bedroomOverlay = document.createElement('div');
   bedroomOverlay.id = 'bedroomSceneOverlay';
   bedroomOverlay.className = 'br-overlay';
@@ -480,58 +461,22 @@
 
     <div class="br-viewport" id="brViewport">
       <div class="br-stage" id="brStage">
-        <img id="brBg" class="br-bg" src="./bedroom.jpg" alt="臥室主畫面" />
+        <img id="brBg" class="br-bg" src="./bedroom.jpg" alt="臥室主畫面" decoding="async" />
 
         <div class="br-empty-hint hidden" id="brEmptyHint">
           <div>還沒有放房間照片</div>
           <div style="font-size:12px;">點右上角設定就能上傳房間背景，或把圖片命名為 bedroom.jpg 放進同資料夾</div>
         </div>
 
-        <!-- 室內開燈與窗外時間亮度分離層（同步客廳時間） -->
-        <svg class="br-lighting-svg" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
-          <defs>
-            <filter id="bedroomWindowSoftBlur" x="-15%" y="-15%" width="130%" height="130%">
-              <feGaussianBlur stdDeviation="16" />
-            </filter>
+        <!-- 純 CSS 輕量天色、暖燈與水母缸柔光 -->
+        <div class="br-atmo-layer" id="brAtmoGrade"></div>
+        <div class="br-atmo-layer" id="brAtmoTint"></div>
+        <div class="br-atmo-layer" id="brLampWarmGlow"></div>
+        <div class="br-atmo-layer" id="brJellyGlowLayer"></div>
 
-            <mask id="bedroomMaskWindowOnly">
-              <rect width="1000" height="1000" fill="black" />
-              <polygon
-                points="52,114 714,146 708,504 58,516"
-                fill="white"
-                filter="url(#bedroomWindowSoftBlur)"
-              />
-            </mask>
-
-            <mask id="bedroomMaskIndoorOnly">
-              <rect width="1000" height="1000" fill="white" />
-              <polygon
-                points="52,114 714,146 708,504 58,516"
-                fill="black"
-                filter="url(#bedroomWindowSoftBlur)"
-              />
-            </mask>
-          </defs>
-
-          <!-- 室內變暗層（開燈時淡出） -->
-          <rect id="brSvgIndoorDark" width="1000" height="1000" fill="rgb(10,12,22)" opacity="0" mask="url(#bedroomMaskIndoorOnly)" />
-          <!-- 室內開燈後的柔和暖光 -->
-          <rect id="brSvgIndoorWarmSoft" width="1000" height="1000" fill="#ffbe73" opacity="0" style="mix-blend-mode: soft-light;" mask="url(#bedroomMaskIndoorOnly)" />
-          <rect id="brSvgIndoorWarmLift" width="1000" height="1000" fill="#ffd9a6" opacity="0" style="mix-blend-mode: screen;" mask="url(#bedroomMaskIndoorOnly)" />
-
-          <!-- 窗外亮度與天色層（永遠跟隨客廳時間） -->
-          <rect id="brSvgWindowDark" width="1000" height="1000" fill="rgb(8,14,30)" opacity="0" style="mix-blend-mode: multiply;" mask="url(#bedroomMaskWindowOnly)" />
-          <rect id="brSvgWindowTint" width="1000" height="1000" fill="#ffae68" opacity="0" style="mix-blend-mode: soft-light;" mask="url(#bedroomMaskWindowOnly)" />
-
-          <!-- 深夜時水母缸保留一點微弱的藍白柔光 -->
-          <ellipse id="brSvgJellyGlow" cx="136" cy="472" rx="95" ry="62" fill="rgba(138, 210, 255, 0.24)" opacity="0" style="mix-blend-mode: screen;" filter="url(#bedroomWindowSoftBlur)" />
-        </svg>
-
-        <!-- 窗外天氣粒子（同步客廳天氣） -->
-        <div class="br-weather-layer">
-          <div class="br-weather-clip">
-            <canvas id="brWeatherCanvas"></canvas>
-          </div>
+        <!-- 窗外天氣粒子 -->
+        <div class="br-weather-clip">
+          <canvas id="brWeatherCanvas"></canvas>
         </div>
 
         <!-- 回到客廳 -->
@@ -539,7 +484,7 @@
           回客廳 →
         </button>
 
-        <!-- 水母肚子餓提示泡泡（點一下直接餵食） -->
+        <!-- 水母肚子餓提示泡泡 -->
         <button class="br-jelly-bubble" id="brJellyBubble" type="button" aria-label="水母肚子餓了，點擊直接餵食">
           <span class="br-jelly-bubble-dot"></span>
           <span>肚子餓了</span>
@@ -548,7 +493,7 @@
         <!-- 餵食後彈出的 ❤️ 小泡泡 -->
         <div class="br-jelly-heart-bubble" id="brJellyHeartBubble" aria-hidden="true">❤️</div>
 
-        <!-- 左邊水母缸互動熱區（點了打開水母彈窗） -->
+        <!-- 左邊水母缸互動熱區 -->
         <button class="hotspot" id="brHotspotJelly" type="button"
           style="left: 5.5%; top: 41%; width: 16.5%; height: 12.5%;" aria-label="水母缸">
           <span class="hotspot-dot"></span>
@@ -564,14 +509,14 @@
           </svg>
         </button>
 
-        <!-- 床互動熱區（點擊進入睡眠畫面） -->
+        <!-- 床互動熱區 -->
         <button class="hotspot" id="brHotspotBed" type="button"
           style="left: 22%; top: 56%; width: 60%; height: 30%;" aria-label="上床睡覺">
           <span class="hotspot-dot"></span>
           <span class="hotspot-label">睡覺</span>
         </button>
 
-        <!-- 右下角床頭櫃（點擊打開手機） -->
+        <!-- 右下角床頭櫃（打開手機） -->
         <button class="hotspot" id="brHotspotNightstand" type="button"
           style="left: 81.5%; top: 80%; width: 18%; height: 19%;" aria-label="打開手機">
           <span class="hotspot-dot"></span>
@@ -581,12 +526,12 @@
     </div>
   `;
 
-  /* 睡眠畫面 DOM */
+  /* 睡眠畫面 DOM（保留頂部 HUD + 底部起床與手機按鍵） */
   const sleepOverlay = document.createElement('div');
   sleepOverlay.id = 'sleepScreenOverlay';
   sleepOverlay.className = 'br-sleep-overlay';
   sleepOverlay.innerHTML = `
-    <img id="brSleepBg" class="br-sleep-bg" src="./sleep.jpg" alt="睡眠背景" />
+    <img id="brSleepBg" class="br-sleep-bg" src="./sleep.jpg" alt="睡眠背景" decoding="async" />
     <div class="br-sleep-vignette"></div>
 
     <div class="br-sleep-setup-hint hidden" id="brSleepSetupHint">
@@ -597,7 +542,10 @@
       </label>
     </div>
 
-    <button class="br-wake-btn" id="brWakeBtn" type="button">起床</button>
+    <div class="br-sleep-actions">
+      <button class="br-wake-btn" id="brWakeBtn" type="button">起床</button>
+      <button class="br-sleep-phone-btn" id="brSleepPhoneBtn" type="button">📱 手機</button>
+    </div>
   `;
 
   /* 水母餵食彈窗 DOM */
@@ -632,7 +580,7 @@
             <button class="chip-btn" type="button" data-hours="12">12 小時</button>
             <button class="chip-btn" type="button" data-hours="24">24 小時</button>
           </div>
-          <p class="hint-text">平常水母餓了直接點缸上的小泡泡就能餵食，之後接上 <code>yanyu.js</code> 晏聿也會察覺並幫忙餵。</p>
+          <p class="hint-text">平常水母餓了直接點缸上的小泡泡就能餵食，晏聿也會察覺並幫忙提醒。</p>
         </div>
 
         <div class="section-block">
@@ -694,7 +642,6 @@
   const brViewport = document.getElementById('brViewport');
   const brStage = document.getElementById('brStage');
   const brBg = document.getElementById('brBg');
-  const brAmbientBackdrop = document.getElementById('brAmbientBackdrop');
   const brEmptyHint = document.getElementById('brEmptyHint');
   const brLampBtn = document.getElementById('brLampBtn');
   const brJellyBubble = document.getElementById('brJellyBubble');
@@ -702,12 +649,10 @@
   const brWeatherCanvas = document.getElementById('brWeatherCanvas');
   const brWeatherCtx = brWeatherCanvas.getContext('2d');
 
-  const brSvgIndoorDark = document.getElementById('brSvgIndoorDark');
-  const brSvgIndoorWarmSoft = document.getElementById('brSvgIndoorWarmSoft');
-  const brSvgIndoorWarmLift = document.getElementById('brSvgIndoorWarmLift');
-  const brSvgWindowDark = document.getElementById('brSvgWindowDark');
-  const brSvgWindowTint = document.getElementById('brSvgWindowTint');
-  const brSvgJellyGlow = document.getElementById('brSvgJellyGlow');
+  const brAtmoGrade = document.getElementById('brAtmoGrade');
+  const brAtmoTint = document.getElementById('brAtmoTint');
+  const brLampWarmGlow = document.getElementById('brLampWarmGlow');
+  const brJellyGlowLayer = document.getElementById('brJellyGlowLayer');
 
   const brSleepBg = document.getElementById('brSleepBg');
   const brSleepSetupHint = document.getElementById('brSleepSetupHint');
@@ -760,7 +705,6 @@
 
   brBg.addEventListener('load', () => {
     brEmptyHint.classList.add('hidden');
-    brAmbientBackdrop.style.backgroundImage = `url("${brBg.src}")`;
     syncBedroomStageSize(true);
   });
 
@@ -882,20 +826,20 @@
   }, true);
 
   /* =========================
-     7. 同步客廳光線、天氣 + 臥室獨立小燈
+     7. 同步客廳光線、天氣 + 臥室獨立小燈（純 CSS 輕量版）
      ========================= */
   const LIGHTING_STOPS = [
-    { h: 0.0,  roomDark: 0.68, r: 10, g: 12, b: 22, winDark: 0.64, winTint: [34, 52, 102, 0.14] },
-    { h: 5.0,  roomDark: 0.60, r: 12, g: 15, b: 28, winDark: 0.54, winTint: [52, 70, 118, 0.16] },
-    { h: 6.5,  roomDark: 0.28, r: 26, g: 22, b: 30, winDark: 0.18, winTint: [255, 206, 152, 0.24] },
-    { h: 8.5,  roomDark: 0.05, r: 24, g: 20, b: 18, winDark: 0.02, winTint: [255, 232, 196, 0.10] },
-    { h: 12.0, roomDark: 0.00, r: 18, g: 14, b: 12, winDark: 0.00, winTint: [255, 244, 224, 0.00] },
-    { h: 15.0, roomDark: 0.06, r: 22, g: 16, b: 12, winDark: 0.04, winTint: [255, 222, 178, 0.08] },
-    { h: 16.8, roomDark: 0.22, r: 28, g: 18, b: 14, winDark: 0.18, winTint: [252, 162, 92, 0.26] },
-    { h: 18.0, roomDark: 0.40, r: 22, g: 14, b: 18, winDark: 0.34, winTint: [236, 122, 74, 0.30] },
-    { h: 19.3, roomDark: 0.56, r: 14, g: 13, b: 22, winDark: 0.50, winTint: [64, 54, 96, 0.18] },
-    { h: 21.0, roomDark: 0.66, r: 10, g: 12, b: 22, winDark: 0.62, winTint: [34, 52, 102, 0.14] },
-    { h: 24.0, roomDark: 0.68, r: 10, g: 12, b: 22, winDark: 0.64, winTint: [34, 52, 102, 0.14] }
+    { h: 0.0,  dark: 0.64, r: 14, g: 18, b: 34, tint: [24, 38, 72, 0.16] },
+    { h: 5.0,  dark: 0.54, r: 16, g: 22, b: 40, tint: [42, 58, 96, 0.16] },
+    { h: 6.5,  dark: 0.22, r: 34, g: 28, b: 36, tint: [255, 206, 152, 0.16] },
+    { h: 8.5,  dark: 0.04, r: 28, g: 24, b: 22, tint: [255, 232, 196, 0.06] },
+    { h: 12.0, dark: 0.00, r: 18, g: 14, b: 12, tint: [255, 244, 224, 0.00] },
+    { h: 15.0, dark: 0.05, r: 24, g: 18, b: 14, tint: [255, 222, 178, 0.05] },
+    { h: 16.8, dark: 0.20, r: 42, g: 24, b: 16, tint: [242, 152, 82, 0.18] },
+    { h: 18.0, dark: 0.36, r: 34, g: 20, b: 24, tint: [228, 118, 68, 0.20] },
+    { h: 19.3, dark: 0.52, r: 18, g: 18, b: 32, tint: [46, 44, 82, 0.16] },
+    { h: 21.0, dark: 0.62, r: 14, g: 18, b: 34, tint: [24, 38, 72, 0.16] },
+    { h: 24.0, dark: 0.64, r: 14, g: 18, b: 34, tint: [24, 38, 72, 0.16] }
   ];
 
   function lerp(a, b, t) {
@@ -910,16 +854,15 @@
       if (h >= a.h && h <= b.h) {
         const t = (h - a.h) / (b.h - a.h || 1);
         return {
-          roomDark: lerp(a.roomDark, b.roomDark, t),
+          dark: lerp(a.dark, b.dark, t),
           r: Math.round(lerp(a.r, b.r, t)),
           g: Math.round(lerp(a.g, b.g, t)),
           b: Math.round(lerp(a.b, b.b, t)),
-          winDark: lerp(a.winDark, b.winDark, t),
-          winTint: [
-            Math.round(lerp(a.winTint[0], b.winTint[0], t)),
-            Math.round(lerp(a.winTint[1], b.winTint[1], t)),
-            Math.round(lerp(a.winTint[2], b.winTint[2], t)),
-            lerp(a.winTint[3], b.winTint[3], t)
+          tint: [
+            Math.round(lerp(a.tint[0], b.tint[0], t)),
+            Math.round(lerp(a.tint[1], b.tint[1], t)),
+            Math.round(lerp(a.tint[2], b.tint[2], t)),
+            lerp(a.tint[3], b.tint[3], t)
           ]
         };
       }
@@ -936,28 +879,21 @@
     const light = sampleLighting(mins / 60);
 
     const weatherDimBonus = weather === 'rain' ? 0.08 : (weather === 'fog' ? 0.04 : 0);
-    const baseRoomDark = Math.min(0.74, light.roomDark + weatherDimBonus * 0.5);
-    const finalWinDark = Math.min(0.72, light.winDark + weatherDimBonus);
+    const baseDark = Math.min(0.70, light.dark + weatherDimBonus);
 
-    brSvgWindowDark.setAttribute('fill', `rgb(${Math.max(6, light.r - 2)}, ${Math.max(10, light.g)}, ${Math.max(22, light.b + 6)})`);
-    brSvgWindowDark.setAttribute('opacity', finalWinDark.toFixed(3));
-    const [tr, tg, tb, ta] = light.winTint;
-    brSvgWindowTint.setAttribute('fill', `rgb(${tr}, ${tg}, ${tb})`);
-    brSvgWindowTint.setAttribute('opacity', ta.toFixed(3));
-
-    brSvgIndoorDark.setAttribute('fill', `rgb(${light.r}, ${light.g}, ${light.b})`);
     if (bedroomLampOn) {
-      const litRoomDark = Math.max(0, baseRoomDark * 0.24);
-      brSvgIndoorDark.setAttribute('opacity', litRoomDark.toFixed(3));
-      brSvgIndoorWarmSoft.setAttribute('opacity', (0.20 + baseRoomDark * 0.26).toFixed(3));
-      brSvgIndoorWarmLift.setAttribute('opacity', (0.04 + baseRoomDark * 0.09).toFixed(3));
+      const topDark = (baseDark * 0.66).toFixed(3);
+      const bottomDark = (baseDark * 0.26).toFixed(3);
+      brAtmoGrade.style.background = `linear-gradient(180deg, rgba(${light.r},${light.g},${light.b},${topDark}) 0%, rgba(${light.r},${light.g},${light.b},${bottomDark}) 100%)`;
+      brLampWarmGlow.style.opacity = (0.55 + baseDark * 0.45).toFixed(2);
     } else {
-      brSvgIndoorDark.setAttribute('opacity', baseRoomDark.toFixed(3));
-      brSvgIndoorWarmSoft.setAttribute('opacity', '0');
-      brSvgIndoorWarmLift.setAttribute('opacity', '0');
+      brAtmoGrade.style.background = `rgba(${light.r},${light.g},${light.b},${baseDark.toFixed(3)})`;
+      brLampWarmGlow.style.opacity = '0';
     }
 
-    brSvgJellyGlow.setAttribute('opacity', (baseRoomDark * (bedroomLampOn ? 0.35 : 0.75)).toFixed(3));
+    const [tr, tg, tb, ta] = light.tint;
+    brAtmoTint.style.background = ta > 0.005 ? `rgba(${tr},${tg},${tb},${ta.toFixed(3)})` : 'transparent';
+    brJellyGlowLayer.style.opacity = (baseDark * (bedroomLampOn ? 0.4 : 0.85)).toFixed(2);
 
     brLampBtn.classList.toggle('on', bedroomLampOn);
     localStorage.setItem('cabin_bedroom_lamp_on', String(bedroomLampOn));
@@ -974,7 +910,7 @@
     app.showToast(bedroomLampOn ? '打開了房間的小燈' : '關上了房間的小燈');
   });
 
-  /* 窗外天氣粒子（同步客廳） */
+  /* 窗外天氣粒子（需要時才跑，不空轉） */
   let brParticles = [];
   let brW = 240;
   let brH = 260;
@@ -996,44 +932,44 @@
     const w = env.weather || 'clear';
 
     if (w === 'rain') {
-      for (let i = 0; i < 64; i++) {
+      for (let i = 0; i < 48; i++) {
         brParticles.push({
           x: Math.random() * brW,
           y: Math.random() * brH,
-          len: 9 + Math.random() * 13,
-          vx: -1.1 - Math.random() * 0.7,
-          vy: 8.5 + Math.random() * 5.2,
-          a: 0.2 + Math.random() * 0.28
+          len: 9 + Math.random() * 12,
+          vx: -1.1 - Math.random() * 0.6,
+          vy: 8.2 + Math.random() * 4.8,
+          a: 0.2 + Math.random() * 0.26
         });
       }
     } else if (w === 'snow') {
-      for (let i = 0; i < 52; i++) {
+      for (let i = 0; i < 42; i++) {
         brParticles.push({
           x: Math.random() * brW,
           y: Math.random() * brH,
-          r: 1.1 + Math.random() * 2.1,
-          vx: -0.35 + Math.random() * 0.7,
-          vy: 0.55 + Math.random() * 1.0,
+          r: 1.1 + Math.random() * 2.0,
+          vx: -0.3 + Math.random() * 0.6,
+          vy: 0.55 + Math.random() * 0.95,
           phase: Math.random() * Math.PI * 2,
-          a: 0.4 + Math.random() * 0.42
+          a: 0.4 + Math.random() * 0.4
         });
       }
     } else if (w === 'fog') {
-      for (let i = 0; i < 7; i++) {
+      for (let i = 0; i < 6; i++) {
         brParticles.push({
           x: Math.random() * brW,
           y: brH * (0.2 + Math.random() * 0.65),
           r: brW * (0.18 + Math.random() * 0.14),
-          vx: 0.14 + Math.random() * 0.18,
-          a: 0.08 + Math.random() * 0.08
+          vx: 0.14 + Math.random() * 0.16,
+          a: 0.08 + Math.random() * 0.07
         });
       }
     } else {
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 18; i++) {
         brParticles.push({
           x: Math.random() * brW,
           y: Math.random() * (brH * 0.55),
-          r: 0.7 + Math.random() * 1.2,
+          r: 0.7 + Math.random() * 1.1,
           phase: Math.random() * Math.PI * 2,
           speed: 0.015 + Math.random() * 0.02
         });
@@ -1041,11 +977,31 @@
     }
   }
 
-  function renderBedroomWeatherLoop() {
-    if (!isBedroomOpen) {
-      weatherRafId = null;
-      return;
+  function shouldAnimateBrWeather() {
+    if (!isBedroomOpen || sleepState.jichuSleeping) return false;
+    if (document.visibilityState !== 'visible') return false;
+    const env = app.getEnvState();
+    const w = env.weather || 'clear';
+    const slot = env.effectiveTime || 'afternoon';
+    if (w === 'clear' && slot !== 'night') return false;
+    return true;
+  }
+
+  function syncBrWeatherLoop() {
+    if (shouldAnimateBrWeather()) {
+      if (!weatherRafId) weatherRafId = requestAnimationFrame(renderBedroomWeatherLoop);
+    } else {
+      if (weatherRafId) {
+        cancelAnimationFrame(weatherRafId);
+        weatherRafId = null;
+      }
+      brWeatherCtx.clearRect(0, 0, brW, brH);
     }
+  }
+
+  function renderBedroomWeatherLoop() {
+    weatherRafId = null;
+    if (!shouldAnimateBrWeather()) return;
 
     brWeatherCtx.clearRect(0, 0, brW, brH);
     const env = app.getEnvState();
@@ -1070,7 +1026,7 @@
     } else if (w === 'snow') {
       for (const p of brParticles) {
         p.phase += 0.02;
-        p.x += p.vx + Math.sin(p.phase) * 0.32;
+        p.x += p.vx + Math.sin(p.phase) * 0.3;
         p.y += p.vy;
         if (p.y > brH) {
           p.y = -5;
@@ -1109,7 +1065,10 @@
 
   app.on('env:change', () => {
     syncBedroomLighting();
+    syncBrWeatherLoop();
   });
+
+  document.addEventListener('visibilitychange', syncBrWeatherLoop);
 
   setInterval(() => {
     if (isBedroomOpen) syncBedroomLighting();
@@ -1117,7 +1076,7 @@
   }, 30000);
 
   /* =========================
-     8. 水母狀態與餵食系統（紀錄只留最新 10 筆 + 餵完彈 ❤️）
+     8. 水母狀態與餵食系統
      ========================= */
   const JELLY_STORAGE_KEY = 'cabin_jellyfish_state';
   const MAX_FEED_LOGS = 10;
@@ -1184,7 +1143,7 @@
 
   function showJellyHeartBubble() {
     brJellyHeartBubble.classList.remove('pop');
-    void brJellyHeartBubble.offsetWidth; // 重新觸發動畫
+    void brJellyHeartBubble.offsetWidth;
     brJellyHeartBubble.classList.add('pop');
   }
 
@@ -1255,7 +1214,6 @@
     jellyModal.classList.remove('open');
   }
 
-  // 點水母按鈕 -> 跳出彈窗；點飢餓泡泡 -> 直接餵食並彈出 ❤️
   document.getElementById('brHotspotJelly').addEventListener('click', openJellyModal);
   brJellyBubble.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -1289,7 +1247,7 @@
   });
 
   /* =========================
-     9. 睡眠與起床系統（預留給 yanyu.js 讀取與同步）
+     9. 睡眠與起床系統（同步頂部狀態燈 + 偷玩手機）
      ========================= */
   const SLEEP_STORAGE_KEY = 'cabin_sleep_state';
 
@@ -1323,16 +1281,23 @@
     }
   }
 
-  function setJichuSleeping(isSleeping) {
+  function setJichuSleeping(isSleeping, syncPresence = true) {
     const next = Boolean(isSleeping);
     sleepState.jichuSleeping = next;
     if (next) {
       sleepState.jichuSleepAt = Date.now();
       sleepOverlay.classList.add('open');
+      if (syncPresence && app.setJichuPresence) {
+        app.setJichuPresence('sleeping', false);
+      }
     } else {
       sleepState.jichuWakeAt = Date.now();
       sleepOverlay.classList.remove('open');
+      if (syncPresence && app.setJichuPresence) {
+        app.setJichuPresence('home', false);
+      }
     }
+    syncBrWeatherLoop();
     persistSleepState(true);
   }
 
@@ -1343,12 +1308,17 @@
   }
 
   document.getElementById('brHotspotBed').addEventListener('click', () => {
-    setJichuSleeping(true);
+    setJichuSleeping(true, true);
   });
 
   document.getElementById('brWakeBtn').addEventListener('click', () => {
-    setJichuSleeping(false);
+    setJichuSleeping(false, true);
     app.showToast('早安，清醒一點再下床吧');
+  });
+
+  // 睡覺時偷玩手機按鍵
+  document.getElementById('brSleepPhoneBtn').addEventListener('click', () => {
+    app.openModule('phone', { from: 'sleep' });
   });
 
   /* =========================
@@ -1364,9 +1334,7 @@
     syncBedroomStageSize(true);
     syncBedroomLighting();
     renderJellyfishUI(false);
-    if (!weatherRafId) {
-      weatherRafId = requestAnimationFrame(renderBedroomWeatherLoop);
-    }
+    syncBrWeatherLoop();
     app.emit('bedroom:enter', { inBedroom: true });
   }
 
@@ -1374,10 +1342,7 @@
     isBedroomOpen = false;
     bedroomOverlay.classList.remove('open');
     closeJellyModal();
-    if (weatherRafId) {
-      cancelAnimationFrame(weatherRafId);
-      weatherRafId = null;
-    }
+    syncBrWeatherLoop();
     app.emit('bedroom:leave', { inBedroom: false });
   }
 
