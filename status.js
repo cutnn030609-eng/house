@@ -209,7 +209,7 @@
       quietHoursEnabled: true
     };
 
-        const modeLabelMap = { home: '在家', away: '外出中', together: '正和你一起約會', sleeping: '睡覺中' };
+    const modeLabelMap = { home: '在家', away: '外出中', together: '正和你一起約會', sleeping: '睡覺中' };
     const inPerson = st ? st.inPersonAvailable : (y.mode === 'home' && presence.jichu?.mode === 'home');
     const isOnDate = y.mode === 'together';
     const currentHours = Number(cfg.idleThresholdHours) || 3;
@@ -275,7 +275,7 @@
         <label class="st-switch-row">
           <div>
             <div class="st-switch-title">允許晏聿主動聯絡我</div>
-            <div class="st-switch-sub">依照日程、回家、晚餐、水母或久未互動自己決定開口</div>
+            <div class="st-switch-sub">依照日程、回家、晚餐、水母或久未互動自己決定開口或留紙條</div>
           </div>
           <input type="checkbox" id="stToggleProactive" ${cfg.proactiveEnabled ? 'checked' : ''} />
         </label>
@@ -465,7 +465,10 @@
       busyTrigger = true;
       renderStatusPanel(mount);
       try {
-        await brain.triggerProactiveNow('desk');
+        const ok = await brain.triggerProactiveNow('desk');
+        if (!ok) {
+          app.showToast('晏聿現在不在家或正在睡覺，沒有在書桌留紙條');
+        }
       } finally {
         busyTrigger = false;
         if (currentMount) renderStatusPanel(currentMount);
