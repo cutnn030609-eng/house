@@ -206,7 +206,8 @@
       contextualCues: true,
       chatLengthMode: 'long',
       autoSchedule: true,
-      quietHoursEnabled: true
+      quietHoursEnabled: true,
+      offlineMode: false
     };
 
     const modeLabelMap = { home: '在家', away: '外出中', together: '正和你一起約會', sleeping: '睡覺中' };
@@ -271,6 +272,14 @@
       <!-- 2. 自主互動與大腦中控設定 -->
       <div class="section-block">
         <h3 class="section-title">自主思考與主動聯絡</h3>
+
+        <label class="st-switch-row">
+          <div>
+            <div class="st-switch-title">離線思考模式（不呼叫 API）</div>
+            <div class="st-switch-sub">開啟後完全走本機情境規則與句庫，不耗額度也不怕塞車；隨時可切回線上</div>
+          </div>
+          <input type="checkbox" id="stToggleOffline" ${cfg.offlineMode ? 'checked' : ''} />
+        </label>
 
         <label class="st-switch-row">
           <div>
@@ -388,6 +397,11 @@
     });
 
     // 開關綁定
+    mount.querySelector('#stToggleOffline').addEventListener('change', (e) => {
+      brain.updateSettings({ offlineMode: e.target.checked });
+      app.showToast(e.target.checked ? '已切到離線思考模式（不呼叫 API）' : '已切回線上 API 模式');
+    });
+
     mount.querySelector('#stToggleProactive').addEventListener('change', (e) => {
       brain.updateSettings({ proactiveEnabled: e.target.checked });
       app.showToast(e.target.checked ? '已開啟自主主動聯絡' : '已暫停主動聯絡');
