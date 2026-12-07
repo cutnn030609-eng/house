@@ -249,6 +249,11 @@
     };
   }
 
+  function isYanyuHomeAwake() {
+    const presence = app.getPresence ? app.getPresence() : null;
+    return (presence?.yanyu?.mode || 'home') === 'home';
+  }
+
   /* =========================
      4. 客廳書桌未讀小提示紅點同步
      ========================= */
@@ -1003,14 +1008,11 @@
     return true;
   }
 
-  // 當霽初偷偷放東西後，不需重整，過幾秒自動觸發晏聿發現並回應
+  // 只有晏聿醒著又在家時才自動發現；不在家或睡覺就先留著等之後
   function scheduleNoticeForSneakyItem(item) {
-    const presence = app.getPresence ? app.getPresence() : null;
-    if (presence && presence.yanyu?.mode === 'away') {
-      // 他目前不在家，留著等之後 yanyu.js 回家時自己發現
-      return;
-    }
+    if (!isYanyuHomeAwake()) return;
     setTimeout(async () => {
+      if (!isYanyuHomeAwake()) return;
       const latest = getItems().find((x) => x.id === item.id);
       if (!latest || latest.noticed) return;
       const reaction = await generateYanyuItemReaction(latest);
@@ -1020,8 +1022,7 @@
 
   // 當霽初留紙條給晏聿後，如果他在家，過幾秒不用重整就會自動回留一張
   function scheduleReplyForJichuNote(jichuText) {
-    const presence = app.getPresence ? app.getPresence() : null;
-    if (presence && presence.yanyu?.mode === 'away') return;
+    if (!isYanyuHomeAwake()) return;
     // 若已接上 yanyu.js 且由大腦接管，讓大腦決定何時回紙條；否則先由書桌自然回覆
     if (window.CabinYanyu && window.CabinYanyu.managesDeskReplies) return;
     setTimeout(async () => {
@@ -1159,6 +1160,10 @@
           const id = btn.dataset.checkItem;
           const target = getItems().find((x) => x.id === id);
           if (!target) return;
+          if (!isYanyuHomeAwake()) {
+            app.showToast('晏聿現在不在家或正在睡覺，晚點再看吧');
+            return;
+          }
           btn.disabled = true;
           btn.textContent = '晏聿正在看...';
           const reaction = await generateYanyuItemReaction(target);
@@ -1218,6 +1223,10 @@
 
     const askBtn = dkContainer.querySelector('#dkAskYanyuNoteBtn');
     askBtn.addEventListener('click', async () => {
+      if (!isYanyuHomeAwake()) {
+        app.showToast('晏聿現在不在家或正在睡覺，沒有在桌上留新紙條');
+        return;
+      }
       askBtn.disabled = true;
       askBtn.textContent = '找找看...';
       try {
