@@ -111,52 +111,44 @@
       );
     }
 
-    /* 上方靠中間：避開頂部 HUD 的 iPhone 鎖屏風格時間 */
+        /* 閱讀區頂部已有小木屋時鐘，隱藏重複大時間，將活動描述移至底部按鈕上方不擋圖 */
     .rd-lock-header {
-      position: relative;
-      z-index: 4;
-      margin-top: calc(74px + env(safe-area-inset-top, 0px));
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      text-align: center;
-      padding: 0 20px;
+      position: static;
+      margin: 0;
+      padding: 0;
+      pointer-events: none;
       user-select: none;
       -webkit-user-select: none;
     }
 
-    .rd-lock-date {
-      font-size: 17px;
-      font-weight: 500;
-      letter-spacing: 0.04em;
-      color: rgba(255, 248, 240, 0.9);
-      text-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
-      margin-bottom: 2px;
-    }
-
+    .rd-lock-date,
     .rd-lock-time {
-      font-size: clamp(64px, 18vw, 88px);
-      font-weight: 600;
-      line-height: 1.02;
-      letter-spacing: -0.02em;
-      font-variant-numeric: tabular-nums;
-      color: rgba(255, 250, 244, 0.96);
-      text-shadow: 0 6px 26px rgba(0, 0, 0, 0.46);
+      display: none;
     }
 
     .rd-activity-pill {
-      margin-top: 14px;
+      position: absolute;
+      left: 50%;
+      bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+      transform: translateX(-50%);
+      z-index: 6;
+      margin: 0;
+      pointer-events: auto;
       display: inline-flex;
       align-items: center;
       gap: 7px;
       padding: 6px 14px;
       border-radius: 999px;
       border: 1px solid rgba(246, 214, 173, 0.34);
-      background: rgba(24, 17, 13, 0.52);
+      background: rgba(24, 17, 13, 0.56);
       color: rgba(255, 244, 232, 0.94);
-      font-size: 13px;
+      font-size: 12.5px;
       font-family: inherit;
       letter-spacing: 0.05em;
+      white-space: nowrap;
+      max-width: 86vw;
+      overflow: hidden;
+      text-overflow: ellipsis;
       cursor: pointer;
       backdrop-filter: blur(14px);
       -webkit-backdrop-filter: blur(14px);
@@ -164,7 +156,7 @@
     }
 
     .rd-activity-pill:active {
-      transform: scale(0.96);
+      transform: translateX(-50%) scale(0.96);
     }
 
     .rd-warm-dot {
