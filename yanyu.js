@@ -345,6 +345,11 @@
   /* =========================
      4. 位置與溝通管道判斷
      ========================= */
+  function isYanyuAtHomeAwake() {
+    const p = app.getPresence ? app.getPresence() : { yanyu: { mode: 'home' } };
+    return (p?.yanyu?.mode || 'home') === 'home';
+  }
+
   function isInPersonTogether() {
     const p = app.getPresence ? app.getPresence() : { jichu: { mode: 'home' }, yanyu: { mode: 'home' } };
     const onDate = Boolean(window.CabinDate && window.CabinDate.isOnDate && window.CabinDate.isOnDate());
@@ -724,10 +729,11 @@
       '',
       collectWorldSnapshot(sceneContext),
       extraStateRule ? `\n${extraStateRule}` : '',
-      '',      '【補充提醒】請自然承接眼前場景、天氣、時間與她的語氣；若歷史對話的時間與現在隔了一段時間或場景已切換，請務必以【目前環境與位置】的現在時間與狀態為準，不要沿用幾小時前還在睡覺或舊場景的劇情。重要事件記憶只在她提起、問起或紀念日時自然帶出，平時不刻意主動搬出來說。'
+      '',
+      '【補充提醒】請自然承接眼前場景、天氣、時間與她的語氣；若歷史對話的時間與現在隔了一段時間或場景已切換，請務必以【目前環境與位置】的現在時間與狀態為準，不要沿用幾小時前還在睡覺或舊場景的劇情。重要事件記憶只在她提起、問起或紀念日時自然帶出，平時不刻意主動搬出來說。'
     ].join('\n');
 
-        const recent = (Array.isArray(history) ? history : []).slice(-14).map((m) => {
+    const recent = (Array.isArray(history) ? history : []).slice(-14).map((m) => {
       const tag = `[${formatTimeHM(m.time)} · ${m.scene || '屋裡'}]`;
       const body = [m.imageKey ? '[遞給他看了一張照片]' : '', m.text || ''].filter(Boolean).join(' ');
       return {
@@ -1271,24 +1277,27 @@
     try {
       await loadProfileMd();
       const together = isInPersonTogether();
+      const atHomeAwake = isYanyuAtHomeAwake();
+      const onDate = Boolean(window.CabinDate?.isOnDate?.());
+      const inReading = Boolean(window.CabinReading?.isActive?.());
       let channel = forceChannel;
 
       if (!channel) {
-        if (together) {
-          const onDate = Boolean(window.CabinDate?.isOnDate?.());
-          const inReading = Boolean(window.CabinReading?.isActive?.());
-          if (onDate || inReading) {
-            channel = 'chat';
-          } else {
-            const deskCooldownOk = (Date.now() - (brainState.lastDeskNoteAt || 0)) > 3 * 3600000;
-            channel = (reason.includes('紙條') || (deskCooldownOk && Math.random() < 0.25)) ? 'desk' : 'chat';
-          }
+        // 留紙條的前提：晏聿必須醒著且在家，且不在約會／閱讀區；霽初在不在家都可以偶爾留
+        const canLeaveDeskNote = atHomeAwake && !onDate && !inReading;
+        const deskCooldownOk = (Date.now() - (brainState.lastDeskNoteAt || 0)) > 2 * 3600000;
+
+        if (canLeaveDeskNote && (reason.includes('紙條') || (!together && Math.random() < 0.35) || (deskCooldownOk && Math.random() < 0.25))) {
+          channel = 'desk';
+        } else if (together) {
+          channel = 'chat';
         } else {
           channel = 'phone';
         }
       }
 
       if (channel === 'desk') {
+        if (!atHomeAwake) return false;
         const noteText = await writeDeskNote({ replyTo: '' });
         if (noteText && window.CabinDesk?.addYanyuNote) {
           window.CabinDesk.addYanyuNote({ text: noteText, markUnread: true });
@@ -1478,18 +1487,6 @@
         }
       } catch {}
     }
-        // 偶爾沒事也在書桌留一張小紙條（在家、醒著、至少隔 4 小時，每次檢查約 6% 機率）
-    const deskNoteCooldownOk = (nowMs - (brainState.lastDeskNoteAt || 0)) > 4 * 3600000;
-    if (settings.proactiveEnabled && together && p?.yanyu?.mode === 'home' && deskNoteCooldownOk && Math.random() < 0.06) {
-      const noteText = await writeDeskNote({ replyTo: '' });
-      if (noteText && window.CabinDesk?.addYanyuNote) {
-        window.CabinDesk.addYanyuNote({ text: noteText, markUnread: true });
-        brainState.lastProactiveAt = nowMs;
-        brainState.thought = '剛隨手在書桌角壓了一張小紙條，不知道你什麼時候會經過。';
-        saveBrainState();
-        return;
-      }
-    }
 
     const thresholdHours = Math.max(0.5, Number(settings.idleThresholdHours) || 3);
     const thresholdMs = thresholdHours * 3600000;
@@ -1591,12 +1588,16 @@
     pushTimeline(`結束閱讀區的「${activity}」`, '陪伴');
   });
 
+  // 霽初在書桌留紙條：醒著又在家就回；睡覺或不在家就等醒了或回來再回
   app.on('desk:jichu_note', (note) => {
     touchUserInteraction();
     const p = app.getPresence ? app.getPresence() : null;
-    if (p && (p.yanyu?.mode === 'away' || p.yanyu?.mode === 'sleeping')) {
+    const yMode = p?.yanyu?.mode || 'home';
+    if (yMode === 'away' || yMode === 'sleeping') {
       brainState.pendingDeskReply = note?.text || '';
-      brainState.thought = '書桌上好像有霽初留的紙條，晚點再看。';
+      brainState.thought = yMode === 'sleeping'
+        ? '在睡覺，書桌上好像有霽初留的紙條，醒來後再看。'
+        : '不在家，書桌上好像有霽初留的紙條，回來後再看。';
       saveBrainState();
       return;
     }
@@ -1604,6 +1605,11 @@
     brainState.thought = '看見霽初剛放在書桌上的小紙條了。';
     pushTimeline('看見霽初留在書桌上的小紙條', '書桌');
     setTimeout(async () => {
+      if (!isYanyuAtHomeAwake()) {
+        brainState.pendingDeskReply = note?.text || '';
+        saveBrainState();
+        return;
+      }
       const replyText = await writeDeskNote({ replyTo: note?.text || '' });
       window.CabinDesk?.addYanyuNote?.({ text: replyText, markUnread: true });
     }, 6500);
