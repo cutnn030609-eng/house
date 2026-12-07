@@ -524,7 +524,7 @@
           history,
           presence
         });
-        if (reply) return String(reply).trim();
+                return reply ? String(reply).trim() : '';
       } catch (err) {
         console.warn('CabinYanyu.replyToPhoneMessage 失敗：', err);
       }
