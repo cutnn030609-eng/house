@@ -194,6 +194,11 @@
     return min + Math.floor(Math.random() * (max - min + 1));
   }
 
+  function pickOne(arr) {
+    if (!Array.isArray(arr) || !arr.length) return '';
+    return arr[Math.floor(Math.random() * arr.length)];
+  }
+
   // 每天隨機產生晏聿自己的睡覺時間（23:30~01:30）與起床時間（06:30~08:30）
   function rollDailySleepWindow() {
     return {
@@ -249,7 +254,8 @@
         contextualCues: true,
         chatLengthMode: 'long',
         autoSchedule: true,
-        quietHoursEnabled: true
+        quietHoursEnabled: true,
+        offlineMode: false
       },
       raw && typeof raw === 'object' ? raw : {}
     );
@@ -655,9 +661,138 @@
   }
 
   /* =========================
-     8. 統一 AI 呼叫層（支援純文字＋圖片辨識）
+     8. 本機離線思考引擎 & 統一 AI 呼叫層
      ========================= */
-  async function callBrainAI({ systemPrompt, messages, imageDataUrl = '', temperature = 0.86 }) {
+  function buildOfflineReply({ kind = 'chat', text = '', hasImage = false, sceneContext = null, meta = null } = {}) {
+    const env = app.getEnvState ? app.getEnvState() : { effectiveTime: 'afternoon', weather: 'clear', lampOn: false, minutes: 900 };
+    const presence = app.getPresence ? app.getPresence() : { jichu: { mode: 'home', location: '小木屋 · 客廳' }, yanyu: { mode: 'home', location: '小木屋 · 客廳' } };
+    const timeMap = { morning: '清晨', afternoon: '午後', dusk: '黃昏', night: '深夜' };
+    const weatherMap = { clear: '晴朗', rain: '細雨', fog: '微霧', snow: '飄雪' };
+    const timeLabel = timeMap[env.effectiveTime] || '午後';
+    const weatherLabel = weatherMap[env.weather] || '晴朗';
+    const yMode = presence.yanyu?.mode || 'home';
+    const yLoc = presence.yanyu?.location || '小木屋 · 客廳';
+    const cleanText = String(text || '').trim();
+
+    if (kind === 'phone') {
+      if (hasImage) {
+        return pickOne([
+          `照片我看到了，現在${timeLabel}的光線下看起來挺清楚的。忙完手邊的事再慢慢跟我說。`,
+          `收到這張照片了。你那邊現在${weatherLabel}嗎？有空再回我一聲就好。`
+        ]);
+      }
+      if (/晚安|睡了|睏|想睡/.test(cleanText)) {
+        return pickOne([
+          '好，早點躺下休息，別滑手機太晚。晚安。',
+          '既然睏了就先睡吧，屋裡這邊安安靜靜的，晚安。'
+        ]);
+      }
+      if (/到了|到家|回到|下班|下課|出門|在外面/.test(cleanText)) {
+        return pickOne([
+          `知道了，路上小心一點。現在${weatherLabel}，別著涼也別太趕。`,
+          '收到，有順利到就好。忙完記得喝口水、吃點東西。'
+        ]);
+      }
+      return pickOne([
+        `看到你的訊息了，我這邊現在${timeLabel}很安靜。你那邊還順利嗎？`,
+        '剛看到你的訊息，有什麼想說的就慢慢傳過來，我不急。',
+        `現在窗外${weatherLabel}，剛好想起你。忙歸忙，別忘了歇口氣。`
+      ]);
+    }
+
+    if (kind === 'earring') {
+      const name = meta?.earring?.name ? `「${meta.earring.name}」` : '這副耳環';
+      return pickOne([
+        `${name}落在你耳邊一定很襯你，低頭撥頭髮的時候光澤會剛剛好。`,
+        `挑${name}很合適，安安靜靜戴在耳邊就很有味道了。`
+      ]);
+    }
+
+    if (kind === 'expense') {
+      const rem = Number(meta?.stats?.remaining ?? 0);
+      if (meta?.stats?.totalIncome > 0 && rem < 0) {
+        return '這個月稍微超支了一點，先別自己悶著心煩，三餐照樣要好好吃，有什麼需要再跟我說。';
+      }
+      return '帳記得很清楚呢，這個月也辛苦你了，想吃點什麼好的別委屈自己。';
+    }
+
+    if (kind === 'book_note') {
+      const title = meta?.book?.title ? `《${meta.book.title}》` : '這本書';
+      return `看你把${title}擺在順手的位置，${timeLabel}泡杯熱茶翻幾頁應該挺舒服的。`;
+    }
+
+    if (kind === 'book_review') {
+      const title = meta?.book?.title ? `《${meta.book.title}》` : '這本書';
+      return `合上${title}後在燈下坐了一會兒。有些餘韻不是翻頁當下最重，反而是放回書櫃以後才慢慢浮上來，改天聽聽你最喜歡哪一段。`;
+    }
+
+    if (kind === 'desk_note') {
+      if (meta?.replyTo) {
+        return '你留的紙條我看到了，字跡還是這麼軟。等忙完手邊這陣子我再去找你，記得喝點溫水。';
+      }
+      return pickOne([
+        `剛把書桌收整了一下，窗外${weatherLabel}，記得多加件薄外套，別光著腳踩地板。`,
+        `${timeLabel}在桌邊坐了一會兒，茶杯還留著一點溫度，有空過來歇口氣。`,
+        '順手把桌角整理齊整了，今天如果累了就早點休息，不用硬撐。'
+      ]);
+    }
+
+    if (kind === 'desk_item') {
+      const itemName = meta?.item?.name || '小東西';
+      return `剛回到桌邊就看見這份「${itemName}」了。放得那麼輕，還以為我不會發現嗎？我好好收下了。`;
+    }
+
+    if (kind === 'proactive_chat') {
+      const p1 = `窗外現在是${timeLabel}、${weatherLabel}，${env.lampOn ? '屋裡的暖燈亮著，把桌角照得柔柔的' : '屋裡光線安靜，空氣裡有一點沉靜的氣息'}。我停下手邊的事，抬眼朝你這邊望了過來。`;
+      const p2 = `「${meta?.fallbackText ? '安靜了這麼久……累了的話先過來歇口氣吧。' : '忙到現在還好嗎……別只顧著往前趕，偶爾也留一點時間給自己。'}」`;
+      return `${p1}\n\n${p2}`;
+    }
+
+    // 當面聊天（in-person chat）
+    const isVideo = String(sceneContext?.sceneLabel || '').includes('視訊');
+    if (isVideo) {
+      const s1 = `視訊畫面裡光線還算柔和，我微微靠在椅背上，抬眼看著螢幕那頭的你。`;
+      const s2 = `「聽見你說話了……${cleanText ? `剛剛那句「${cleanText.slice(0, 24)}」` : '這通視訊'}來得剛剛好，那邊現在怎麼樣？」`;
+      return `${s1}\n\n${s2}`;
+    }
+
+    if (yMode === 'away' && !window.CabinDate?.isOnDate?.()) {
+      const s1 = `客廳裡安安靜靜的，此刻並沒有我的人影，桌角還留著剛才待過的一點痕跡。我人還在「${yLoc}」外面辦事，一時還沒回到小木屋。`;
+      const s2 = `「如果你有什麼急著想說的話，直接用手機傳訊息給我就好，我看到會回你的。」`;
+      return `${s1}\n\n${s2}`;
+    }
+
+    if (yMode === 'sleeping') {
+      if (/叫醒|起床|醒了|醒醒/.test(cleanText)) {
+        const s1 = `房間裡的呼吸聲原本很輕，聽見你叫我的動靜後，眼睫微微動了一下，慢慢睜開眼看向你。`;
+        const s2 = `「嗯……醒了，怎麼了？還在屋裡還沒睡嗎？」\n\n[STATE:WAKE]`;
+        return `${s1}\n\n${s2}`;
+      }
+      const s1 = `房間裡很安靜，呼吸平穩而深沉，看樣子還在熟睡中，沒有立刻被吵醒。`;
+      const s2 = `「……唔，晚點再說……」`;
+      return `${s1}\n\n${s2}`;
+    }
+
+    if (/去睡覺|要睡了|我們睡吧|回房間睡|晚安/.test(cleanText) && isInsideCabinSpace(sceneContext)) {
+      const s1 = `我把手邊的事輕輕收好，抬眼看了看你，語氣放得比平時更柔一些。`;
+      const s2 = `「好，那我們一起回房間休息吧……別再想太多了。」\n\n[MOVE:房間]`;
+      return `${s1}\n\n${s2}`;
+    }
+
+    const p1 = `我待在${yLoc}，聽見你開口後把注意力收了回來。現在是${timeLabel}，窗外${weatherLabel}，${env.lampOn ? '暖燈開著讓屋裡顯得特別安穩' : '屋裡的氣氛安靜而平緩'}。`;
+    const p2 = hasImage
+      ? `「把照片拿過來我看了一眼……光影挺有趣的。你拍的時候在想什麼？」`
+      : (cleanText
+        ? `「聽你說『${cleanText.slice(0, 28)}』……我就在這裡聽著，你想接著往下說，還是先坐著歇會兒？」`
+        : `「怎麼突然安靜下來了……是想到什麼事，還是只是想過來待一會兒？」`);
+    return `${p1}\n\n${p2}`;
+  }
+
+  async function callBrainAI({ systemPrompt, messages, imageDataUrl = '', temperature = 0.86, offlineCtx = null }) {
+    if (settings.offlineMode) {
+      return buildOfflineReply(offlineCtx || { kind: 'chat' });
+    }
+
     await loadProfileMd();
     const cfg = app.getApiConfig ? app.getApiConfig() : {};
     if (!cfg || !cfg.apiKey) {
@@ -735,7 +870,9 @@
 
   async function replyToInPersonChat({ text = '', imageDataUrl = '', history = [], sceneContext = null } = {}) {
     touchUserInteraction();
-    await loadProfileMd();
+    if (!settings.offlineMode) {
+      await loadProfileMd();
+    }
 
     const p = app.getPresence ? app.getPresence() : null;
     const yMode = p?.yanyu?.mode || 'home';
@@ -776,7 +913,13 @@
     }
 
     try {
-      const rawReply = await callBrainAI({ systemPrompt, messages: recent, imageDataUrl, temperature: 0.88 });
+      const rawReply = await callBrainAI({
+        systemPrompt,
+        messages: recent,
+        imageDataUrl,
+        temperature: 0.88,
+        offlineCtx: { kind: 'chat', text, hasImage: Boolean(imageDataUrl), sceneContext }
+      });
       if (rawReply) {
         const cleanReply = parseAndApplyDirectives(rawReply, text);
         brainState.thought = yMode === 'away' && !onDate
@@ -794,7 +937,9 @@
 
   async function replyToPhoneMessage({ text = '', hasImage = false, history = [] } = {}) {
     touchUserInteraction();
-    await loadProfileMd();
+    if (!settings.offlineMode) {
+      await loadProfileMd();
+    }
 
     const p = app.getPresence ? app.getPresence() : null;
     const isSleeping = p?.yanyu?.mode === 'sleeping';
@@ -820,7 +965,7 @@
     }
 
     let imageDataUrl = '';
-    if (hasImage && window.CabinPhone && typeof window.CabinPhone.getImageAsset === 'function') {
+    if (!settings.offlineMode && hasImage && window.CabinPhone && typeof window.CabinPhone.getImageAsset === 'function') {
       const last = Array.isArray(history) ? history[history.length - 1] : null;
       if (last && last.imageKey) {
         try { imageDataUrl = await window.CabinPhone.getImageAsset(last.imageKey); } catch {}
@@ -849,7 +994,13 @@
     }));
 
     try {
-      const reply = await callBrainAI({ systemPrompt, messages: recent, imageDataUrl, temperature: 0.86 });
+      const reply = await callBrainAI({
+        systemPrompt,
+        messages: recent,
+        imageDataUrl,
+        temperature: 0.86,
+        offlineCtx: { kind: 'phone', text, hasImage }
+      });
       if (reply) {
         brainState.thought = '剛剛回完你的手機訊息。';
         saveBrainState();
@@ -893,6 +1044,10 @@
   }
 
   async function summarizeEvent(transcript) {
+    if (settings.offlineMode) {
+      const snippet = String(transcript || '').replace(/\s+/g, ' ').trim().slice(0, 65);
+      return snippet ? `在日常相處中聊到了：${snippet}` : '一起度過了一段安靜陪伴的時光。';
+    }
     try {
       return await callBrainAI({
         systemPrompt: '你是記憶整理助手。請將以下霽初與晏聿的對話片段，整理成一到兩句簡潔、保留情緒重點與具體細節的「重要事件備忘」（不要條列、不要超過 80 字），供晏聿之後長期記住。',
@@ -905,7 +1060,7 @@
   }
 
   async function commentOnEarring(earring, imgDataUrl = '') {
-    await loadProfileMd();
+    if (!settings.offlineMode) await loadProfileMd();
     const systemPrompt = [
       buildCoreIdentityPrompt(),
       '',
@@ -921,7 +1076,8 @@
         systemPrompt,
         messages: [{ role: 'user', content: `我今天挑中這副耳環${note}，你覺得怎麼樣？` }],
         imageDataUrl: imgDataUrl || '',
-        temperature: 0.85
+        temperature: 0.85,
+        offlineCtx: { kind: 'earring', meta: { earring } }
       });
       if (reply) {
         brainState.thought = `看著她挑中的耳環${note}，心裡覺得挺襯她的。`;
@@ -934,7 +1090,7 @@
   }
 
   async function commentOnExpenses(stats) {
-    await loadProfileMd();
+    if (!settings.offlineMode) await loadProfileMd();
     const systemPrompt = [
       buildCoreIdentityPrompt(),
       '',
@@ -956,7 +1112,8 @@
       const reply = await callBrainAI({
         systemPrompt,
         messages: [{ role: 'user', content: `這是我這個月的收支月結：${summary}` }],
-        temperature: 0.85
+        temperature: 0.85,
+        offlineCtx: { kind: 'expense', meta: { stats } }
       });
       if (reply) {
         brainState.thought = `剛看過 ${stats.ym} 的收支月結，心裡想著她平時有沒有好好吃飯。`;
@@ -972,7 +1129,7 @@
   }
 
   async function leaveBookNote(book) {
-    await loadProfileMd();
+    if (!settings.offlineMode) await loadProfileMd();
     const systemPrompt = [
       buildCoreIdentityPrompt(),
       '',
@@ -989,7 +1146,8 @@
       const reply = await callBrainAI({
         systemPrompt,
         messages: [{ role: 'user', content: `書名：《${book.title}》${book.author ? `（${book.author}）` : ''}，進度：${book.progress || book.status}。${summaryText}\n原本夾著的紙條：\n${notesText || '無'}` }],
-        temperature: 0.86
+        temperature: 0.86,
+        offlineCtx: { kind: 'book_note', meta: { book } }
       });
       if (reply) {
         brainState.thought = `在《${book.title}》裡夾了張小紙條，等她翻到那頁。`;
@@ -1002,7 +1160,7 @@
   }
 
   async function writeBookReview(book) {
-    await loadProfileMd();
+    if (!settings.offlineMode) await loadProfileMd();
     const systemPrompt = [
       buildCoreIdentityPrompt(),
       '',
@@ -1019,7 +1177,8 @@
       const reply = await callBrainAI({
         systemPrompt,
         messages: [{ role: 'user', content: `書名：《${book.title}》${book.author ? `，作者：${book.author}` : ''}，分類：${book.category || '其他'}。${summaryText}\n書裡紙條：\n${notesText || '無'}` }],
-        temperature: 0.85
+        temperature: 0.85,
+        offlineCtx: { kind: 'book_review', meta: { book } }
       });
       if (reply) {
         brainState.thought = `把讀完《${book.title}》的餘韻留在書末了。`;
@@ -1032,7 +1191,7 @@
   }
 
   async function writeDeskNote({ replyTo = '', customPrompt = '' } = {}) {
-    await loadProfileMd();
+    if (!settings.offlineMode) await loadProfileMd();
     const systemPrompt = [
       buildCoreIdentityPrompt(),
       '',
@@ -1048,7 +1207,12 @@
       : '請照現在的時間、天氣、或你剛留意到的屋內小事（書櫃、水母、行事曆、天氣或叮嚀休息），寫一張紙條留給霽初。');
 
     try {
-      const reply = await callBrainAI({ systemPrompt, messages: [{ role: 'user', content: prompt }], temperature: 0.88 });
+      const reply = await callBrainAI({
+        systemPrompt,
+        messages: [{ role: 'user', content: prompt }],
+        temperature: 0.88,
+        offlineCtx: { kind: 'desk_note', meta: { replyTo, customPrompt } }
+      });
       if (reply) {
         brainState.lastDeskNoteAt = Date.now();
         brainState.thought = replyTo
@@ -1066,7 +1230,7 @@
   }
 
   async function reactToDeskItem(item) {
-    await loadProfileMd();
+    if (!settings.offlineMode) await loadProfileMd();
     const systemPrompt = [
       buildCoreIdentityPrompt(),
       '',
@@ -1081,7 +1245,8 @@
       const reply = await callBrainAI({
         systemPrompt,
         messages: [{ role: 'user', content: `霽初偷偷在你書桌上放了「${item.name}」${item.desc ? `（${item.desc}）` : ''}。` }],
-        temperature: 0.88
+        temperature: 0.88,
+        offlineCtx: { kind: 'desk_item', meta: { item } }
       });
       if (reply) {
         brainState.thought = `發現她偷偷放在桌上的「${item.name}」了，嘴角忍不住彎了一下。`;
@@ -1354,7 +1519,9 @@
     isProactiveRunning = true;
 
     try {
-      await loadProfileMd();
+      if (!settings.offlineMode) {
+        await loadProfileMd();
+      }
       const together = isInPersonTogether();
       const atHomeAwake = isYanyuAtHomeAwake();
       const onDate = Boolean(window.CabinDate?.isOnDate?.());
@@ -1404,7 +1571,8 @@
           msgText = await callBrainAI({
             systemPrompt,
             messages: [{ role: 'user', content: `自然起心動念傳一則簡短手機訊息給霽初：${reason}` }],
-            temperature: 0.86
+            temperature: 0.86,
+            offlineCtx: { kind: 'phone', text: reason }
           });
         } catch {
           msgText = fallbackText || '好一陣子沒聽到你動靜了，在外面還順利嗎？累了就先歇一下。';
@@ -1435,7 +1603,8 @@
         speechText = await callBrainAI({
           systemPrompt,
           messages: [{ role: 'user', content: `自然起心動念當面對霽初開口：${reason}` }],
-          temperature: 0.88
+          temperature: 0.88,
+          offlineCtx: { kind: 'proactive_chat', text: reason, sceneContext, meta: { fallbackText } }
         });
       } catch {
         speechText = fallbackText || '我把杯子輕輕擱回軟木墊上，側過臉安靜地看了你一會兒。\n\n「安靜了這麼久……累了的話先過來歇口氣吧。」';
@@ -1855,7 +2024,9 @@
   /* =========================
      14. 啟動與背景思考心跳
      ========================= */
-  loadProfileMd();
+  if (!settings.offlineMode) {
+    loadProfileMd();
+  }
 
   setTimeout(() => {
     applyScheduleIfNeeded(true);
