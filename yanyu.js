@@ -724,14 +724,17 @@
       '',
       collectWorldSnapshot(sceneContext),
       extraStateRule ? `\n${extraStateRule}` : '',
-      '',
-      '【補充提醒】請自然承接眼前場景、天氣、時間與她的語氣；重要事件記憶只在她提起、問起或紀念日時自然帶出，平時不刻意主動搬出來說。'
+      '',      '【補充提醒】請自然承接眼前場景、天氣、時間與她的語氣；若歷史對話的時間與現在隔了一段時間或場景已切換，請務必以【目前環境與位置】的現在時間與狀態為準，不要沿用幾小時前還在睡覺或舊場景的劇情。重要事件記憶只在她提起、問起或紀念日時自然帶出，平時不刻意主動搬出來說。'
     ].join('\n');
 
-    const recent = (Array.isArray(history) ? history : []).slice(-14).map((m) => ({
-      role: m.sender === 'me' ? 'user' : 'assistant',
-      content: [m.imageKey ? '[遞給他看了一張照片]' : '', m.text || ''].filter(Boolean).join(' ')
-    }));
+        const recent = (Array.isArray(history) ? history : []).slice(-14).map((m) => {
+      const tag = `[${formatTimeHM(m.time)} · ${m.scene || '屋裡'}]`;
+      const body = [m.imageKey ? '[遞給他看了一張照片]' : '', m.text || ''].filter(Boolean).join(' ');
+      return {
+        role: m.sender === 'me' ? 'user' : 'assistant',
+        content: `${tag} ${body}`
+      };
+    });
     if (!recent.length) {
       recent.push({ role: 'user', content: text || '（把照片遞給你看看）' });
     }
