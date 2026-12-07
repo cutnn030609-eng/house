@@ -209,7 +209,7 @@
       quietHoursEnabled: true
     };
 
-    const modeLabelMap = { home: '在家', away: '外出中', together: '正和你一起約會' };
+        const modeLabelMap = { home: '在家', away: '外出中', together: '正和你一起約會', sleeping: '睡覺中' };
     const inPerson = st ? st.inPersonAvailable : (y.mode === 'home' && presence.jichu?.mode === 'home');
     const isOnDate = y.mode === 'together';
     const currentHours = Number(cfg.idleThresholdHours) || 3;
