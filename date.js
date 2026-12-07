@@ -138,58 +138,70 @@
       background: rgba(46, 34, 42, 0.74);
     }
 
-    /* 上方靠中間：iPhone 鎖定畫面風格時間 */
+        /* 時間縮成左上角小膠囊，約會地點描述移到底部按鈕正上方不擋圖 */
     .dt-lock-header {
-      position: relative;
-      z-index: 4;
-      margin-top: calc(56px + env(safe-area-inset-top, 0px));
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      text-align: center;
-      padding: 0 20px;
+      position: static;
+      margin: 0;
+      padding: 0;
+      pointer-events: none;
       user-select: none;
       -webkit-user-select: none;
     }
 
     .dt-lock-date {
-      font-size: 18px;
-      font-weight: 500;
-      letter-spacing: 0.04em;
-      color: rgba(255, 255, 255, 0.92);
-      text-shadow: 0 2px 12px rgba(0, 0, 0, 0.42);
-      margin-bottom: 2px;
+      display: none;
     }
 
     .dt-lock-time {
-      font-size: clamp(66px, 19vw, 92px);
-      font-weight: 600;
-      line-height: 1.02;
-      letter-spacing: -0.02em;
+      position: absolute;
+      top: calc(14px + env(safe-area-inset-top, 0px));
+      left: 14px;
+      z-index: 6;
+      height: 36px;
+      padding: 0 13px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(24, 18, 22, 0.52);
+      color: rgba(255, 255, 255, 0.94);
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
       font-variant-numeric: tabular-nums;
-      color: rgba(255, 255, 255, 0.96);
-      text-shadow: 0 6px 26px rgba(0, 0, 0, 0.44);
+      display: inline-flex;
+      align-items: center;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
     }
 
     .dt-dest-pill {
-      margin-top: 14px;
+      position: absolute;
+      left: 50%;
+      bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+      transform: translateX(-50%);
+      z-index: 6;
+      margin: 0;
+      pointer-events: auto;
       display: inline-flex;
       align-items: center;
       gap: 7px;
       padding: 6px 14px;
       border-radius: 999px;
       border: 1px solid rgba(244, 151, 182, 0.42);
-      background: rgba(28, 18, 24, 0.58);
+      background: rgba(28, 18, 24, 0.62);
       color: rgba(255, 244, 248, 0.95);
-      font-size: 13px;
+      font-size: 12.5px;
       font-family: inherit;
       letter-spacing: 0.05em;
+      white-space: nowrap;
+      max-width: 86vw;
+      overflow: hidden;
+      text-overflow: ellipsis;
       cursor: pointer;
       box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
     }
 
     .dt-dest-pill:active {
-      transform: scale(0.96);
+      transform: translateX(-50%) scale(0.96);
     }
 
     .dt-pink-dot {
