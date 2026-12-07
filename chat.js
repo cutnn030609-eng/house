@@ -127,6 +127,7 @@
     const timeNames = { morning: '清晨', afternoon: '午後', dusk: '黃昏', night: '深夜' };
     const weatherNames = { clear: '晴朗', rain: '細雨', fog: '微霧', snow: '飄雪' };
 
+    const inVideo = openParams.from === 'video' || Boolean(window.CabinPhone?.getVideoState?.()?.active);
     const onDate = Boolean(window.CabinDate && window.CabinDate.isOnDate && window.CabinDate.isOnDate()) || openParams.from === 'date';
     const inReading = Boolean(window.CabinReading && window.CabinReading.isActive && window.CabinReading.isActive()) || openParams.from === 'reading';
     const inBedroom = Boolean(window.CabinBedroom && window.CabinBedroom.isOpen && window.CabinBedroom.isOpen()) || openParams.from === 'bedroom';
@@ -136,7 +137,11 @@
     let sceneLabel = '客廳';
     let activity = '';
 
-    if (onDate) {
+    if (inVideo) {
+      sceneKey = 'video';
+      activity = openParams.activity || window.CabinPhone?.getVideoState?.()?.activity || '一起陪伴';
+      sceneLabel = `視訊通話 · ${activity}`;
+    } else if (onDate) {
       sceneKey = 'date';
       const dest = openParams.destination || (window.CabinDate?.getDestination ? window.CabinDate.getDestination() : '外面');
       sceneLabel = `約會中 · ${dest || '外面'}`;
@@ -158,7 +163,8 @@
 
     const jMode = presence.jichu?.mode || 'home';
     const yMode = presence.yanyu?.mode || 'home';
-    const together = (jMode === 'home' && yMode === 'home') || jMode === 'together' || yMode === 'together' || onDate;
+    const together = inVideo || onDate || jMode === 'together' || yMode === 'together'
+      || ((jMode === 'home' || jMode === 'sleeping') && (yMode === 'home' || yMode === 'sleeping'));
 
     return {
       sceneKey,
@@ -1337,6 +1343,7 @@
   function openChat(params = {}) {
     currentParams = params || {};
     isChatOpen = true;
+    chatOverlay.style.zIndex = currentParams.from === 'video' ? '52' : '';
     document.body.classList.add('chat-open');
     setChatUnreadCount(0);
     chatOverlay.classList.add('open');
@@ -1409,6 +1416,7 @@
     getSceneContext: () => getSceneContext(currentParams),
     isInPersonAvailable: () => getSceneContext(currentParams).together,
     getHistory: (limit = 20) => getHistory().slice(-limit),
+    getRecentMessages: (limit = 6) => getHistory().slice(-limit),
     receiveYanyuSpeech,
     getUnreadCount: () => unreadCount,
     setUnreadCount: setChatUnreadCount,
