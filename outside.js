@@ -140,60 +140,72 @@
       background: rgba(36, 36, 46, 0.65);
     }
 
-    /* 上方靠中間：iPhone 鎖定畫面風格時間 */
+        /* 時間縮成左上角小膠囊，地點描述移到底部按鈕正上方不擋圖 */
     .out-lock-header {
-      position: relative;
-      z-index: 4;
-      margin-top: calc(56px + env(safe-area-inset-top, 0px));
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      text-align: center;
-      padding: 0 20px;
+      position: static;
+      margin: 0;
+      padding: 0;
+      pointer-events: none;
       user-select: none;
       -webkit-user-select: none;
     }
 
     .out-lock-date {
-      font-size: 18px;
-      font-weight: 500;
-      letter-spacing: 0.04em;
-      color: rgba(255, 255, 255, 0.9);
-      text-shadow: 0 2px 12px rgba(0, 0, 0, 0.42);
-      margin-bottom: 2px;
+      display: none;
     }
 
     .out-lock-time {
-      font-size: clamp(66px, 19vw, 92px);
-      font-weight: 600;
-      line-height: 1.02;
-      letter-spacing: -0.02em;
+      position: absolute;
+      top: calc(14px + env(safe-area-inset-top, 0px));
+      left: 14px;
+      z-index: 6;
+      height: 36px;
+      padding: 0 13px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(18, 18, 24, 0.48);
+      color: rgba(255, 255, 255, 0.94);
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
       font-variant-numeric: tabular-nums;
-      color: rgba(255, 255, 255, 0.96);
-      text-shadow: 0 6px 26px rgba(0, 0, 0, 0.44);
+      display: inline-flex;
+      align-items: center;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
     }
 
     .out-dest-pill {
-      margin-top: 14px;
+      position: absolute;
+      left: 50%;
+      bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+      transform: translateX(-50%);
+      z-index: 6;
+      margin: 0;
+      pointer-events: auto;
       display: inline-flex;
       align-items: center;
       gap: 6px;
       padding: 6px 14px;
       border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.22);
-      background: rgba(16, 18, 26, 0.44);
-      color: rgba(255, 255, 255, 0.92);
-      font-size: 13px;
+      background: rgba(16, 18, 26, 0.52);
+      color: rgba(255, 255, 255, 0.94);
+      font-size: 12.5px;
       font-family: inherit;
       letter-spacing: 0.05em;
+      white-space: nowrap;
+      max-width: 86vw;
+      overflow: hidden;
+      text-overflow: ellipsis;
       cursor: pointer;
       backdrop-filter: blur(14px);
       -webkit-backdrop-filter: blur(14px);
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
     }
 
     .out-dest-pill:active {
-      transform: scale(0.96);
+      transform: translateX(-50%) scale(0.96);
     }
 
     .out-empty-bg-hint {
