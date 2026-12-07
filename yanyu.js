@@ -1538,7 +1538,7 @@
         if (!isInPersonTogether()) return;
         const durText = durationMin && durationMin >= 15 ? `（外出了大約 ${durationMin} 分鐘）` : '';
         triggerProactiveInteraction({
-          reason: `聽見門聲，霽初剛從「${destination || '外面'}」回到小木屋${durText}，而你正好在家，自然地起身或抬頭迎她進門。`,
+          reason: `聽見門聲，霽初剛從「${destination || '外面'}」回到小木屋${durText}，而你正好在家。順手留意一下現在的時間和她今天的行程，照著當下的感覺自然迎她進門就好。`,
           fallbackText: `聽見玄關傳來輕輕的開門聲，我把書合上放在桌角，抬眼朝你走了兩步過去。\n\n「回來了？外面風涼，先過來坐下喝口溫的歇會兒。」`,
           forceChannel: 'chat',
           timelineTag: '迎回家'
