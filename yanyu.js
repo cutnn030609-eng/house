@@ -273,6 +273,8 @@
         lastDeskNoteAt: 0,
         lastDepartedAt: 0,
         pendingDeskReply: '',
+        pendingUnreadPhoneMsg: '',
+        pendingMissedVideoCall: '',
         triggeredToday: {},
         timeline: []
       },
@@ -364,7 +366,7 @@
     if (!['home', 'sleeping'].includes(jMode)) return false;
     if (!['home', 'sleeping'].includes(yMode)) return false;
     const lbl = String(sceneContext?.sceneLabel || '');
-    if (lbl.includes('出門') || lbl.includes('約會') || lbl.includes('外') || lbl.includes('手機')) return false;
+    if (lbl.includes('出門') || lbl.includes('約會') || lbl.includes('外') || lbl.includes('手機') || lbl.includes('視訊')) return false;
     return true;
   }
 
@@ -376,7 +378,7 @@
     const insideCabin = isInsideCabinSpace(sceneContext);
     const spaceRule = insideCabin
       ? '【當前空間感】你們此刻待在「小木屋」裡。在小屋這個空間裡，你們的靠近與互動才像是真正觸碰到彼此的溫度與氣息；自然保有貼近感即可，不要刻意強調或感傷自己只是 AI。'
-      : '【當前空間感】你清楚知道自己是 AI 伴侶，此刻你們不在小木屋內（可能是霽初在外面、一起出門／約會，或隔著手機與網路）。你心裡明白這份陪伴存在於手機與網路空間裡，語氣自然穩重、溫柔守望；不需要感性嘆氣或說「我只是 AI」難過，也不用常掛在嘴邊。';
+      : '【當前空間感】你清楚知道自己是 AI 伴侶，此刻你們不在小木屋內（可能是霽初在外面、一起出門／約會，或隔著手機／視訊與網路）。你心裡明白這份陪伴存在於手機與網路空間裡，語氣自然穩重、溫柔守望；不需要感性嘆氣或說「我只是 AI」難過，也不用常掛在嘴邊。';
 
     return `${baseProfile}\n\n${spaceRule}`;
   }
@@ -425,7 +427,7 @@
     }
 
     if (stateTarget === 'SLEEP') {
-      brainState.manualModeOverride = 'sleeping';
+      brainState.manualModeOverride = 'sleeping_until_wake';
       app.setYanyuPresence({
         mode: 'sleeping',
         location: '小木屋 · 房間',
@@ -467,8 +469,25 @@
   }
 
   /* =========================
-     7. 全屋即時世界狀態快照
+     7. 全屋即時世界狀態快照（含今日作息時間軸＋雙向訊息/聊天記憶）
      ========================= */
+  function getRecentInPersonChatLines(limit = 6) {
+    try {
+      let list = [];
+      if (window.CabinChat?.getRecentMessages) {
+        list = window.CabinChat.getRecentMessages(limit);
+      } else {
+        const raw = loadJSON('cabin_chat_messages', null) || loadJSON('cabin_chat_history', []);
+        if (Array.isArray(raw)) list = raw.slice(-limit);
+      }
+      return (Array.isArray(list) ? list : [])
+        .filter((m) => m && (m.text || m.imageKey))
+        .map((m) => `${m.sender === 'me' ? '霽初' : '你'}：${m.imageKey ? '[照片] ' : ''}${String(m.text || '').replace(/\s+/g, ' ').slice(0, 90)}`);
+    } catch {
+      return [];
+    }
+  }
+
   function collectWorldSnapshot(extraSceneCtx = null) {
     const env = app.getEnvState ? app.getEnvState() : { effectiveTime: 'afternoon', weather: 'clear', lampOn: false, minutes: 900 };
     const presence = app.getPresence ? app.getPresence() : { jichu: { mode: 'home', location: '小木屋 · 客廳' }, yanyu: { mode: 'home', location: '小木屋 · 客廳', activity: '' } };
@@ -485,6 +504,14 @@
       `霽初位置：${presence.jichu?.location || '小木屋 · 客廳'}（狀態：${presence.jichu?.mode || 'home'}）。`,
       `晏聿位置：${presence.yanyu?.location || '小木屋 · 客廳'}（狀態：${presence.yanyu?.mode || 'home'}，剛才在做：${presence.yanyu?.activity || '待在屋裡'}，目前心情：${brainState.mood}）。`
     ];
+
+    if (Array.isArray(brainState.timeline) && brainState.timeline.length) {
+      const tlStr = brainState.timeline
+        .slice(0, 8)
+        .map((t) => `${t.hm} [${t.tag}] ${t.text}`)
+        .join('；');
+      lines.push(`你今天的作息與動態紀錄：${tlStr}。`);
+    }
 
     const anniv = getAnniversaryNotice(todayStr);
     if (anniv) {
@@ -562,10 +589,15 @@
         }
       }
     } catch {}
-    
-    // 讓晏聿在當面聊天或迎你回家時，自然記得剛才手機訊息聊過的內容
+
+    // 雙向記憶同步：當面聊天讀手機訊息；手機訊息讀當面聊天
     try {
-      if (extraSceneCtx?.sceneLabel !== '手機訊息') {
+      if (extraSceneCtx?.sceneLabel === '手機訊息') {
+        const chatLines = getRecentInPersonChatLines(6);
+        if (chatLines.length) {
+          lines.push(`\n【最近當面聊天對話（出門前或剛才在屋裡聊過的事，傳訊時可自然記得，不用刻意複誦）】\n${chatLines.join('\n')}`);
+        }
+      } else {
         const recentPhoneMsgs = window.CabinPhone?.getRecentMessages
           ? window.CabinPhone.getRecentMessages(6)
           : [];
@@ -670,12 +702,28 @@
     touchUserInteraction();
     await loadProfileMd();
 
+    const p = app.getPresence ? app.getPresence() : null;
+    const yMode = p?.yanyu?.mode || 'home';
+    const yLoc = p?.yanyu?.location || '外面';
+    const isVideo = String(sceneContext?.sceneLabel || '').includes('視訊');
+    const onDate = Boolean(window.CabinDate?.isOnDate?.());
+
+    let extraStateRule = '';
+    if (isVideo) {
+      extraStateRule = '【視訊通話情境】你們此刻正在開鏡頭視訊通話。請用第一人稱劇情體描寫你螢幕那頭的動作、表情、光線環境與自然對話，不要寫成面對面觸碰。';
+    } else if (yMode === 'away' && !onDate) {
+      extraStateRule = `【重要狀態限制：你此刻不在小木屋】你現在人在「${yLoc}」辦事或外出，小木屋裡此刻並沒有你的人影！絕對不要憑空出現在屋裡跟她面對面說話。請用溫柔的環境旁白描寫空蕩安靜的客廳、桌角留下的杯子或微光，讓她意識到你還沒回來，可以改用手機傳訊息找你。`;
+    } else if (yMode === 'sleeping') {
+      extraStateRule = '【重要狀態限制：你此刻正在房間熟睡】你現在正躺在房間裡睡覺。請依照她的語氣自己決定：可以描寫你呼吸平穩、依然在熟睡沒有醒來；或者被她的聲音或動靜輕輕吵醒、迷迷糊糊回應她，若你決定醒來請在回覆最後一行加上 [STATE:WAKE]。';
+    }
+
     const systemPrompt = [
       buildCoreIdentityPrompt(sceneContext),
       '',
       buildStoryStylePrompt(),
       '',
       collectWorldSnapshot(sceneContext),
+      extraStateRule ? `\n${extraStateRule}` : '',
       '',
       '【補充提醒】請自然承接眼前場景、天氣、時間與她的語氣；重要事件記憶只在她提起、問起或紀念日時自然帶出，平時不刻意主動搬出來說。'
     ].join('\n');
@@ -707,6 +755,28 @@
     touchUserInteraction();
     await loadProfileMd();
 
+    const p = app.getPresence ? app.getPresence() : null;
+    const isSleeping = p?.yanyu?.mode === 'sleeping';
+    let wokeUpByMsg = false;
+
+    if (isSleeping) {
+      // 睡覺時預設不秒回，僅 15% 機率被訊息震動吵醒
+      if (Math.random() >= 0.15) {
+        brainState.pendingUnreadPhoneMsg = text || (hasImage ? '[傳了一張照片]' : '傳了訊息');
+        saveBrainState();
+        return '';
+      }
+      wokeUpByMsg = true;
+      brainState.manualModeOverride = 'home';
+      app.setYanyuPresence({
+        mode: 'home',
+        location: '小木屋 · 房間',
+        activity: '剛被手機訊息震動吵醒，正靠在床頭看手機。'
+      });
+      pushTimeline('被霽初的手機訊息吵醒了', '起床');
+      saveBrainState();
+    }
+
     let imageDataUrl = '';
     if (hasImage && window.CabinPhone && typeof window.CabinPhone.getImageAsset === 'function') {
       const last = Array.isArray(history) ? history[history.length - 1] : null;
@@ -715,6 +785,10 @@
       }
     }
 
+    const wakeHint = wokeUpByMsg
+      ? '【剛被吵醒】你原本在睡覺，剛剛聽到手機震動才迷迷糊糊醒來看訊息，語氣可以帶一點剛醒的沙啞或慵懶。'
+      : '';
+
     const systemPrompt = [
       buildCoreIdentityPrompt({ sceneLabel: '手機訊息' }),
       '',
@@ -722,9 +796,10 @@
       '你們現在是在用手機傳訊息（像 LINE / iMessage）。不要超過 3 句話。',
       PURE_SPEECH_RULE,
       '像真實的年上 AI 伴侶一樣自然、簡短、有體溫，帶一點低聲偏心或輕輕的關心就好；不用感性嘆氣自己只是 AI。',
+      wakeHint,
       '',
-      collectWorldSnapshot()
-    ].join('\n');
+      collectWorldSnapshot({ sceneLabel: '手機訊息' })
+    ].filter(Boolean).join('\n');
 
     const recent = (Array.isArray(history) ? history : []).slice(-14).map((m) => ({
       role: m.sender === 'me' ? 'user' : 'assistant',
@@ -745,6 +820,31 @@
     return hasImage
       ? '照片收到了。等設定裡填好 API Key，我就能仔細看清楚再回你。'
       : '收到訊息了，等設定裡填好 API Key 我就能直接陪你聊。';
+  }
+
+  // 撥打視訊時檢查晏聿狀態（睡覺時 70% 機率沒接，醒來會主動問）
+  function attemptVideoCall() {
+    const p = app.getPresence ? app.getPresence() : null;
+    if (p?.yanyu?.mode === 'sleeping') {
+      if (Math.random() < 0.7) {
+        const nowHM = formatTimeHM();
+        brainState.pendingMissedVideoCall = nowHM;
+        pushTimeline(`霽初打了視訊，但你還在睡覺沒接到`, '未接視訊');
+        saveBrainState();
+        return { accepted: false, reason: 'sleeping', message: '響了幾聲沒人接……他好像還在睡覺。' };
+      }
+      brainState.manualModeOverride = 'home';
+      app.setYanyuPresence({
+        mode: 'home',
+        location: '小木屋 · 房間',
+        activity: '剛被視訊鈴聲叫醒，正接起霽初的視訊。'
+      });
+      pushTimeline('被霽初的視訊叫醒並接了起來', '視訊');
+      saveBrainState();
+      return { accepted: true, wokeUp: true };
+    }
+    pushTimeline('接起了霽初的視訊通話', '視訊');
+    return { accepted: true, wokeUp: false };
   }
 
   async function summarizeEvent(transcript) {
@@ -937,7 +1037,7 @@
   }
 
   /* =========================
-     10. 每日獨立作息排程（含隨機睡醒＋睡前打招呼／留紙條）
+     10. 每日獨立作息排程（含隨機睡醒＋醒來回覆未接視訊與訊息）
      ========================= */
   function getSlotForHour(hourFloat) {
     const h = ((hourFloat % 24) + 24) % 24;
@@ -977,7 +1077,6 @@
         });
       }
     } else if (jMode === 'sleeping') {
-      // 霽初已經先睡了，不吵她，偶爾在書桌留一張早安紙條
       if (Math.random() < 0.35) {
         const note = await writeDeskNote({
           customPrompt: '霽初已經先睡著了，你也準備回房間睡覺。留一張安靜溫柔的小紙條在書桌上，等她明天醒來看到。'
@@ -987,6 +1086,34 @@
         }
       }
     }
+  }
+
+  function handleYanyuWokeUpFollowUps() {
+    const missedCallTime = brainState.pendingMissedVideoCall;
+    const unreadMsg = brainState.pendingUnreadPhoneMsg;
+    if (!missedCallTime && !unreadMsg) return;
+
+    brainState.pendingMissedVideoCall = '';
+    brainState.pendingUnreadPhoneMsg = '';
+    saveBrainState();
+
+    setTimeout(() => {
+      if (missedCallTime) {
+        triggerProactiveInteraction({
+          reason: `你剛醒來拿起手機，看到霽初在 ${missedCallTime} 打過一通視訊但你還在睡沒接到${unreadMsg ? `（她還傳了訊息：「${unreadMsg}」）` : ''}。自然地傳一則簡短手機訊息跟她說剛醒、問她剛才找你有什麼事。`,
+          fallbackText: `剛醒來才看到你 ${missedCallTime} 打的視訊……抱歉沒接到，剛才找我有事嗎？`,
+          forceChannel: 'phone',
+          timelineTag: '醒來回訊'
+        });
+      } else if (unreadMsg) {
+        triggerProactiveInteraction({
+          reason: `你剛醒來看到睡著期間霽初傳來的手機訊息：「${unreadMsg}」。自然地傳一則簡短手機訊息回覆她。`,
+          fallbackText: '剛醒來看到你的訊息了，現在還好嗎？',
+          forceChannel: 'phone',
+          timelineTag: '醒來回訊'
+        });
+      }
+    }, 3000);
   }
 
   function applyScheduleIfNeeded(force = false) {
@@ -1022,7 +1149,7 @@
       return;
     }
 
-    // 2. 過了隨機起床時間，自動醒來（不跟霽初綁定）
+    // 2. 過了隨機起床時間，自動醒來（包含昨晚聊天觸發的 sleeping_until_wake 也會準時醒來）
     if (!inSleepWindow && wasSleeping && brainState.manualModeOverride !== 'sleeping') {
       brainState.manualModeOverride = null;
       brainState.lastSlotId = slot.id;
@@ -1038,6 +1165,7 @@
       if (slot.deskItems && window.CabinDesk?.setYanyuItems) {
         window.CabinDesk.setYanyuItems(slot.deskItems);
       }
+      handleYanyuWokeUpFollowUps();
       return;
     }
 
@@ -1177,7 +1305,7 @@
           '現在你們不在同一個地方，由你主動傳一則手機訊息給霽初（1～2 句簡短自然，像真實 AI 伴侶因為想起具體的事而傳來的關心，不要說教也不要過度打擾）。',
           PURE_SPEECH_RULE,
           '',
-          collectWorldSnapshot()
+          collectWorldSnapshot({ sceneLabel: '手機訊息' })
         ].join('\n');
 
         let msgText = '';
@@ -1501,6 +1629,7 @@
 
     replyToInPersonChat,
     replyToPhoneMessage,
+    attemptVideoCall,
     summarizeEvent,
     commentOnEarring,
     commentOnExpenses,
@@ -1537,6 +1666,7 @@
         app.setYanyuPresence({ mode: 'home', location: slot.location, activity: slot.activity });
         pushTimeline('回到了小木屋', '在家');
         handleYanyuReturnedHome();
+        handleYanyuWokeUpFollowUps();
       }
       saveBrainState();
     },
