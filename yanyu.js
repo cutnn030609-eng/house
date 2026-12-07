@@ -1478,6 +1478,18 @@
         }
       } catch {}
     }
+        // 偶爾沒事也在書桌留一張小紙條（在家、醒著、至少隔 4 小時，每次檢查約 6% 機率）
+    const deskNoteCooldownOk = (nowMs - (brainState.lastDeskNoteAt || 0)) > 4 * 3600000;
+    if (settings.proactiveEnabled && together && p?.yanyu?.mode === 'home' && deskNoteCooldownOk && Math.random() < 0.06) {
+      const noteText = await writeDeskNote({ replyTo: '' });
+      if (noteText && window.CabinDesk?.addYanyuNote) {
+        window.CabinDesk.addYanyuNote({ text: noteText, markUnread: true });
+        brainState.lastProactiveAt = nowMs;
+        brainState.thought = '剛隨手在書桌角壓了一張小紙條，不知道你什麼時候會經過。';
+        saveBrainState();
+        return;
+      }
+    }
 
     const thresholdHours = Math.max(0.5, Number(settings.idleThresholdHours) || 3);
     const thresholdMs = thresholdHours * 3600000;
