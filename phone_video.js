@@ -169,14 +169,14 @@
       -webkit-backdrop-filter: blur(8px);
     }
 
-    /* 底部視訊控制列 */
+    /* 底部視訊控制列（4 顆按鈕） */
     .vid-controls {
       flex-shrink: 0;
       display: flex;
-      justify-content: center;
+      justify-content: space-evenly;
       align-items: center;
-      gap: 22px;
-      padding: 12px 16px 14px;
+      gap: 10px;
+      padding: 12px 12px 14px;
       background: rgba(14, 14, 18, 0.94);
       border-top: 1px solid rgba(255, 255, 255, 0.08);
     }
@@ -195,8 +195,8 @@
 
     .vid-circle-btn {
       position: relative;
-      width: 48px;
-      height: 48px;
+      width: 46px;
+      height: 46px;
       border-radius: 50%;
       border: 1px solid rgba(255, 255, 255, 0.18);
       background: rgba(255, 255, 255, 0.1);
@@ -219,9 +219,15 @@
       box-shadow: 0 0 14px rgba(195, 177, 240, 0.25);
     }
 
+    .vid-circle-btn.chat-btn {
+      background: rgba(229, 169, 103, 0.24);
+      border-color: rgba(229, 169, 103, 0.58);
+      color: #ffe8c8;
+    }
+
     .vid-circle-btn.hangup {
-      width: 54px;
-      height: 54px;
+      width: 52px;
+      height: 52px;
       background: #ff453a;
       border-color: #ff453a;
       color: #ffffff;
@@ -360,7 +366,6 @@
     }
   }
 
-  // 監聽主畫面 audioPool 的播放與暫停事件（用 capture 模式攔截不冒泡的 play/pause）
   const audioPoolEl = document.getElementById('audioPool');
   if (audioPoolEl) {
     audioPoolEl.addEventListener('play', syncAudioButtonState, true);
@@ -579,7 +584,7 @@
         </div>
 
         <div class="ph-muted" style="text-align:center; padding:0 8px;">
-          通話中可以開啟環境音（支援切頁與鎖屏背景播放），關掉視訊時會自動暫停環境音。
+          通話中可以隨時點「說話」開啟劇情聊天，也能開啟環境音，掛斷視訊時會自動暫停環境音。
         </div>
       </div>
     `;
@@ -627,11 +632,22 @@
       curData.lastActivity = finalAct;
       saveVideoData(curData);
 
+      // 若是新撥打的視訊，先檢查晏聿是不是在睡覺（70% 沒接，醒來會主動問）
+      if (!state.started && window.CabinYanyu && typeof window.CabinYanyu.attemptVideoCall === 'function') {
+        const res = window.CabinYanyu.attemptVideoCall();
+        if (res && res.accepted === false) {
+          app.showToast(res.message || '響了幾聲沒人接……他好像還在睡覺。');
+          return;
+        }
+        if (res && res.wokeUp) {
+          app.showToast('響了一會兒，他迷迷糊糊接起來了');
+        }
+      }
+
       state.activity = finalAct;
       if (!state.started) {
         state.started = true;
         state.startedAt = Date.now();
-        // 每次點開新視訊，隨機抓一張晏聿的照片
         state.currentYanyuKey = pickRandomYanyuPhotoKey();
         startCallTimer();
         app.emit('phone:video_start', {
@@ -707,7 +723,7 @@
           </div>
         </div>
 
-        <!-- 底部控制列：環境音 / 掛斷 / 照片 -->
+        <!-- 底部控制列：環境音 / 說話 / 掛斷 / 照片 -->
         <div class="vid-controls">
           <div class="vid-ctrl-group">
             <button class="vid-circle-btn ${audioPlaying ? 'audio-on' : ''}" id="vidAudioBtn" type="button" aria-label="開啟環境音">
@@ -719,6 +735,15 @@
               <span class="vid-audio-dot"></span>
             </button>
             <span class="vid-ctrl-label">環境音</span>
+          </div>
+
+          <div class="vid-ctrl-group">
+            <button class="vid-circle-btn chat-btn" id="vidChatBtn" type="button" aria-label="視訊聊天">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
+              </svg>
+            </button>
+            <span class="vid-ctrl-label">說話</span>
           </div>
 
           <div class="vid-ctrl-group">
@@ -752,6 +777,16 @@
     container.querySelector('#vidAudioBtn').addEventListener('click', () => {
       state.openedAudioHere = true;
       document.getElementById('audioModal')?.classList.add('open');
+    });
+
+    container.querySelector('#vidChatBtn').addEventListener('click', () => {
+      app.openModule('chat', {
+        from: 'video',
+        presentation: 'gradient',
+        inPerson: true,
+        sceneLabel: '視訊通話',
+        activity: state.activity
+      });
     });
 
     container.querySelector('#vidPhotoBtn').addEventListener('click', openPhotoManagerSheet);
