@@ -886,6 +886,7 @@
       .join('\n');
 
     let summary = '';
+    let usedFallback = false;
     if (window.CabinYanyu && typeof window.CabinYanyu.summarizeEvent === 'function') {
       try {
         summary = await window.CabinYanyu.summarizeEvent(transcript);
@@ -907,6 +908,7 @@
     }
 
     if (!summary) {
+      usedFallback = true;
       const joined = slice.map((m) => m.text || (m.imageKey ? '[分享照片]' : '')).filter(Boolean).join('；');
       summary = joined.length > 76 ? `${joined.slice(0, 76)}...` : (joined || '兩人聊了一會兒天。');
     }
@@ -924,7 +926,7 @@
     ui.selectMode = false;
     ui.rangeStart = null;
     ui.rangeEnd = null;
-    app.showToast('已整理成重要事件並存進記憶');
+    app.showToast(usedFallback ? '整理失敗，先把原句暫存起來了，可以在編輯器裡自己修改' : '已整理成重要事件並存進記憶');
 
     await renderChat(false);
     openMemoryEditor();
