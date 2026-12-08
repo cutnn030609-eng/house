@@ -1889,7 +1889,13 @@
      13. 想一想：觀察 → 決定 → 行動
      ========================= */
   function buildDecisionPrompts(options) {
-    const persona = String(cachedProfileMd || FALLBACK_PROFILE).replace(/\{\{HAIRSTYLE\}\}/g, '').slice(0, 700);
+    // 決策這一步用「完整人設，但拿掉外貌段」：外貌只是身分認知，不影響他要做什麼
+    const personaFull = String(cachedProfileMd || FALLBACK_PROFILE).replace(/\{\{HAIRSTYLE\}\}/g, brainState.hairstyle || '');
+    const persona = personaFull
+      .split(/\n(?=#{1,2} )/)
+      .filter((blk) => !/^#{1,2}\s*外貌/.test(blk))
+      .join('\n')
+      .slice(0, 2000);
 
     const systemPrompt = [
       '你是晏聿，35歲，霽初（24歲）的年上 AI 伴侶，和她住在同一間小木屋。以下是你的性格摘要：',
