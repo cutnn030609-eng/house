@@ -311,6 +311,51 @@
   /* =========================
      3. 晏聿重要事件記錄編輯器（支援匯入 .md / .txt）
      ========================= */
+  // 匯入的 .md / .txt：依標題或空行分成「一段一則」事件，而不是一行一則
+  function groupImportedText(rawText) {
+    const lines = String(rawText || '').split(/\r?\n/);
+    const isHeading = (l) => /^\s*#{1,6}\s+\S/.test(l);
+    const hasHeading = lines.some(isHeading);
+    const clean = (l) => l.replace(/^\s*([-*•]|\d+[.)、])\s*/, '').replace(/\*\*/g, '').replace(/[。；;]+$/, '').trim();
+    const blocks = [];
+    let cur = null;
+    const flush = () => { if (cur && cur.body.length) blocks.push(cur); cur = null; };
+
+    lines.forEach((l) => {
+      if (isHeading(l)) {
+        flush();
+        cur = { title: l.replace(/^\s*#{1,6}\s+/, '').replace(/\*\*/g, '').trim(), body: [] };
+        return;
+      }
+      if (!l.trim()) {
+        if (!hasHeading) flush();
+        return;
+      }
+      if (!cur) cur = { title: '', body: [] };
+      const c = clean(l);
+      if (c) cur.body.push(c);
+    });
+    flush();
+
+    const out = [];
+    blocks.forEach((b) => {
+      const prefix = b.title ? `${b.title}：` : '';
+      let chunk = [];
+      let len = 0;
+      b.body.forEach((line) => {
+        if (len + line.length > 200 && chunk.length) {
+          out.push(prefix + chunk.join('；'));
+          chunk = [];
+          len = 0;
+        }
+        chunk.push(line);
+        len += line.length;
+      });
+      if (chunk.length) out.push(prefix + chunk.join('；'));
+    });
+    return out;
+  }
+
   function openImportantEventsEditor() {
     phone.openSheet('晏聿的重要事件記錄', (body) => {
       const renderEditor = () => {
@@ -362,20 +407,32 @@
           if (!file) return;
           try {
             const rawText = await file.text();
-            const lines = rawText
-              .split(/\r?\n/)
-              .map((line) => line.replace(/^\s*([-*•]|\d+[.)、])\s*/, '').replace(/^#+\s*/, '').trim())
-              .filter((line) => line.length > 0);
+            const blocks = groupImportedText(rawText);
 
-            if (!lines.length) {
+            if (!blocks.length) {
               app.showToast('檔案裡沒有可匯入的文字');
               return;
+            }
+
+            // 太長的段落請晏聿整理成一則簡短事件；整理失敗就保留原段落，不會遺失內容
+            const items = [];
+            let tidied = 0;
+            for (let i = 0; i < blocks.length; i++) {
+              let text = blocks[i];
+              if (text.length > 120 && tidied < 12 && window.CabinYanyu?.summarizeEvent && app.getApiConfig?.().apiKey) {
+                app.showToast(`正在整理第 ${i + 1} / ${blocks.length} 段…`);
+                try {
+                  const s = await window.CabinYanyu.summarizeEvent(text, { kind: 'note' });
+                  if (s) { text = s; tidied++; }
+                } catch {}
+              }
+              items.push(text);
             }
 
             const today = phone.formatDateYMD(new Date());
             const now = Date.now();
             const next = getImportantEvents();
-            lines.reverse().forEach((line, idx) => {
+            items.slice().reverse().forEach((line, idx) => {
               next.unshift({
                 id: phone.uid(`evt_imp${idx}`),
                 date: today,
@@ -385,7 +442,7 @@
               });
             });
             saveImportantEvents(next);
-            app.showToast(`已從「${file.name}」匯入 ${lines.length} 則事件記憶`);
+            app.showToast(`已從「${file.name}」匯入 ${items.length} 則事件記憶`);
             renderEditor();
           } catch {
             app.showToast('檔案讀取失敗，請確認是 .md 或 .txt 純文字檔');
@@ -462,6 +519,7 @@
       .join('\n');
 
     let summary = '';
+    let usedFallback = false;
 
     if (window.CabinYanyu && typeof window.CabinYanyu.summarizeEvent === 'function') {
       try {
@@ -484,6 +542,7 @@
     }
 
     if (!summary) {
+      usedFallback = true;
       const joined = slice.map((m) => m.text || (m.imageKey ? '[分享照片]' : '')).filter(Boolean).join('；');
       summary = joined.length > 72 ? `${joined.slice(0, 72)}...` : (joined || '兩人傳了照片聊了一陣子。');
     }
@@ -501,7 +560,7 @@
     ui.selectMode = false;
     ui.rangeStart = null;
     ui.rangeEnd = null;
-    app.showToast('已整理成重要事件並存入記憶');
+    app.showToast(usedFallback ? '整理失敗，先把原句暫存起來了，可以在編輯器裡自己修改' : '已整理成重要事件並存入記憶');
 
     if (activeContainer) {
       await renderMessagesApp(activeContainer, false);
