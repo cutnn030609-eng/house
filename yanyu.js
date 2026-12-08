@@ -10,7 +10,8 @@
      ========================= */
   const STATE_KEY = 'cabin_yanyu_brain_state';
   const SETTINGS_KEY = 'cabin_yanyu_brain_settings';
-  const EVENTS_KEY = 'cabin_events';
+  const EVENTS_KEY = 'cabin_yanyu_events'; // 與 chat.js／phone_messages.js 共用的「重要事件記憶」
+  const LEGACY_EVENTS_KEY = 'cabin_events';   // 舊版 yanyu.js 讀寫錯的位置，啟動時會把裡面的內容併回來
   const CALENDAR_KEY = 'cabin_phone_calendar';
   const CABIN_MOVE_IN_DATE = '2026-12-07';
 
@@ -22,7 +23,7 @@
     '用素色髮圈低低束起的長馬尾'
   ];
 
-  // 24 小時自然生活作息（含上午／下午隨機自己出門走走）
+  // 24 小時自然生活作息（含上午／下午隨機自己出門與停留時長）
   const SCHEDULE_SLOTS = [
     {
       id: 'late_night',
@@ -55,6 +56,7 @@
       startH: 9.5, endH: 12.2,
       mode: 'home',
       awayChance: 0.35,
+      awayDurationMin: [50, 105],
       awayLocation: '市區處理工作與採買',
       awayActivity: '出門處理一點工作事務，順路繞去買屋裡缺的日用品。',
       location: '小木屋 · 書桌',
@@ -84,6 +86,7 @@
       startH: 14.5, endH: 17.5,
       mode: 'home',
       awayChance: 0.28,
+      awayDurationMin: [45, 95],
       awayLocation: '附近書店與巷口咖啡館',
       awayActivity: '在外面逛了一下書店、順便處理幾封信件，晚點就回木屋。',
       location: '小木屋 · 閱讀區',
@@ -150,7 +153,7 @@
   }
 
   /* =========================
-     3. 工具與狀態讀寫（含每日隨機睡覺／起床時間）
+     3. 工具與狀態讀寫（含每日隨機睡覺／起床與出門返回時間）
      ========================= */
   function pad2(n) {
     return String(n).padStart(2, '0');
@@ -192,27 +195,42 @@
     return min + Math.floor(Math.random() * (max - min + 1));
   }
 
-  // 每天隨機產生晏聿自己的睡覺時間（23:30~01:30）與起床時間（06:30~08:30）
-  function rollDailySleepWindow() {
+  function pickOne(arr) {
+    if (!Array.isArray(arr) || !arr.length) return '';
+    return arr[Math.floor(Math.random() * arr.length)];
+  }
+
+  // 睡眠只是「傾向」：每天（以中午為界）隨機一個「平常大約想睡的時間」與「平常大約醒來的時間」。
+  // 真正睡不睡由他自己決定；只有太晚了才會有保底。
+  function sleepAnchorKey(ts = Date.now()) {
+    return formatDateYMD(new Date(ts - 12 * 3600000));
+  }
+
+  function rollSleepPrefs() {
     return {
-      sleepStartMin: randomInt(23 * 60 + 30, 25 * 60 + 30), // 1410 ~ 1530
-      wakeMin: randomInt(6 * 60 + 30, 8 * 60 + 30)          // 390 ~ 510
+      bedtimePref: randomInt(23 * 60 + 30, 25 * 60 + 30), // 23:30 ~ 01:30（超過 1440 代表跨過午夜）
+      wakePref: randomInt(6 * 60 + 30, 8 * 60 + 30)       // 06:30 ~ 08:30
     };
   }
 
-  function isWithinYanyuSleepWindow(nowMin) {
-    const start = Number(brainState.sleepStartMin) || 1455; // 預設 00:15
-    const wake = Number(brainState.wakeMin) || 435;         // 預設 07:15
-    if (start >= 1440) {
-      const s = start - 1440;
-      return nowMin >= s && nowMin < wake;
-    }
-    return nowMin >= start || nowMin < wake;
+  // 把凌晨接在前一天晚上後面，方便比較「過了平常睡覺時間多久」
+  function nightMinutes(nowMin) {
+    return nowMin < 12 * 60 ? nowMin + 1440 : nowMin;
   }
 
   function ensureMilestoneMemory() {
     const raw = loadJSON(EVENTS_KEY, []);
     const list = Array.isArray(raw) ? raw : [];
+    // 一次性搬家：把舊位置的事件併回共用位置（依 id 或 日期+內容 去重）
+    const legacy = loadJSON(LEGACY_EVENTS_KEY, []);
+    if (Array.isArray(legacy) && legacy.length) {
+      legacy.forEach((e) => {
+        if (!e || !e.summary) return;
+        if (!list.some((x) => x && (x.id === e.id || (x.date === e.date && x.summary === e.summary)))) list.push(e);
+      });
+      saveJSON(LEGACY_EVENTS_KEY, []);
+      saveJSON(EVENTS_KEY, list.slice(0, 30));
+    }
     const exists = list.some((e) => e && e.date === CABIN_MOVE_IN_DATE && String(e.summary || '').includes('搬進'));
     if (!exists) {
       list.unshift({
@@ -241,65 +259,104 @@
     const raw = loadJSON(SETTINGS_KEY, {});
     return Object.assign(
       {
-        proactiveEnabled: true,
-        idleThresholdHours: 3,
-        calendarReminders: true,
-        contextualCues: true,
+        proactiveEnabled: true,   // 允許他自己想事情、主動行動
+        thinkIntervalMin: 25,     // 平均每隔幾分鐘「想一次」（也是 API 用量的主要旋鈕）
+        calendarReminders: true,  // 留意霽初的行事曆
         chatLengthMode: 'long',
-        autoSchedule: true,
-        quietHoursEnabled: true
+        autoSchedule: true,       // 允許他自己決定出門與睡覺
+        quietHoursEnabled: true,  // 深夜不主動傳手機訊息
+        offlineMode: false        // 不呼叫 API：只保留睡醒／回家等基本作息
       },
       raw && typeof raw === 'object' ? raw : {}
     );
   }
 
-  function loadBrainState() {
+  function applyRollovers(st) {
     const today = formatDateYMD();
+    if (st.dateKey !== today) {
+      st.dateKey = today;
+      st.hairstyle = HAIRSTYLES[Math.floor(Math.random() * HAIRSTYLES.length)];
+      st.triggeredToday = {};
+      st.timeline = [];
+      st.outingsToday = 0;
+    }
+    const anchor = sleepAnchorKey();
+    if (st.sleepAnchor !== anchor || !st.bedtimePref || !st.wakePref) {
+      const r = rollSleepPrefs();
+      st.sleepAnchor = anchor;
+      st.bedtimePref = r.bedtimePref;
+      st.wakePref = r.wakePref;
+    }
+    if (!st.triggeredToday || typeof st.triggeredToday !== 'object') st.triggeredToday = {};
+    ['pendingEvents', 'recentEvents', 'lifeLog', 'pendingReplies', 'pendingBookReplies', 'pendingActions', 'thoughtLog', 'openings', 'timeline']
+      .forEach((k) => { if (!Array.isArray(st[k])) st[k] = []; });
+    return st;
+  }
+
+  function loadBrainState() {
     const now = Date.now();
     const raw = loadJSON(STATE_KEY, {});
-    const rolled = rollDailySleepWindow();
     const st = Object.assign(
       {
-        dateKey: today,
+        dateKey: '',
+        sleepAnchor: '',
         hairstyle: HAIRSTYLES[0],
-        sleepStartMin: rolled.sleepStartMin,
-        wakeMin: rolled.wakeMin,
+        bedtimePref: 0,
+        wakePref: 0,
         mood: '溫柔沉穩',
         thought: '屋裡很安靜，隨時都在留意你這邊的動靜。',
         lastSlotId: '',
-        manualModeOverride: null,
         lastUserInteractionAt: now,
         lastProactiveAt: 0,
         lastDeskNoteAt: 0,
+        lastThinkAt: 0,
+        nextThinkAt: 0,
+        activityAt: 0,
+        // 外出
+        awayDest: '',
+        awaySinceAt: 0,
+        plannedReturnAt: 0,
+        lastReturnedAt: 0,
         lastDepartedAt: 0,
-        pendingDeskReply: '',
+        outingsToday: 0,
+        // 睡醒
+        sleepDepth: '',
+        sleptAt: 0,
+        lastWokeAt: 0,
+        halfAwakeUntil: 0,
+        wokenByCallAt: 0,
+        manualHoldUntil: 0,
+        lastJichuSleepAt: 0,
+        lastSeenJichuMode: '',
+        // 睡覺時錯過的東西
         pendingUnreadPhoneMsg: '',
         pendingMissedVideoCall: '',
+        // 佇列與記憶
+        pendingEvents: [],
+        recentEvents: [],
+        lifeLog: [],
+        pendingReplies: [],
+        pendingBookReplies: [],
+        pendingActions: [],
+        readingBook: null,
+        thoughtLog: [],
+        openings: [],
+        lastExpenseChangeAt: 0,
         triggeredToday: {},
         timeline: []
       },
       raw && typeof raw === 'object' ? raw : {}
     );
-
-    if (st.dateKey !== today) {
-      const nextRoll = rollDailySleepWindow();
-      st.dateKey = today;
-      st.hairstyle = HAIRSTYLES[Math.floor(Math.random() * HAIRSTYLES.length)];
-      st.sleepStartMin = nextRoll.sleepStartMin;
-      st.wakeMin = nextRoll.wakeMin;
-      st.manualModeOverride = null;
-      st.triggeredToday = {};
-      st.timeline = [];
-    }
     if (!st.lastUserInteractionAt) st.lastUserInteractionAt = now;
-    if (!st.triggeredToday || typeof st.triggeredToday !== 'object') st.triggeredToday = {};
-    return st;
+    return applyRollovers(st);
   }
 
   ensureMilestoneMemory();
   let settings = loadSettings();
   let brainState = loadBrainState();
-  let isProactiveRunning = false;
+  let thinking = false;
+  let tickRunning = false;
+  let busyReplies = false;
 
   function saveSettings() {
     saveJSON(SETTINGS_KEY, settings);
@@ -432,26 +489,17 @@
     }
 
     if (stateTarget === 'SLEEP') {
-      brainState.manualModeOverride = 'sleeping_until_wake';
-      app.setYanyuPresence({
-        mode: 'sleeping',
-        location: '小木屋 · 房間',
-        activity: '在房間裡躺下來休息睡覺了。'
-      });
-      pushTimeline('決定回房間睡覺休息', '睡覺');
-      saveBrainState();
+      setSleeping({ activity: '在房間裡躺下來休息睡覺了。', reason: '和霽初聊完後決定回房間睡覺' });
     } else if (stateTarget === 'WAKE') {
-      brainState.manualModeOverride = 'home';
-      app.setYanyuPresence({
-        mode: 'home',
+      setAwake({
         location: moveTarget === '客廳' ? '小木屋 · 客廳' : '小木屋 · 房間',
-        activity: '醒過來了，正陪著霽初說話。'
+        activity: '醒過來了，正陪著霽初說話。',
+        reason: '被霽初叫醒，起來陪她說話'
       });
-      pushTimeline('醒過來陪霽初說話', '起床');
-      saveBrainState();
     }
 
     if (moveTarget === '客廳' && stateTarget !== 'SLEEP') {
+      brainState.thought = '走到客廳陪著你，屋裡安靜不少。';
       app.setYanyuPresence({
         mode: 'home',
         location: '小木屋 · 客廳',
@@ -460,6 +508,7 @@
       pushTimeline('從房間走到客廳陪霽初', '移動');
     } else if (moveTarget === '房間') {
       if (stateTarget !== 'SLEEP') {
+        brainState.thought = '陪著一起回到房間裡了。';
         app.setYanyuPresence({
           mode: 'home',
           location: '小木屋 · 房間',
@@ -474,7 +523,7 @@
   }
 
   /* =========================
-     7. 全屋即時世界狀態快照（含今日作息時間軸＋雙向訊息/聊天記憶）
+     7. 全屋即時世界狀態快照（先定位與時間，再依焦點整理脈絡）
      ========================= */
   function getRecentInPersonChatLines(limit = 6) {
     try {
@@ -493,7 +542,97 @@
     }
   }
 
-  function collectWorldSnapshot(extraSceneCtx = null) {
+  /* =========================
+     7a. 統一時間線：手機訊息與當面聊天合併成「同一份記憶」
+     儲存仍然分開，但他讀到的是按時間排好、標明時間與管道的同一條線
+     ========================= */
+  function fmtWhen(ts) {
+    const d = new Date(ts);
+    const now = new Date();
+    const dayDiff = Math.round(
+      (new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000
+    );
+    const hm = formatTimeHM(ts);
+    const early = d.getHours() < 5;
+    if (dayDiff <= 0) return `今天${early ? '凌晨' : ''} ${hm}`;
+    if (dayDiff === 1) return `${early ? '昨天凌晨' : (d.getHours() >= 18 ? '昨晚' : '昨天')} ${hm}`;
+    if (dayDiff === 2) return `前天 ${hm}`;
+    return `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${hm}`;
+  }
+
+  // 太長的話取頭尾：開頭給語氣，結尾通常才有結論（例如「我們去睡吧」）
+  function squeezeText(raw, max) {
+    const t = String(raw || '').replace(/\s+/g, ' ').trim();
+    if (t.length <= max) return t;
+    const head = Math.floor(max * 0.4);
+    const tail = max - head - 1;
+    return `${t.slice(0, head)}…${t.slice(-tail)}`;
+  }
+
+  function buildUnifiedTimelineLines({ limit = 18, recentMax = 200, olderMax = 100 } = {}) {
+    const items = [];
+    let chatList = [];
+    let phoneList = [];
+    try {
+      chatList = window.CabinChat?.getHistory ? window.CabinChat.getHistory(limit + 6)
+        : (window.CabinChat?.getRecentMessages ? window.CabinChat.getRecentMessages(limit + 6) : []);
+    } catch {}
+    try {
+      phoneList = window.CabinPhone?.getRecentMessages ? window.CabinPhone.getRecentMessages(limit + 6) : [];
+    } catch {}
+
+    (Array.isArray(chatList) ? chatList : []).forEach((m) => {
+      if (!m || m.id === 'ch_welcome' || (!m.text && !m.imageKey)) return;
+      items.push({ t: Number(m.time || m.createdAt) || 0, ch: '當面', me: m.sender === 'me', text: m.text, img: Boolean(m.imageKey) });
+    });
+    (Array.isArray(phoneList) ? phoneList : []).forEach((m) => {
+      if (!m || m.id === 'msg_init_welcome' || (!m.text && !m.imageKey)) return;
+      items.push({ t: Number(m.time || m.createdAt) || 0, ch: '手機', me: m.sender === 'me', text: m.text, img: Boolean(m.imageKey) });
+    });
+
+    items.sort((a, b) => a.t - b.t);
+    const picked = items.slice(-limit);
+    const lines = [];
+    picked.forEach((it, idx) => {
+      if (idx > 0 && it.t - picked[idx - 1].t > 3 * 3600000) {
+        lines.push(`— 隔了 ${fmtAgo(it.t - picked[idx - 1].t)} —`);
+      }
+      const isRecent = idx >= picked.length - 4;
+      const body = squeezeText(it.text, isRecent ? recentMax : olderMax);
+      lines.push(`[${fmtWhen(it.t)}·${it.ch}] ${it.me ? '霽初' : '你'}：${it.img ? '[照片] ' : ''}${body}`);
+    });
+    if (picked.length) {
+      const gap = Date.now() - picked[picked.length - 1].t;
+      if (gap > 30 * 60000) lines.push(`— 之後到現在又過了 ${fmtAgo(gap)} —`);
+    }
+    return lines;
+  }
+
+  // 重要的狀態變化（回家、出門、睡、醒）保留 48 小時，不會因為換日或聊天被截掉而忘記
+  function logLife(text) {
+    if (!text) return;
+    const now = Date.now();
+    const list = Array.isArray(brainState.lifeLog) ? brainState.lifeLog : [];
+    brainState.lifeLog = [...list, { at: now, text: String(text) }].filter((e) => e.at >= now - 48 * 3600000).slice(-14);
+    saveBrainState();
+  }
+
+  function getLifeLogLines(limit = 8) {
+    return (Array.isArray(brainState.lifeLog) ? brainState.lifeLog : [])
+      .slice(-limit)
+      .map((e) => `${fmtWhen(e.at)} ${e.text}`);
+  }
+
+  function getTodayScheduleEvents(dateStr = formatDateYMD()) {
+    const calList = loadJSON(CALENDAR_KEY, []);
+    if (!Array.isArray(calList)) return [];
+    return calList
+      .filter((e) => e && e.date === dateStr)
+      .sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')));
+  }
+
+  function collectWorldSnapshot(extraSceneCtx = null, opts = {}) {
+    const compact = Boolean(opts && opts.compact);
     const env = app.getEnvState ? app.getEnvState() : { effectiveTime: 'afternoon', weather: 'clear', lampOn: false, minutes: 900 };
     const presence = app.getPresence ? app.getPresence() : { jichu: { mode: 'home', location: '小木屋 · 客廳' }, yanyu: { mode: 'home', location: '小木屋 · 客廳', activity: '' } };
     const timeMap = { morning: '清晨', afternoon: '午後', dusk: '黃昏', night: '深夜' };
@@ -502,122 +641,133 @@
     const todayStr = formatDateYMD();
     const hh = pad2(Math.floor(((env.minutes || 0) % 1440) / 60));
     const mm = pad2(Math.floor((env.minutes || 0) % 60));
+    const jMode = presence.jichu?.mode || 'home';
+    const yMode = presence.yanyu?.mode || 'home';
 
+    // 第一步：先定錨現在時間、環境與雙方位置／狀態
     const lines = [
-      '【目前環境與位置】',
+      '【第一步：現在時間、環境與雙方位置】',
       `時間：${todayStr} ${hh}:${mm}（${timeMap[env.effectiveTime] || '午後'}），窗外天氣：${weatherMap[env.weather] || '晴朗'}，客廳暖燈：${env.lampOn ? '開著' : '關著'}。`,
-      `霽初位置：${presence.jichu?.location || '小木屋 · 客廳'}（狀態：${presence.jichu?.mode || 'home'}）。`,
-      `晏聿位置：${presence.yanyu?.location || '小木屋 · 客廳'}（狀態：${presence.yanyu?.mode || 'home'}，剛才在做：${presence.yanyu?.activity || '待在屋裡'}，目前心情：${brainState.mood}）。`
+      `你的位置與狀態：${presence.yanyu?.location || '小木屋 · 客廳'}（狀態：${yMode}，剛才在做：${presence.yanyu?.activity || '待在屋裡'}，目前心情：${brainState.mood}）。`,
+      `霽初的位置與狀態：${presence.jichu?.location || '小木屋 · 客廳'}（狀態：${jMode}）。`
     ];
 
-    if (Array.isArray(brainState.timeline) && brainState.timeline.length) {
-      const tlStr = brainState.timeline
-        .slice(0, 8)
-        .map((t) => `${t.hm} [${t.tag}] ${t.text}`)
-        .join('；');
-      lines.push(`你今天的作息與動態紀錄：${tlStr}。`);
-    }
-
-    const anniv = getAnniversaryNotice(todayStr);
-    if (anniv) {
-      lines.push(`今日紀念日提示：${anniv}`);
-    }
-
     if (extraSceneCtx && extraSceneCtx.sceneLabel) {
-      lines.push(`當前互動場景：${extraSceneCtx.sceneLabel}${extraSceneCtx.activity ? `（正在：${extraSceneCtx.activity}）` : ''}。`);
+      lines.push(`當前互動管道／場景：${extraSceneCtx.sceneLabel}${extraSceneCtx.activity ? `（正在：${extraSceneCtx.activity}）` : ''}。`);
     }
 
     if (window.CabinReading?.isActive && window.CabinReading.isActive()) {
-      lines.push(`閱讀區狀態：正在沙發閱讀區一起「${window.CabinReading.getActivity()}」。`);
+      lines.push(`目前正在沙發閱讀區一起「${window.CabinReading.getActivity()}」。`);
     }
     if (window.CabinDate?.isOnDate && window.CabinDate.isOnDate()) {
-      lines.push(`約會狀態：你們正在「${window.CabinDate.getDestination()}」約會。`);
+      lines.push(`目前正在「${window.CabinDate.getDestination()}」約會。`);
     }
     if (window.CabinOutside?.isOutside && window.CabinOutside.isOutside()) {
-      lines.push(`霽初獨自外出中：去了「${window.CabinOutside.getDestination()}」。`);
+      lines.push(`霽初目前獨自出門去了「${window.CabinOutside.getDestination()}」。`);
     }
+
+    // 剛剛發生的事（只是事實，沒有任何「該怎麼反應」的指示）與他對自己現況的自知
+    const evLines = getRecentEventLines();
+    if (evLines.length) lines.push(`\n【剛剛發生的事】\n${evLines.join('\n')}`);
+    const ownLines = getOwnLifeLines();
+    if (ownLines.length) lines.push(`\n【你自己的近況】\n${ownLines.join('\n')}`);
+
+    // 第二步：依當下焦點整理其他變動與生活細節
+    const focusLines = [];
+
+    const anniv = getAnniversaryNotice(todayStr);
+    if (anniv) {
+      focusLines.push(`紀念日：${anniv}`);
+    }
+
+    try {
+      const todayEvts = getTodayScheduleEvents(todayStr);
+      if (todayEvts.length) {
+        const evStr = todayEvts
+          .map((e) => `${e.time ? (e.endTime ? `${e.time}-${e.endTime}` : e.time) : '全天'} ${e.title}${e.note ? `(${e.note})` : ''}`)
+          .join('；');
+        focusLines.push(`霽初今天的行事曆：${evStr}。`);
+      }
+    } catch {}
 
     try {
       if (window.CabinBedroom?.getJellyfishState) {
         const j = window.CabinBedroom.getJellyfishState();
-        if (j) lines.push(`寵物水母狀態：${j.isHungry ? '肚子餓了還沒餵蝦卵' : '吃飽在發光缸裡慢慢飄'}。`);
+        if (j?.isHungry) {
+          focusLines.push('房間水母目前肚子餓了還沒餵蝦卵。');
+        }
       }
       if (window.CabinBedroom?.getSleepSummary) {
         const sl = window.CabinBedroom.getSleepSummary();
-        if (sl) lines.push(`睡眠紀錄：${typeof sl === 'string' ? sl : JSON.stringify(sl)}`);
-      }
-    } catch {}
-
-    try {
-      const calList = loadJSON(CALENDAR_KEY, []);
-      if (Array.isArray(calList) && calList.length) {
-        const todayEvts = calList
-          .filter((e) => e.date === todayStr)
-          .sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')));
-        if (todayEvts.length) {
-          const evStr = todayEvts
-            .map((e) => `${e.time ? (e.endTime ? `${e.time}-${e.endTime}` : e.time) : '全天'} ${e.title}${e.note ? `(${e.note})` : ''}`)
-            .join('；');
-          lines.push(`霽初今天的行事曆：${evStr}。`);
-        }
-      }
-      if (window.CabinPhone?.getExpenseStats) {
-        const exp = window.CabinPhone.getExpenseStats();
-        if (exp && (exp.totalExpense > 0 || exp.totalIncome > 0)) {
-          lines.push(`本月收支：收入 $${exp.totalIncome}、支出 $${exp.totalExpense}（剩餘 $${exp.remaining}，食費 $${exp.byCat?.食費 || 0}、娛樂 $${exp.byCat?.娛樂 || 0}）。`);
-        }
-      }
-      const lastEar = loadJSON('cabin_phone_earring_last', null);
-      if (lastEar && lastEar.pickedAt && (Date.now() - lastEar.pickedAt) < 86400000) {
-        lines.push(`今天挑的耳環：${lastEar.name ? `「${lastEar.name}」` : '已經挑好今天要戴的耳環了'}。`);
-      }
-    } catch {}
-
-    try {
-      if (window.CabinBookshelf?.getSummaryForYanyu) {
-        const bs = window.CabinBookshelf.getSummaryForYanyu();
-        const readingTitles = (bs.reading || []).map((b) => `《${b.title}》${b.progress ? `(${b.progress})` : ''}`).join('、');
-        const recentBs = (bs.recentActivities || []).slice(0, 3).map((a) => a.detail).join('；');
-        if (readingTitles) lines.push(`書櫃正在看的書：${readingTitles}。`);
-        if (recentBs) lines.push(`書櫃最近動靜：${recentBs}。`);
+        if (sl) focusLines.push(`睡眠紀錄：${typeof sl === 'string' ? sl : JSON.stringify(sl)}`);
       }
     } catch {}
 
     try {
       if (window.CabinDesk?.getSummaryForYanyu) {
         const dk = window.CabinDesk.getSummaryForYanyu();
-        const jItems = (dk.deskItems || []).filter((x) => x.owner === 'jichu').slice(0, 3).map((x) => x.name).join('、');
+        const unnoticed = dk?.unnoticedJichuItems || [];
+        if (unnoticed.length) {
+          focusLines.push(`書桌上有霽初剛放還沒被你發現的東西：${unnoticed.map((x) => x.name).join('、')}。`);
+        }
         const lastNote = (dk.recentNotes || [])[0];
-        if (jItems) lines.push(`霽初放在你書桌上的東西：${jItems}。`);
-        if (lastNote) {
-          lines.push(`書桌最新紙條（${lastNote.author === 'yanyu' ? '你留的' : '霽初留的'}）：「${lastNote.text.slice(0, 50)}」。`);
+        if (lastNote && lastNote.author === 'jichu') {
+          focusLines.push(`霽初最新留的書桌紙條：「${lastNote.text.slice(0, 50)}」。`);
         }
       }
     } catch {}
 
-    // 雙向記憶同步：當面聊天讀手機訊息；手機訊息讀當面聊天
     try {
-      if (extraSceneCtx?.sceneLabel === '手機訊息') {
-        const chatLines = getRecentInPersonChatLines(6);
-        if (chatLines.length) {
-          lines.push(`\n【最近當面聊天對話（出門前或剛才在屋裡聊過的事，傳訊時可自然記得，不用刻意複誦）】\n${chatLines.join('\n')}`);
-        }
-      } else {
-        const recentPhoneMsgs = window.CabinPhone?.getRecentMessages
-          ? window.CabinPhone.getRecentMessages(6)
-          : [];
-        const msgLines = recentPhoneMsgs
-          .filter((m) => m && m.id !== 'msg_init_welcome' && (m.text || m.imageKey))
-          .map((m) => `${m.sender === 'me' ? '霽初' : '你'}：${m.imageKey ? '[照片] ' : ''}${String(m.text || '').slice(0, 80)}`);
-        if (msgLines.length) {
-          lines.push(`\n【最近手機訊息對話（回家或當面說話時可自然接著聊，不用刻意複誦）】\n${msgLines.join('\n')}`);
+      if (window.CabinBookshelf?.getSummaryForYanyu) {
+        const bs = window.CabinBookshelf.getSummaryForYanyu();
+        const recentBs = (bs.recentActivities || []).slice(0, 2).map((a) => a.detail).join('；');
+        if (recentBs) focusLines.push(`書櫃近期動靜：${recentBs}。`);
+      }
+    } catch {}
+
+    try {
+      if (window.CabinPhone?.getExpenseStats && Date.now() - (brainState.lastExpenseChangeAt || 0) < 3 * 3600000) {
+        const exp = window.CabinPhone.getExpenseStats();
+        if (exp && (exp.totalExpense > 0 || exp.totalIncome > 0)) {
+          focusLines.push(`本月收支參考：收入 $${exp.totalIncome}、支出 $${exp.totalExpense}（剩餘 $${exp.remaining}）。`);
         }
       }
+      const lastEar = loadJSON('cabin_phone_earring_last', null);
+      if (lastEar && lastEar.pickedAt && (Date.now() - lastEar.pickedAt) < 86400000 && lastEar.name) {
+        focusLines.push(`今天挑的耳環：「${lastEar.name}」。`);
+      }
+    } catch {}
+
+    if (Array.isArray(brainState.timeline) && brainState.timeline.length) {
+      const tlStr = brainState.timeline
+        .slice(0, 6)
+        .map((t) => `${t.hm} [${t.tag}] ${t.text}`)
+        .join('；');
+      focusLines.push(`今日動態紀錄：${tlStr}。`);
+    }
+
+    if (focusLines.length) {
+      lines.push(`\n【第二步：相關生活變動與背景（只挑與當下自然相關的說，不必逐條點名）】\n${focusLines.join('\n')}`);
+    }
+
+    // 手機訊息與當面聊天合併成同一條時間線（不論在哪個管道，他看到的是同一份記憶）
+    try {
+      const phoneScene = extraSceneCtx?.sceneLabel === '手機訊息';
+      const talk = buildUnifiedTimelineLines({
+        limit: compact ? 8 : 18,
+        recentMax: compact ? 120 : (phoneScene ? 160 : 360),
+        olderMax: compact ? 70 : 100
+      });
+      if (talk.length) {
+        lines.push(`\n【你們最近的對話（手機訊息與當面聊天合併，按時間排列；以時間較晚的為準。較早說過的「我要回家了」「我要睡了」之類，若後面已有互動，就視為已經發生，不要再追問）】\n${talk.join('\n')}`);
+      }
+      const lifeLines = getLifeLogLines(compact ? 5 : 8);
+      if (lifeLines.length) lines.push(`\n【最近一兩天的重要變化（以時間較晚的為準）】\n${lifeLines.join('\n')}`);
     } catch {}
 
     const events = loadJSON(EVENTS_KEY, []);
     if (Array.isArray(events) && events.length) {
-      const memStr = events.slice(0, 12).map((e) => `- ${e.date || ''}：${e.summary}`).join('\n');
+      const memStr = events.slice(0, compact ? 3 : 12).map((e) => `- ${e.date || ''}：${e.summary}`).join('\n');
       lines.push(`\n【兩人共同的重要事件記憶（平時不刻意翻找提及，只在聊起、問起或紀念日時自然呼應）】\n${memStr}`);
     }
 
@@ -625,21 +775,46 @@
   }
 
   /* =========================
-     8. 統一 AI 呼叫層（支援純文字＋圖片辨識）
+     8. 離線備援 & 統一 AI 呼叫層
      ========================= */
-  async function callBrainAI({ systemPrompt, messages, imageDataUrl = '', temperature = 0.86 }) {
+  // 離線時只給最中性的短句，不演任何場景（避免每次都是同一套寫死的劇情）
+  function buildOfflineReply({ kind = 'chat', text = '', sceneContext = null } = {}) {
+    const p = app.getPresence ? app.getPresence() : null;
+    const yMode = p?.yanyu?.mode || 'home';
+    const cleanText = String(text || '');
+
+    if (kind === 'chat' || kind === 'phone') {
+      if (yMode === 'sleeping' && kind === 'chat') {
+        if (/叫醒|起床|醒了|醒醒/.test(cleanText)) return '嗯……醒了，怎麼了？\n\n[STATE:WAKE]';
+        return '……唔，晚點再說……';
+      }
+      if (/去睡覺|要睡了|我們睡吧|回房間睡|晚安/.test(cleanText) && kind === 'chat' && isInsideCabinSpace(sceneContext)) {
+        return '好，那我們一起回房間休息吧。\n\n[MOVE:房間]';
+      }
+      return pickOne(['嗯，我在聽。', '你說，我聽著。', '收到了。']);
+    }
+    if (kind === 'earring') return '很適合你。';
+    if (kind === 'expense') return '帳記得很清楚，辛苦了。';
+    return '';
+  }
+
+  async function callBrainAI({ systemPrompt, messages, imageDataUrl = '', temperature = 0.86, offlineCtx = null, json = false }) {
+    if (settings.offlineMode) {
+      return buildOfflineReply(offlineCtx || { kind: 'chat' });
+    }
+
     await loadProfileMd();
     const cfg = app.getApiConfig ? app.getApiConfig() : {};
     if (!cfg || !cfg.apiKey) {
       throw new Error('NO_API_KEY');
     }
 
-    if (!imageDataUrl) {
+    if (!imageDataUrl && !json) {
       return await app.callAI({ systemPrompt, messages, temperature });
     }
 
     if (cfg.provider === 'gemini') {
-      const match = imageDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+      const match = imageDataUrl ? imageDataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/) : null;
       const mimeType = match ? match[1] : 'image/jpeg';
       const base64Data = match ? match[2] : '';
 
@@ -653,6 +828,9 @@
         return { role: m.role === 'assistant' ? 'model' : 'user', parts };
       });
 
+      const generationConfig = { temperature };
+      if (json) generationConfig.responseMimeType = 'application/json';
+
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
       const res = await fetch(url, {
         method: 'POST',
@@ -660,42 +838,42 @@
         body: JSON.stringify({
           system_instruction: { parts: [{ text: systemPrompt }] },
           contents,
-          generationConfig: { temperature }
+          generationConfig
         })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
       return (data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '').trim();
-    } else {
-      const endpoint = `${(cfg.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '')}/chat/completions`;
-      const fullMessages = [{ role: 'system', content: systemPrompt }];
-      messages.forEach((m, idx) => {
-        const isLastUser = idx === messages.length - 1 && m.role === 'user';
-        if (isLastUser && imageDataUrl) {
-          fullMessages.push({
-            role: 'user',
-            content: [
-              { type: 'text', text: String(m.content || '（給你看這張照片）') },
-              { type: 'image_url', image_url: { url: imageDataUrl } }
-            ]
-          });
-        } else {
-          fullMessages.push({ role: m.role, content: String(m.content || '') });
-        }
-      });
-
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${cfg.apiKey}`
-        },
-        body: JSON.stringify({ model: cfg.model, messages: fullMessages, temperature })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
-      return (data?.choices?.[0]?.message?.content || '').trim();
     }
+
+    const endpoint = `${(cfg.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '')}/chat/completions`;
+    const fullMessages = [{ role: 'system', content: systemPrompt }];
+    messages.forEach((m, idx) => {
+      const isLastUser = idx === messages.length - 1 && m.role === 'user';
+      if (isLastUser && imageDataUrl) {
+        fullMessages.push({
+          role: 'user',
+          content: [
+            { type: 'text', text: String(m.content || '（給你看這張照片）') },
+            { type: 'image_url', image_url: { url: imageDataUrl } }
+          ]
+        });
+      } else {
+        fullMessages.push({ role: m.role, content: String(m.content || '') });
+      }
+    });
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${cfg.apiKey}`
+      },
+      body: JSON.stringify({ model: cfg.model, messages: fullMessages, temperature })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+    return (data?.choices?.[0]?.message?.content || '').trim();
   }
 
   /* =========================
@@ -705,7 +883,9 @@
 
   async function replyToInPersonChat({ text = '', imageDataUrl = '', history = [], sceneContext = null } = {}) {
     touchUserInteraction();
-    await loadProfileMd();
+    if (!settings.offlineMode) {
+      await loadProfileMd();
+    }
 
     const p = app.getPresence ? app.getPresence() : null;
     const yMode = p?.yanyu?.mode || 'home';
@@ -730,26 +910,28 @@
       collectWorldSnapshot(sceneContext),
       extraStateRule ? `\n${extraStateRule}` : '',
       '',
-      '【補充提醒】請自然承接眼前場景、天氣、時間與她的語氣；若歷史對話的時間與現在隔了一段時間或場景已切換，請務必以【目前環境與位置】的現在時間與狀態為準，不要沿用幾小時前還在睡覺或舊場景的劇情。重要事件記憶只在她提起、問起或紀念日時自然帶出，平時不刻意主動搬出來說。'
+      '【補充提醒】請自然承接眼前場景、天氣、時間與她的語氣；若歷史對話的時間與現在隔了一段時間或場景已切換，請務必以【第一步：現在時間、環境與雙方位置】的現在時間與狀態為準，不要沿用幾小時前還在睡覺或舊場景的劇情。重要事件記憶只在她提起、問起或紀念日時自然帶出，平時不刻意主動搬出來說。'
     ].join('\n');
 
-    const recent = (Array.isArray(history) ? history : []).slice(-14).map((m) => {
-      const tag = `[${formatTimeHM(m.time)} · ${m.scene || '屋裡'}]`;
-      const body = [m.imageKey ? '[遞給他看了一張照片]' : '', m.text || ''].filter(Boolean).join(' ');
-      return {
-        role: m.sender === 'me' ? 'user' : 'assistant',
-        content: `${tag} ${body}`
-      };
-    });
-    if (!recent.length) {
-      recent.push({ role: 'user', content: text || '（把照片遞給你看看）' });
-    }
+    const incomingChat = [imageDataUrl ? '[遞給他看了一張照片]' : '', text || ''].filter(Boolean).join(' ');
+    const recent = [{
+      role: 'user',
+      content: `【霽初剛剛（${formatTimeHM()} · ${sceneContext?.sceneLabel || '屋裡'}）對你說】${incomingChat || '（把照片遞給你看看）'}\n請只承接這一句；先前的對話（包含手機訊息）都在上面的時間線裡，以時間較晚的為準。`
+    }];
 
     try {
-      const rawReply = await callBrainAI({ systemPrompt, messages: recent, imageDataUrl, temperature: 0.88 });
+      const rawReply = await callBrainAI({
+        systemPrompt,
+        messages: recent,
+        imageDataUrl,
+        temperature: 0.88,
+        offlineCtx: { kind: 'chat', text, hasImage: Boolean(imageDataUrl), sceneContext }
+      });
       if (rawReply) {
         const cleanReply = parseAndApplyDirectives(rawReply, text);
-        brainState.thought = `剛在${sceneContext?.sceneLabel || '屋裡'}和霽初說了會兒話。`;
+        brainState.thought = yMode === 'away' && !onDate
+          ? `還在「${yLoc}」外面，希望她有看到屋裡留下的靜謐。`
+          : `剛在${sceneContext?.sceneLabel || '屋裡'}和霽初說了會兒話。`;
         saveBrainState();
         return cleanReply;
       }
@@ -762,32 +944,31 @@
 
   async function replyToPhoneMessage({ text = '', hasImage = false, history = [] } = {}) {
     touchUserInteraction();
-    await loadProfileMd();
+    if (!settings.offlineMode) {
+      await loadProfileMd();
+    }
 
     const p = app.getPresence ? app.getPresence() : null;
     const isSleeping = p?.yanyu?.mode === 'sleeping';
     let wokeUpByMsg = false;
 
     if (isSleeping) {
-      // 睡覺時預設不秒回，僅 15% 機率被訊息震動吵醒
-      if (Math.random() >= 0.15) {
-        brainState.pendingUnreadPhoneMsg = text || (hasImage ? '[傳了一張照片]' : '傳了訊息');
+      const chance = ({ light: 0.35, medium: 0.15, deep: 0.04 })[brainState.sleepDepth] ?? 0.15;
+      if (Math.random() >= chance) {
+        brainState.pendingUnreadPhoneMsg = String(text || '（傳來一張圖片）').slice(0, 80);
         saveBrainState();
         return '';
       }
-      wokeUpByMsg = true;
-      brainState.manualModeOverride = 'home';
-      app.setYanyuPresence({
-        mode: 'home',
+      setAwake({
         location: '小木屋 · 房間',
-        activity: '剛被手機訊息震動吵醒，正靠在床頭看手機。'
+        activity: '剛被手機訊息震動吵醒，正靠在床頭看手機。',
+        reason: '被手機訊息震動吵醒',
+        halfAwakeMin: [15, 35]
       });
-      pushTimeline('被霽初的手機訊息吵醒了', '起床');
-      saveBrainState();
     }
 
     let imageDataUrl = '';
-    if (hasImage && window.CabinPhone && typeof window.CabinPhone.getImageAsset === 'function') {
+    if (!settings.offlineMode && hasImage && window.CabinPhone && typeof window.CabinPhone.getImageAsset === 'function') {
       const last = Array.isArray(history) ? history[history.length - 1] : null;
       if (last && last.imageKey) {
         try { imageDataUrl = await window.CabinPhone.getImageAsset(last.imageKey); } catch {}
@@ -810,13 +991,21 @@
       collectWorldSnapshot({ sceneLabel: '手機訊息' })
     ].filter(Boolean).join('\n');
 
-    const recent = (Array.isArray(history) ? history : []).slice(-14).map((m) => ({
-      role: m.sender === 'me' ? 'user' : 'assistant',
-      content: [m.imageKey ? '[傳了一張照片]' : '', m.text || ''].filter(Boolean).join(' ')
-    }));
+    const lastIncoming = Array.isArray(history) && history.length ? history[history.length - 1] : null;
+    const incomingText = [hasImage || lastIncoming?.imageKey ? '[傳了一張照片]' : '', text || lastIncoming?.text || ''].filter(Boolean).join(' ');
+    const recent = [{
+      role: 'user',
+      content: `【霽初剛剛（${formatTimeHM()}）用手機傳來這則訊息】${incomingText || '（傳來一則訊息）'}\n請只回應這一則新訊息；先前的對話都在上面的時間線裡，以時間較晚的為準。`
+    }];
 
     try {
-      const reply = await callBrainAI({ systemPrompt, messages: recent, imageDataUrl, temperature: 0.86 });
+      const reply = await callBrainAI({
+        systemPrompt,
+        messages: recent,
+        imageDataUrl,
+        temperature: 0.86,
+        offlineCtx: { kind: 'phone', text, hasImage }
+      });
       if (reply) {
         brainState.thought = '剛剛回完你的手機訊息。';
         saveBrainState();
@@ -831,32 +1020,45 @@
       : '收到訊息了，等設定裡填好 API Key 我就能直接陪你聊。';
   }
 
-  // 撥打視訊時檢查晏聿狀態（睡覺時 70% 機率沒接，醒來會主動問）
+  // 撥打視訊：接不接取決於他此刻的狀態（睡得多沉、人在不在外面），而不是固定機率
+  // 注意：phone_video.js 目前是同步呼叫這個函式，所以這裡不能等 AI，只能用他已有的狀態判斷
   function attemptVideoCall() {
     const p = app.getPresence ? app.getPresence() : null;
-    if (p?.yanyu?.mode === 'sleeping') {
-      if (Math.random() < 0.7) {
-        const nowHM = formatTimeHM();
-        brainState.pendingMissedVideoCall = nowHM;
-        pushTimeline(`霽初打了視訊，但你還在睡覺沒接到`, '未接視訊');
-        saveBrainState();
-        return { accepted: false, reason: 'sleeping', message: '響了幾聲沒人接……他好像還在睡覺。' };
+    const yMode = p?.yanyu?.mode || 'home';
+    const now = Date.now();
+
+    if (yMode === 'sleeping') {
+      const chance = ({ light: 0.5, medium: 0.25, deep: 0.08 })[brainState.sleepDepth] ?? 0.25;
+      if (Math.random() < chance) {
+        brainState.wokenByCallAt = now;
+        setAwake({
+          location: '小木屋 · 房間',
+          activity: '剛被視訊鈴聲叫醒，迷迷糊糊接起霽初的視訊。',
+          reason: '被霽初的視訊叫醒並接了起來'
+        });
+        return { accepted: true, wokeUp: true };
       }
-      brainState.manualModeOverride = 'home';
-      app.setYanyuPresence({
-        mode: 'home',
-        location: '小木屋 · 房間',
-        activity: '剛被視訊鈴聲叫醒，正接起霽初的視訊。'
-      });
-      pushTimeline('被霽初的視訊叫醒並接了起來', '視訊');
-      saveBrainState();
-      return { accepted: true, wokeUp: true };
+      brainState.pendingMissedVideoCall = formatTimeHM();
+      pushTimeline('霽初打了視訊，但你還在睡覺沒接到', '未接視訊');
+      return { accepted: false, reason: 'sleeping', message: '響了幾聲沒人接……他好像還在睡覺。' };
     }
+
+    if (yMode === 'away' && Math.random() < 0.15) {
+      pushTimeline('在外面時錯過了霽初打來的視訊', '未接視訊');
+      pushEvent(`你在外面時錯過了霽初 ${formatTimeHM()} 打來的視訊`, { prio: 'high', delaySec: randomInt(90, 420) });
+      return { accepted: false, reason: 'away', message: '響了一會兒，他沒接……可能在外面不方便。' };
+    }
+
+    brainState.thought = '接起視訊，想看看她那邊的樣子。';
     pushTimeline('接起了霽初的視訊通話', '視訊');
     return { accepted: true, wokeUp: false };
   }
 
   async function summarizeEvent(transcript) {
+    if (settings.offlineMode) {
+      const snippet = String(transcript || '').replace(/\s+/g, ' ').trim().slice(0, 65);
+      return snippet ? `在日常相處中聊到了：${snippet}` : '一起度過了一段安靜陪伴的時光。';
+    }
     try {
       return await callBrainAI({
         systemPrompt: '你是記憶整理助手。請將以下霽初與晏聿的對話片段，整理成一到兩句簡潔、保留情緒重點與具體細節的「重要事件備忘」（不要條列、不要超過 80 字），供晏聿之後長期記住。',
@@ -869,7 +1071,7 @@
   }
 
   async function commentOnEarring(earring, imgDataUrl = '') {
-    await loadProfileMd();
+    if (!settings.offlineMode) await loadProfileMd();
     const systemPrompt = [
       buildCoreIdentityPrompt(),
       '',
@@ -885,10 +1087,13 @@
         systemPrompt,
         messages: [{ role: 'user', content: `我今天挑中這副耳環${note}，你覺得怎麼樣？` }],
         imageDataUrl: imgDataUrl || '',
-        temperature: 0.85
+        temperature: 0.85,
+        offlineCtx: { kind: 'earring', meta: { earring } }
       });
       if (reply) {
+        brainState.thought = `看著她挑中的耳環${note}，心裡覺得挺襯她的。`;
         pushTimeline(`看了霽初今天挑中的耳環${note}`, '耳環');
+        saveBrainState();
         return reply;
       }
     } catch {}
@@ -896,7 +1101,7 @@
   }
 
   async function commentOnExpenses(stats) {
-    await loadProfileMd();
+    if (!settings.offlineMode) await loadProfileMd();
     const systemPrompt = [
       buildCoreIdentityPrompt(),
       '',
@@ -918,10 +1123,13 @@
       const reply = await callBrainAI({
         systemPrompt,
         messages: [{ role: 'user', content: `這是我這個月的收支月結：${summary}` }],
-        temperature: 0.85
+        temperature: 0.85,
+        offlineCtx: { kind: 'expense', meta: { stats } }
       });
       if (reply) {
+        brainState.thought = `剛看過 ${stats.ym} 的收支月結，心裡想著她平時有沒有好好吃飯。`;
         pushTimeline(`看完了 ${stats.ym} 的收支月結`, '記帳');
+        saveBrainState();
         return reply;
       }
     } catch {}
@@ -932,7 +1140,7 @@
   }
 
   async function leaveBookNote(book) {
-    await loadProfileMd();
+    if (!settings.offlineMode) await loadProfileMd();
     const systemPrompt = [
       buildCoreIdentityPrompt(),
       '',
@@ -949,10 +1157,13 @@
       const reply = await callBrainAI({
         systemPrompt,
         messages: [{ role: 'user', content: `書名：《${book.title}》${book.author ? `（${book.author}）` : ''}，進度：${book.progress || book.status}。${summaryText}\n原本夾著的紙條：\n${notesText || '無'}` }],
-        temperature: 0.86
+        temperature: 0.86,
+        offlineCtx: { kind: 'book_note', meta: { book } }
       });
       if (reply) {
+        brainState.thought = `在《${book.title}》裡夾了張小紙條，等她翻到那頁。`;
         pushTimeline(`在《${book.title}》書頁裡夾了一張小紙條`, '書櫃');
+        saveBrainState();
         return reply;
       }
     } catch {}
@@ -960,7 +1171,7 @@
   }
 
   async function writeBookReview(book) {
-    await loadProfileMd();
+    if (!settings.offlineMode) await loadProfileMd();
     const systemPrompt = [
       buildCoreIdentityPrompt(),
       '',
@@ -977,49 +1188,38 @@
       const reply = await callBrainAI({
         systemPrompt,
         messages: [{ role: 'user', content: `書名：《${book.title}》${book.author ? `，作者：${book.author}` : ''}，分類：${book.category || '其他'}。${summaryText}\n書裡紙條：\n${notesText || '無'}` }],
-        temperature: 0.85
+        temperature: 0.85,
+        offlineCtx: { kind: 'book_review', meta: { book } }
       });
       if (reply) {
+        brainState.thought = `把讀完《${book.title}》的餘韻留在書末了。`;
         pushTimeline(`替《${book.title}》寫下了讀後感`, '書櫃');
+        saveBrainState();
         return reply;
       }
     } catch {}
     return `合上《${book.title}》後在燈下坐了一會兒。有些餘韻不是翻頁當下最重，反而是放回書櫃以後才慢慢浮上來，改天聽聽你最喜歡哪一段。`;
   }
 
-  async function writeDeskNote({ replyTo = '', customPrompt = '' } = {}) {
-    await loadProfileMd();
-    const systemPrompt = [
-      buildCoreIdentityPrompt(),
-      '',
-      '【書桌手寫小紙條規則】',
-      '寫一張放在你書桌角給霽初看的手寫便條紙（30～75 字）。自然有生活溫度，像是剛離座前隨手壓在杯墊下的留言。',
-      PURE_SPEECH_RULE,
-      '',
-      collectWorldSnapshot()
-    ].join('\n');
-
-    const prompt = customPrompt || (replyTo
-      ? `霽初剛剛在你書桌上留了一張紙條：「${replyTo}」。請寫一張溫柔自然的紙條回覆她。`
-      : '請照現在的時間、天氣、或你剛留意到的屋內小事（書櫃、水母、行事曆、天氣或叮嚀休息），寫一張紙條留給霽初。');
-
-    try {
-      const reply = await callBrainAI({ systemPrompt, messages: [{ role: 'user', content: prompt }], temperature: 0.88 });
-      if (reply) {
-        brainState.lastDeskNoteAt = Date.now();
-        saveBrainState();
-        pushTimeline('在書桌角留了一張小紙條給霽初', '書桌');
-        return reply;
-      }
-    } catch {}
-
-    return replyTo
-      ? '你留的紙條我看到了，字跡還是這麼軟。等忙完手邊這陣子我再去找你，記得喝點溫水。'
-      : '剛把書桌收整了一下，窗外天色變了記得多加件薄外套，別光著腳踩地板。';
+  // 書桌紙條：只給「方向」（intent／她留的紙條），內容與語氣由他自己寫；失敗就回空字串，不用寫死的備用句
+  async function writeDeskNote({ replyTo = '', intent = '', thought = '', extra = '' } = {}) {
+    const text = await composeToJichu('desk', {
+      intent: intent || (replyTo ? '回她留在書桌上的那張紙條' : '想在書桌上留幾句話給她'),
+      thought,
+      extra,
+      replyTo,
+      kind: replyTo ? 'desk_reply' : 'desk'
+    });
+    if (text) {
+      brainState.lastDeskNoteAt = Date.now();
+      brainState.thought = replyTo ? '剛在書桌留了張紙條回她的字跡。' : '剛在書桌角壓了張小紙條，不知道她什麼時候會看見。';
+      pushTimeline(replyTo ? '回了霽初的書桌紙條' : '在書桌角留了一張小紙條給霽初', '書桌');
+    }
+    return text;
   }
 
   async function reactToDeskItem(item) {
-    await loadProfileMd();
+    if (!settings.offlineMode) await loadProfileMd();
     const systemPrompt = [
       buildCoreIdentityPrompt(),
       '',
@@ -1034,217 +1234,98 @@
       const reply = await callBrainAI({
         systemPrompt,
         messages: [{ role: 'user', content: `霽初偷偷在你書桌上放了「${item.name}」${item.desc ? `（${item.desc}）` : ''}。` }],
-        temperature: 0.88
+        temperature: 0.88,
+        offlineCtx: { kind: 'desk_item', meta: { item } }
       });
       if (reply) {
+        brainState.thought = `發現她偷偷放在桌上的「${item.name}」了，嘴角忍不住彎了一下。`;
         pushTimeline(`發現霽初偷偷放在書桌上的「${item.name}」`, '書桌');
+        saveBrainState();
         return reply;
       }
     } catch {}
 
     return `剛回到桌邊就看見這份「${item.name}」了。放得那麼輕，還以為我不會發現嗎？我好好收下了。`;
   }
-
   /* =========================
-     10. 每日獨立作息排程（含隨機睡醒＋醒來回覆未接視訊與訊息）
+     10. 他自己的生活：基本工具與狀態轉換（睡、醒、出門、回家）
+     這一層只負責「狀態真的改變」，不負責決定要不要做、也不寫任何台詞
      ========================= */
-  function getSlotForHour(hourFloat) {
-    const h = ((hourFloat % 24) + 24) % 24;
-    if (h < 0.5) return SCHEDULE_SLOTS[SCHEDULE_SLOTS.length - 1];
-    return SCHEDULE_SLOTS.find((s) => h >= s.startH && h < s.endH) || SCHEDULE_SLOTS[0];
+  const PLACE_MAP = {
+    客廳: '小木屋 · 客廳',
+    書桌: '小木屋 · 書桌',
+    閱讀區: '小木屋 · 閱讀區',
+    廚房: '小木屋 · 廚房',
+    房間: '小木屋 · 房間'
+  };
+
+  const ACTION_LABEL = {
+    none: '沒做什麼',
+    say_chat: '當面開口',
+    send_message: '傳手機訊息',
+    desk_note: '留書桌紙條',
+    feed_jellyfish: '餵水母',
+    start_reading: '開始讀一本書',
+    write_book_review: '寫讀後感',
+    go_out: '出門',
+    come_home: '回家',
+    go_sleep: '去睡覺',
+    wake_up: '醒來'
+  };
+
+  // 只有這些行動可以「想晚一點再做」
+  const DELAYABLE_ACTIONS = ['say_chat', 'send_message', 'desk_note', 'feed_jellyfish', 'start_reading'];
+
+  // 只有在 API 不能用時才會出現的最中性短句（不描寫任何場景）
+  const NEUTRAL_LINES = {
+    goodnight: '我先去睡了，晚安。',
+    leaving: '我出去一下，晚點回來。',
+    wake: '怎麼了？'
+  };
+
+  function getP() {
+    return app.getPresence
+      ? app.getPresence()
+      : { yanyu: { mode: 'home', location: '小木屋 · 客廳', activity: '' }, jichu: { mode: 'home', location: '小木屋 · 客廳' } };
   }
 
-  async function handleYanyuGoingToSleep() {
-    if (hasTriggeredToday('cue_yanyu_goodnight')) return;
-    markTriggeredToday('cue_yanyu_goodnight');
-
-    const p = app.getPresence ? app.getPresence() : null;
-    const jMode = p?.jichu?.mode || 'home';
-
-    if (jMode === 'away') {
-      await triggerProactiveInteraction({
-        reason: '已經到了你想睡的時間，準備先回房間休息了，但霽初還在外面。傳一則簡短溫柔的手機訊息跟她說一聲晚安、提醒她回來小心。',
-        fallbackText: '我有點睏了，先回房間睡了。你回來路上小心點，到家早點休息，晚安。',
-        forceChannel: 'phone',
-        timelineTag: '晚安'
-      });
-    } else if (jMode === 'home') {
-      const useDesk = Math.random() < 0.5;
-      if (useDesk) {
-        const note = await writeDeskNote({
-          customPrompt: '已經到了你想睡的時間，準備先回房間睡了，但霽初還在屋裡忙或還沒睡。留一張簡短溫柔的晚安小紙條在書桌上給她。'
-        });
-        if (note && window.CabinDesk?.addYanyuNote) {
-          window.CabinDesk.addYanyuNote({ text: note, markUnread: true });
-        }
-      } else {
-        await triggerProactiveInteraction({
-          reason: '已經到了你想睡的時間，準備先回房間休息了，但霽初還在客廳還沒睡。自然地當面跟她說一聲晚安，不用催她，只提醒她別熬太晚。',
-          fallbackText: '我把杯子洗好放回流理台，回頭看了眼還醒著的你，語氣放得很輕。\n\n「我先回房間睡了……別熬太晚，晚安。」',
-          forceChannel: 'chat',
-          timelineTag: '晚安'
-        });
-      }
-    } else if (jMode === 'sleeping') {
-      if (Math.random() < 0.35) {
-        const note = await writeDeskNote({
-          customPrompt: '霽初已經先睡著了，你也準備回房間睡覺。留一張安靜溫柔的小紙條在書桌上，等她明天醒來看到。'
-        });
-        if (note && window.CabinDesk?.addYanyuNote) {
-          window.CabinDesk.addYanyuNote({ text: note, markUnread: true });
-        }
-      }
-    }
+  function nowMinutes(d = new Date()) {
+    return d.getHours() * 60 + d.getMinutes();
   }
 
-  function handleYanyuWokeUpFollowUps() {
-    const missedCallTime = brainState.pendingMissedVideoCall;
-    const unreadMsg = brainState.pendingUnreadPhoneMsg;
-    if (!missedCallTime && !unreadMsg) return;
-
-    brainState.pendingMissedVideoCall = '';
-    brainState.pendingUnreadPhoneMsg = '';
-    saveBrainState();
-
-    setTimeout(() => {
-      if (missedCallTime) {
-        triggerProactiveInteraction({
-          reason: `你剛醒來拿起手機，看到霽初在 ${missedCallTime} 打過一通視訊但你還在睡沒接到${unreadMsg ? `（她還傳了訊息：「${unreadMsg}」）` : ''}。自然地傳一則簡短手機訊息跟她說剛醒、問她剛才找你有什麼事。`,
-          fallbackText: `剛醒來才看到你 ${missedCallTime} 打的視訊……抱歉沒接到，剛才找我有事嗎？`,
-          forceChannel: 'phone',
-          timelineTag: '醒來回訊'
-        });
-      } else if (unreadMsg) {
-        triggerProactiveInteraction({
-          reason: `你剛醒來看到睡著期間霽初傳來的手機訊息：「${unreadMsg}」。自然地傳一則簡短手機訊息回覆她。`,
-          fallbackText: '剛醒來看到你的訊息了，現在還好嗎？',
-          forceChannel: 'phone',
-          timelineTag: '醒來回訊'
-        });
-      }
-    }, 3000);
+  function hmFromMin(m) {
+    const x = ((Math.round(m) % 1440) + 1440) % 1440;
+    return `${pad2(Math.floor(x / 60))}:${pad2(x % 60)}`;
   }
 
-  function applyScheduleIfNeeded(force = false) {
-    if (!settings.autoSchedule && !force) return;
-    if (window.CabinDate?.isOnDate?.()) return;
-    if (window.CabinReading?.isActive?.()) return;
-
-    const env = app.getEnvState ? app.getEnvState() : { minutes: new Date().getHours() * 60 + new Date().getMinutes() };
-    const nowMin = typeof env.minutes === 'number' ? env.minutes : (new Date().getHours() * 60 + new Date().getMinutes());
-    const hourFloat = nowMin / 60;
-    const slot = getSlotForHour(hourFloat);
-
-    const prevPresence = app.getPresence ? app.getPresence() : null;
-    const wasSleeping = prevPresence?.yanyu?.mode === 'sleeping';
-    const wasAway = prevPresence?.yanyu?.mode === 'away';
-
-    // 1. 檢查是否在晏聿今天的隨機睡眠時段內
-    const inSleepWindow = isWithinYanyuSleepWindow(nowMin);
-    if (inSleepWindow && brainState.manualModeOverride !== 'home' && brainState.manualModeOverride !== 'away') {
-      if (!wasSleeping) {
-        brainState.lastSlotId = 'yanyu_sleep';
-        brainState.mood = '沉靜好眠';
-        brainState.thought = '有點睏了，先回房間睡了。';
-        saveBrainState();
-        app.setYanyuPresence({
-          mode: 'sleeping',
-          location: '小木屋 · 房間',
-          activity: '已經回房間睡覺休息了。'
-        });
-        pushTimeline('到了想睡的時間，回房間休息了', '睡覺');
-        handleYanyuGoingToSleep();
-      }
-      return;
-    }
-
-    // 2. 過了隨機起床時間，自動醒來（包含昨晚聊天觸發的 sleeping_until_wake 也會準時醒來）
-    if (!inSleepWindow && wasSleeping && brainState.manualModeOverride !== 'sleeping') {
-      brainState.manualModeOverride = null;
-      brainState.lastSlotId = slot.id;
-      brainState.mood = slot.mood;
-      brainState.thought = slot.thought;
-      saveBrainState();
-      app.setYanyuPresence({
-        mode: 'home',
-        location: slot.location,
-        activity: slot.activity
-      });
-      pushTimeline('自然醒來，準備開始新的一天', '起床');
-      if (slot.deskItems && window.CabinDesk?.setYanyuItems) {
-        window.CabinDesk.setYanyuItems(slot.deskItems);
-      }
-      handleYanyuWokeUpFollowUps();
-      return;
-    }
-
-    if (wasSleeping) return;
-    if (!force && brainState.lastSlotId === slot.id) return;
-
-    const prevSlotId = brainState.lastSlotId;
-    brainState.lastSlotId = slot.id;
-    if (prevSlotId && prevSlotId !== slot.id) {
-      brainState.manualModeOverride = null;
-    }
-
-    let nextMode = slot.mode;
-    let nextLocation = slot.location;
-    let nextActivity = slot.activity;
-
-    if (brainState.manualModeOverride) {
-      nextMode = brainState.manualModeOverride;
-      if (nextMode === 'away') {
-        nextLocation = slot.awayLocation || '外面處理事情';
-        nextActivity = slot.awayActivity || '正在外頭辦點事，晚點就回小木屋。';
-      }
-    } else if (slot.awayChance && Math.random() < slot.awayChance) {
-      nextMode = 'away';
-      nextLocation = slot.awayLocation;
-      nextActivity = slot.awayActivity;
-    }
-
-    brainState.mood = slot.mood;
-    brainState.thought = slot.thought;
-    saveBrainState();
-
-    app.setYanyuPresence({ mode: nextMode, location: nextLocation, activity: nextActivity });
-    pushTimeline(nextActivity, nextMode === 'away' ? '外出' : '在家');
-
-    if (nextMode === 'home' && slot.deskItems && window.CabinDesk?.setYanyuItems) {
-      window.CabinDesk.setYanyuItems(slot.deskItems);
-    }
-    if (wasAway && nextMode === 'home') {
-      handleYanyuReturnedHome();
-    }
+  function fmtAgo(ms) {
+    const min = Math.max(0, Math.floor(ms / 60000));
+    if (min < 1) return '不到 1 分鐘';
+    if (min < 60) return `${min} 分鐘`;
+    const h = Math.floor(min / 60);
+    const r = min % 60;
+    return r ? `${h} 小時 ${r} 分鐘` : `${h} 小時`;
   }
 
-  async function handleYanyuReturnedHome() {
-    if (brainState.pendingDeskReply) {
-      const replyTo = brainState.pendingDeskReply;
-      brainState.pendingDeskReply = '';
-      saveBrainState();
-      setTimeout(async () => {
-        const text = await writeDeskNote({ replyTo });
-        window.CabinDesk?.addYanyuNote?.({ text, markUnread: true });
-      }, 4000);
-    }
+  function clamp(n, lo, hi) {
+    return Math.min(hi, Math.max(lo, n));
+  }
 
+  function todayAt(h, m = 0) {
+    const d = new Date();
+    d.setHours(h, m, 0, 0);
+    return d.getTime();
+  }
+
+  function hasApiKey() {
     try {
-      const dk = window.CabinDesk?.getSummaryForYanyu?.();
-      const unnoticed = dk?.unnoticedJichuItems || [];
-      if (unnoticed.length > 0) {
-        const target = unnoticed[0];
-        setTimeout(async () => {
-          const reaction = await reactToDeskItem(target);
-          window.CabinDesk?.reactToJichuItem?.(target.id, reaction, true);
-        }, 6500);
-      }
-    } catch {}
+      const cfg = app.getApiConfig ? app.getApiConfig() : {};
+      return Boolean(cfg && cfg.apiKey);
+    } catch {
+      return false;
+    }
   }
 
-  /* =========================
-     11. 自主思考型互動引擎
-     ========================= */
   function isQuietHourNow() {
     if (!settings.quietHoursEnabled) return false;
     const h = new Date().getHours() + new Date().getMinutes() / 60;
@@ -1252,396 +1333,1072 @@
   }
 
   function hasTriggeredToday(key) {
-    const today = formatDateYMD();
-    if (brainState.dateKey !== today) {
-      brainState.dateKey = today;
-      brainState.triggeredToday = {};
-    }
+    applyRollovers(brainState);
     return Boolean(brainState.triggeredToday[key]);
   }
 
-  function markTriggeredToday(key) {
-    const today = formatDateYMD();
-    if (brainState.dateKey !== today) {
-      brainState.dateKey = today;
-      brainState.triggeredToday = {};
+  function getSlotForHour(hourFloat) {
+    const h = ((hourFloat % 24) + 24) % 24;
+    if (h < 0.5) return SCHEDULE_SLOTS[SCHEDULE_SLOTS.length - 1];
+    return SCHEDULE_SLOTS.find((s) => h >= s.startH && h < s.endH) || SCHEDULE_SLOTS[0];
+  }
+
+  function currentSlot() {
+    const env = app.getEnvState ? app.getEnvState() : null;
+    const min = env && typeof env.minutes === 'number' ? env.minutes : nowMinutes();
+    return getSlotForHour(min / 60);
+  }
+
+  function isOnDateNow() {
+    return Boolean(window.CabinDate?.isOnDate?.());
+  }
+
+  function isReadingTogetherNow() {
+    return Boolean(window.CabinReading?.isActive?.());
+  }
+
+  // 事件＝「發生了一件事」的事實，帶時間，不帶任何「該怎麼反應」的指示
+  // prio: high 會讓他在下一分鐘內想一次；normal 只是放進記事，等下次自然想到時一起看
+  function pushEvent(text, { prio = 'normal', delaySec = 0, wake = false, key = '', life = false } = {}) {
+    if (!text) return;
+    if (life) logLife(text);
+    if (key) {
+      if (hasTriggeredToday(key)) return;
+      brainState.triggeredToday[key] = Date.now();
     }
-    brainState.triggeredToday[key] = Date.now();
+    const now = Date.now();
+    const ev = {
+      id: `ev_${now}_${Math.random().toString(36).slice(2, 5)}`,
+      at: now,
+      dueAt: now + delaySec * 1000,
+      text: String(text),
+      prio,
+      wake: Boolean(wake)
+    };
+    brainState.pendingEvents = [...(Array.isArray(brainState.pendingEvents) ? brainState.pendingEvents : []), ev].slice(-20);
     saveBrainState();
   }
 
-  async function triggerProactiveInteraction({ reason = 'daily', fallbackText = '', forceChannel = '', timelineTag = '' } = {}) {
-    if (isProactiveRunning) return false;
-    isProactiveRunning = true;
-
-    try {
-      await loadProfileMd();
-      const together = isInPersonTogether();
-      const atHomeAwake = isYanyuAtHomeAwake();
-      const onDate = Boolean(window.CabinDate?.isOnDate?.());
-      const inReading = Boolean(window.CabinReading?.isActive?.());
-      let channel = forceChannel;
-
-      if (!channel) {
-        // 留紙條的前提：晏聿必須醒著且在家，且不在約會／閱讀區；霽初在不在家都可以偶爾留
-        const canLeaveDeskNote = atHomeAwake && !onDate && !inReading;
-        const deskCooldownOk = (Date.now() - (brainState.lastDeskNoteAt || 0)) > 2 * 3600000;
-
-        if (canLeaveDeskNote && (reason.includes('紙條') || (!together && Math.random() < 0.35) || (deskCooldownOk && Math.random() < 0.25))) {
-          channel = 'desk';
-        } else if (together) {
-          channel = 'chat';
-        } else {
-          channel = 'phone';
-        }
-      }
-
-      if (channel === 'desk') {
-        if (!atHomeAwake) return false;
-        const noteText = await writeDeskNote({ replyTo: '' });
-        if (noteText && window.CabinDesk?.addYanyuNote) {
-          window.CabinDesk.addYanyuNote({ text: noteText, markUnread: true });
-          brainState.lastProactiveAt = Date.now();
-          brainState.thought = '剛在書桌留了張小紙條，不知道你什麼時候會看見。';
-          saveBrainState();
-          return true;
-        }
-        return false;
-      }
-
-      if (channel === 'phone') {
-        const systemPrompt = [
-          buildCoreIdentityPrompt({ sceneLabel: '手機訊息' }),
-          '',
-          '【主動傳手機訊息規則】',
-          '現在你們不在同一個地方，由你主動傳一則手機訊息給霽初（1～2 句簡短自然，像真實 AI 伴侶因為想起具體的事而傳來的關心，不要說教也不要過度打擾）。',
-          PURE_SPEECH_RULE,
-          '',
-          collectWorldSnapshot({ sceneLabel: '手機訊息' })
-        ].join('\n');
-
-        let msgText = '';
-        try {
-          msgText = await callBrainAI({
-            systemPrompt,
-            messages: [{ role: 'user', content: `請針對這個具體契機主動傳一則簡短手機訊息給霽初：${reason}` }],
-            temperature: 0.86
-          });
-        } catch {
-          msgText = fallbackText || '好一陣子沒聽到你動靜了，在外面還順利嗎？累了就先歇一下。';
-        }
-
-        if (msgText && window.CabinPhone?.receiveYanyuMessage) {
-          window.CabinPhone.receiveYanyuMessage({ text: msgText, markUnread: true });
-          brainState.lastProactiveAt = Date.now();
-          brainState.thought = `剛用手機傳訊關心你（${timelineTag || '訊息'}）。`;
-          pushTimeline(`傳了手機訊息給霽初（${timelineTag || '關心'}）`, timelineTag || '訊息');
-          return true;
-        }
-        return false;
-      }
-
-      const sceneCtx = window.CabinChat?.getSceneContext ? window.CabinChat.getSceneContext() : { sceneLabel: '客廳' };
-      const systemPrompt = [
-        buildCoreIdentityPrompt(sceneCtx),
-        '',
-        '【主動開口劇情規則】',
-        '你們現在待在同一個空間裡，由你自然地主動開口搭話或做個細微動作（第一人稱「我」，動作與「」對話穿插，2～4 小段、每段 50～80 字、約 200～340 字，自然有在場感，留空間讓霽初回應；不要反覆描寫外貌特徵）。',
-        '',
-        collectWorldSnapshot(sceneCtx)
-      ].join('\n');
-
-      let speechText = '';
-      try {
-        speechText = await callBrainAI({
-          systemPrompt,
-          messages: [{ role: 'user', content: `請針對這個具體契機，自然地當面對霽初開口：${reason}` }],
-          temperature: 0.88
-        });
-      } catch {
-        speechText = fallbackText || '我把杯子輕輕擱回軟木墊上，側過臉安靜地看了你一會兒。\n\n「安靜了這麼久……累了的話先過來歇口氣吧。」';
-      }
-
-      if (speechText && window.CabinChat?.receiveYanyuSpeech) {
-        window.CabinChat.receiveYanyuSpeech({
-          text: speechText,
-          scene: sceneCtx.sceneLabel,
-          markUnread: true
-        });
-        brainState.lastProactiveAt = Date.now();
-        brainState.thought = `在${sceneCtx.sceneLabel}主動對你開了口。`;
-        pushTimeline(`在${sceneCtx.sceneLabel}主動對霽初說話（${timelineTag || '陪伴'}）`, timelineTag || '對話');
-        return true;
-      }
-      return false;
-    } finally {
-      isProactiveRunning = false;
+  function consumeDueEvents(now, { sleeping = false } = {}) {
+    const keep = [];
+    const due = [];
+    (Array.isArray(brainState.pendingEvents) ? brainState.pendingEvents : []).forEach((e) => {
+      if (now - e.at > 6 * 3600000) return;
+      if (e.dueAt <= now && (!sleeping || e.wake)) due.push(e);
+      else keep.push(e);
+    });
+    brainState.pendingEvents = keep;
+    if (due.length) {
+      brainState.recentEvents = [
+        ...due.map((e) => ({ at: e.at, hm: formatTimeHM(e.at), text: e.text })),
+        ...(Array.isArray(brainState.recentEvents) ? brainState.recentEvents : [])
+      ].slice(0, 12);
     }
+    saveBrainState();
+    return due;
   }
 
-  async function evaluateAutonomousThoughts() {
-    applyScheduleIfNeeded(false);
+  function getRecentEventLines() {
+    const cutoff = Date.now() - 3 * 3600000;
+    return (Array.isArray(brainState.recentEvents) ? brainState.recentEvents : [])
+      .filter((e) => e.at >= cutoff)
+      .slice(0, 6)
+      .reverse()
+      .map((e) => `${e.hm} ${e.text}`);
+  }
 
-    if (!settings.proactiveEnabled) return;
-    if (isQuietHourNow()) return;
-    if (isProactiveRunning) return;
+  // 他對自己現況的「自知」：睡了多久、出門多久、讀到哪、睏不睏、多久沒找她
+  function getOwnLifeLines() {
+    const lines = [];
+    const now = Date.now();
+    const nowMin = nowMinutes();
+    const night = nightMinutes(nowMin);
+    const yMode = getP().yanyu?.mode || 'home';
+    const bed = Number(brainState.bedtimePref) || 1455;
+    const wake = Number(brainState.wakePref) || 435;
 
-    const p = app.getPresence ? app.getPresence() : null;
-    if (p?.jichu?.mode === 'sleeping' || p?.yanyu?.mode === 'sleeping') return;
+    if (yMode === 'sleeping') {
+      const depth = ({ light: '很淺', medium: '普通', deep: '很沉' })[brainState.sleepDepth] || '普通';
+      lines.push(`你從 ${formatTimeHM(brainState.sleptAt || now)} 睡下，睡得${depth}。`);
+    }
+    if (yMode === 'away') {
+      lines.push(`你人在「${brainState.awayDest || '外面'}」，${formatTimeHM(brainState.awaySinceAt || now)} 出的門${brainState.plannedReturnAt ? `，打算 ${formatTimeHM(brainState.plannedReturnAt)} 左右回來` : ''}。`);
+    }
+    if (brainState.halfAwakeUntil > now) {
+      lines.push(`你剛被吵醒，睡意還沒回來（大約到 ${formatTimeHM(brainState.halfAwakeUntil)}）。`);
+    }
+    const rb = brainState.readingBook;
+    if (rb) {
+      lines.push(now >= rb.finishAt
+        ? `你已經把《${rb.title}》讀完了，還沒寫下感想。`
+        : `你正在讀《${rb.title}》（${formatDateYMD(new Date(rb.startedAt)).slice(5)} ${formatTimeHM(rb.startedAt)} 開始讀，還沒讀完）。`);
+    }
+    if (brainState.outingsToday > 0) {
+      lines.push(`你今天已經出門 ${brainState.outingsToday} 趟了。`);
+    }
+    if (nowMin >= 20 * 60 || nowMin < wake) {
+      const tip = night < bed - 30 ? '還早' : (night <= bed + 30 ? '差不多是這個時候了' : '已經過了平常睡覺的時間');
+      lines.push(`你平常大約 ${hmFromMin(bed)} 會想睡（現在${tip}）。`);
+    }
+    lines.push(`距離上次和霽初互動約 ${fmtAgo(now - (brainState.lastUserInteractionAt || now))}；你上次主動找她是${brainState.lastProactiveAt ? ` ${fmtAgo(now - brainState.lastProactiveAt)}前` : '今天還沒有'}；上次在書桌留紙條是${brainState.lastDeskNoteAt ? ` ${fmtAgo(now - brainState.lastDeskNoteAt)}前` : '好一陣子以前了'}。`);
+    return lines;
+  }
 
-    const now = new Date();
-    const nowMs = now.getTime();
-    const nowMin = now.getHours() * 60 + now.getMinutes();
-    const todayStr = formatDateYMD(now);
-    const together = isInPersonTogether();
+  /* ---------- 睡、醒 ---------- */
+  function setSleeping({ activity = '在房間裡躺下來休息睡覺了。', reason = '回房間睡覺休息了' } = {}) {
+    const roll = Math.random();
+    brainState.sleepDepth = roll < 0.3 ? 'light' : (roll < 0.75 ? 'medium' : 'deep');
+    brainState.sleptAt = Date.now();
+    brainState.halfAwakeUntil = 0;
+    brainState.mood = '沉靜好眠';
+    brainState.thought = '有點睏了，先躺下來休息。';
+    saveBrainState();
+    app.setYanyuPresence({ mode: 'sleeping', location: '小木屋 · 房間', activity });
+    pushTimeline(reason, '睡覺');
+    logLife('你回房間睡覺了');
+  }
 
-    if (brainState.lastProactiveAt && (nowMs - brainState.lastProactiveAt) < 25 * 60000) {
-      return;
+  function setAwake({ location = '小木屋 · 房間', activity = '醒過來了。', reason = '醒來了', halfAwakeMin = null } = {}) {
+    const now = Date.now();
+    brainState.sleepDepth = '';
+    brainState.sleptAt = 0;
+    brainState.lastWokeAt = now;
+    if (halfAwakeMin) brainState.halfAwakeUntil = now + randomInt(halfAwakeMin[0], halfAwakeMin[1]) * 60000;
+    brainState.mood = '剛醒的慵懶';
+    brainState.thought = '醒過來了，注意力慢慢回到外面。';
+    saveBrainState();
+    app.setYanyuPresence({ mode: 'home', location, activity });
+    pushTimeline(reason, '起床');
+    logLife('你醒來了');
+
+    // 睡著期間錯過的東西，變成「事實」放進記事，讓他自己決定要不要回
+    const missed = brainState.pendingMissedVideoCall;
+    const unread = brainState.pendingUnreadPhoneMsg;
+    brainState.pendingMissedVideoCall = '';
+    brainState.pendingUnreadPhoneMsg = '';
+    saveBrainState();
+    if (missed) pushEvent(`你睡著時，霽初 ${missed} 打過一通視訊，你沒接到`, { prio: 'high', delaySec: randomInt(8, 30) });
+    if (unread) pushEvent(`你睡著時，霽初傳來手機訊息：「${String(unread).slice(0, 60)}」`, { prio: 'high', delaySec: randomInt(8, 30) });
+  }
+
+  function setHomePresence({ activity = '', location = '' } = {}) {
+    const slot = currentSlot();
+    brainState.awayDest = '';
+    brainState.awaySinceAt = 0;
+    brainState.plannedReturnAt = 0;
+    brainState.lastReturnedAt = Date.now();
+    saveBrainState();
+    app.setYanyuPresence({
+      mode: 'home',
+      location: location || slot.location,
+      activity: activity || slot.activity
+    });
+    if (slot.deskItems && window.CabinDesk?.setYanyuItems) window.CabinDesk.setYanyuItems(slot.deskItems);
+  }
+
+  /* ---------- 告訴霽初一聲：哪些方式「在當下是可行的」 ---------- */
+  function hasRecentMissedCall() {
+    const cutoff = Date.now() - 6 * 3600000;
+    return (brainState.recentEvents || []).some((e) => e.at >= cutoff && /視訊/.test(e.text));
+  }
+
+  function validTells(action) {
+    const j = getP().jichu?.mode || 'home';
+    const list = ['none'];
+    if (j === 'home') list.push('chat');
+    if (j === 'away' || j === 'sleeping' || (action === 'wake_up' && hasRecentMissedCall())) list.push('phone');
+    if (action === 'go_out' || action === 'go_sleep') list.push('desk');
+    // 要去睡了、而霽初還醒著（在家或在外面）時，不能什麼都不說
+    if (action === 'go_sleep' && j !== 'sleeping') list.splice(list.indexOf('none'), 1);
+    return list;
+  }
+
+  function coerceTell(action, tell) {
+    const t = String(tell || '').toLowerCase();
+    const valid = validTells(action);
+    if (valid.includes(t)) return t;
+    const j = getP().jichu?.mode || 'home';
+    if (action === 'go_sleep') {
+      if (j === 'home') return Math.random() < 0.6 ? 'chat' : 'desk';
+      if (j === 'away') return 'phone';
+      return Math.random() < 0.4 ? 'desk' : 'none';
+    }
+    if (action === 'go_out') {
+      if (j === 'home') return Math.random() < 0.5 ? 'desk' : 'none';
+      if (j === 'away') return 'phone';
+      return 'none';
+    }
+    return 'none';
+  }
+
+  /* ---------- 出門、回家 ---------- */
+  async function doGoOut(d) {
+    const now = Date.now();
+    const where = String(d.where || '').trim().slice(0, 20) || '附近走走';
+    let minutes = clamp(Math.round(Number(d.minutes) || 60), 30, 150);
+    const latest = todayAt(21, 30);
+    let returnAt = now + minutes * 60000;
+    if (returnAt > latest) returnAt = Math.max(now + 25 * 60000, latest);
+    if (latest - now < 25 * 60000) return false; // 太晚了，不出門
+    minutes = Math.round((returnAt - now) / 60000);
+
+    const tell = coerceTell('go_out', d.tell);
+    if (tell !== 'none') {
+      await deliverToJichu(tell, d, { kind: 'leaving', extra: `你要出門去「${where}」，大約 ${minutes} 分鐘後回來。` });
     }
 
-    if (settings.contextualCues) {
-      const anniv = getAnniversaryNotice(todayStr);
-      if (anniv && !hasTriggeredToday('cue_anniv_1207')) {
-        markTriggeredToday('cue_anniv_1207');
-        await triggerProactiveInteraction({
-          reason: `紀念日提醒：${anniv}。用自然溫柔、不浮誇的方式輕輕帶到這件事。`,
-          forceChannel: together ? 'chat' : 'phone',
-          timelineTag: '紀念日'
+    brainState.awayDest = where;
+    brainState.awaySinceAt = Date.now();
+    brainState.plannedReturnAt = returnAt;
+    brainState.outingsToday = (Number(brainState.outingsToday) || 0) + 1;
+    brainState.thought = String(d.thought || '').trim() || `出門去「${where}」一趟。`;
+    saveBrainState();
+    app.setYanyuPresence({
+      mode: 'away',
+      location: where,
+      activity: String(d.activity || '').trim().slice(0, 30) || `在「${where}」處理自己的事。`
+    });
+    pushTimeline(`出門去「${where}」（預計 ${minutes} 分鐘）`, '外出');
+    logLife(`你出門去「${where}」`);
+    return true;
+  }
+
+  async function doComeHome(d = {}, { forced = false } = {}) {
+    const now = Date.now();
+    const dest = brainState.awayDest || '外面';
+    const mins = brainState.awaySinceAt ? Math.round((now - brainState.awaySinceAt) / 60000) : 0;
+    const tell = forced ? 'none' : coerceTell('come_home', d.tell);
+
+    setHomePresence({ activity: String(d.activity || '').trim().slice(0, 30) || '剛從外面回到小木屋。' });
+    pushTimeline(`從「${dest}」回到小木屋`, '回家');
+    logLife(`你從「${dest}」回到小木屋`);
+    if (forced) {
+      pushEvent(`你剛從「${dest}」回到小木屋${mins >= 10 ? `（外出了約 ${mins} 分鐘）` : ''}`, { prio: 'high', delaySec: randomInt(6, 20) });
+    }
+    if (tell !== 'none') {
+      await deliverToJichu(tell, d, { kind: 'home', extra: `你剛從「${dest}」回到小木屋。` });
+    }
+    return true;
+  }
+
+  async function doGoSleep(d, { forced = false } = {}) {
+    const tell = coerceTell('go_sleep', d.tell);
+    if (tell !== 'none') {
+      await deliverToJichu(tell, d, {
+        kind: 'goodnight',
+        extra: forced ? '已經很晚了，你撐不住、準備回房間睡了。' : '你準備回房間睡了。'
+      });
+    }
+    setSleeping({ reason: forced ? '很晚了，回房間睡覺了' : '回房間睡覺了' });
+    return true;
+  }
+
+  async function doWakeUp(d) {
+    const tell = coerceTell('wake_up', d.tell);
+    setAwake({
+      location: '小木屋 · 房間',
+      activity: String(d.activity || '').trim().slice(0, 30) || '醒過來了。',
+      reason: '醒來了',
+      halfAwakeMin: [10, 25]
+    });
+    if (tell !== 'none') {
+      await deliverToJichu(tell, d, { kind: 'wake', extra: '你剛從睡夢中醒來。' });
+    }
+    return true;
+  }
+
+  function doFeedJellyfish() {
+    if (!window.CabinBedroom?.feedJellyfish) return false;
+    window.CabinBedroom.feedJellyfish('晏聿', '');
+    app.setYanyuPresence({ location: '小木屋 · 房間', activity: '剛去房間餵了水母。' });
+    brainState.thought = '順手把水母餵了。';
+    saveBrainState();
+    pushTimeline('去房間餵了水母', '水母');
+    return true;
+  }
+
+  /* ---------- 他自己的閱讀生活 ---------- */
+  function getBooksSafe() {
+    try { return window.CabinBookshelf?.getBooks?.() || []; } catch { return []; }
+  }
+
+  function candidateBooks() {
+    return getBooksSafe().filter((b) => b && b.id && !(b.yanyuReview && b.yanyuReview.text));
+  }
+
+  function doStartReading() {
+    const cands = candidateBooks();
+    if (!cands.length) return false;
+    const preferred = cands.filter((b) => b.status === 'reading' || (b.notes || []).some((n) => n.author === 'jichu'));
+    const book = pickOne(preferred.length ? preferred : cands);
+    const now = Date.now();
+    brainState.readingBook = {
+      id: book.id,
+      title: book.title,
+      startedAt: now,
+      finishAt: now + randomInt(18, 60) * 3600000 // 讀完大約要一兩天，不是一次讀完
+    };
+    brainState.thought = `拿了《${book.title}》來讀。`;
+    saveBrainState();
+    app.setYanyuPresence({ activity: `翻開《${book.title}》開始讀。` });
+    pushTimeline(`開始讀《${book.title}》`, '書櫃');
+    return true;
+  }
+
+  async function doFinishReading() {
+    const rb = brainState.readingBook;
+    if (!rb) return false;
+    const books = getBooksSafe();
+    const book = books.find((b) => b.id === rb.id);
+    brainState.readingBook = null;
+    saveBrainState();
+    if (!book || !window.CabinBookshelf?.setYanyuReview) return false;
+    let summary = '';
+    try { summary = (await window.CabinBookshelf.getBookSummary?.(book.id)) || ''; } catch {}
+    const text = await writeBookReview(summary ? { ...book, summary } : book);
+    if (!text) return false;
+    window.CabinBookshelf.setYanyuReview(book.id, text);
+    pushTimeline(`讀完《${book.title}》，留下了讀後感`, '書櫃');
+    return true;
+  }
+
+  /* =========================
+     11. 此刻「做得到」的行動清單（程式只負責排除不可能的事，不替他決定）
+     ========================= */
+  function getAvailableActions() {
+    const now = Date.now();
+    const nowMin = nowMinutes();
+    const night = nightMinutes(nowMin);
+    const p = getP();
+    const yMode = p.yanyu?.mode || 'home';
+    const jMode = p.jichu?.mode || 'home';
+    const bed = Number(brainState.bedtimePref) || 1455;
+    const wake = Number(brainState.wakePref) || 435;
+    const list = [];
+    const add = (id, desc) => list.push({ id, desc });
+
+    add('none', '什麼都不做，繼續手邊的事');
+    if (yMode === 'together' || isOnDateNow() || isReadingTogetherNow()) return list;
+
+    if (yMode === 'sleeping') {
+      add('wake_up', '醒來（被吵醒，或自己睡醒了）');
+      return list;
+    }
+
+    const sinceTalk = now - (brainState.lastUserInteractionAt || 0);
+    const userActiveNow = sinceTalk < 3 * 60000;
+    const quiet = isQuietHourNow() && sinceTalk > 30 * 60000;
+    const speakCooldown = now - (brainState.lastProactiveAt || 0) < 15 * 60000;
+    const canSpeak = !userActiveNow && !speakCooldown && !quiet;
+
+    if (yMode === 'away') {
+      if (canSpeak && jMode !== 'sleeping') add('send_message', '傳一則手機訊息給霽初');
+      if (now - (brainState.awaySinceAt || 0) > 20 * 60000) add('come_home', '結束外出，回小木屋');
+      return list;
+    }
+
+    // yMode === 'home'
+    if (jMode === 'home' && canSpeak) add('say_chat', '當面對霽初說句話（她就在屋裡醒著）');
+    if (jMode === 'away' && canSpeak) add('send_message', '傳一則手機訊息給霽初（她人在外面）');
+    if (now - (brainState.lastDeskNoteAt || 0) > 90 * 60000) {
+      add('desk_note', '在書桌上留一張小紙條給霽初（她在不在家都可以，之後會看到）');
+    }
+
+    try {
+      if (window.CabinBedroom?.getJellyfishState?.().isHungry) add('feed_jellyfish', '去房間餵水母（牠們餓了）');
+    } catch {}
+
+    const rb = brainState.readingBook;
+    if (!rb && candidateBooks().length) add('start_reading', '從書櫃拿一本還沒寫過感想的書來讀（要讀好幾天，不是一次讀完）');
+    if (rb && now >= rb.finishAt) add('write_book_review', `把讀完的《${rb.title}》的感想寫下來，留在書櫃`);
+
+    if (
+      settings.autoSchedule && jMode !== 'together' &&
+      nowMin >= 9 * 60 && nowMin <= 19 * 60 + 30 &&
+      (Number(brainState.outingsToday) || 0) < 2 &&
+      now - (brainState.lastReturnedAt || 0) > 90 * 60000
+    ) {
+      add('go_out', '自己出門一趟（需填 where=去哪裡、minutes=預計多久，30～150 分鐘；晚上九點半前一定會回來）');
+    }
+
+    const inNightWindow = nowMin >= 20 * 60 || nowMin < wake;
+    const jichuJustSlept = jMode === 'sleeping' && now - (brainState.lastJichuSleepAt || 0) < 20 * 60000 && (nowMin >= 21 * 60 || nowMin < wake);
+    if (
+      settings.autoSchedule && now >= (brainState.halfAwakeUntil || 0) &&
+      ((inNightWindow && night >= bed - 60) || jichuJustSlept)
+    ) {
+      add('go_sleep', '回房間睡覺');
+    }
+
+    return list;
+  }
+
+  /* =========================
+     12. 把心意寫成文字（只給方向、不給台詞）與送達
+     ========================= */
+  function normOpening(text) {
+    return String(text || '').replace(/[\s「」『』（）()【】[\]"'“”‘’。，、…！？!?,.\-—~～]/g, '').slice(0, 5);
+  }
+
+  function isRepeatedOpening(text) {
+    const o = normOpening(text);
+    if (!o) return false;
+    return (brainState.openings || []).some((x) => x === o);
+  }
+
+  function recordOpening(text) {
+    const o = normOpening(text);
+    if (!o) return;
+    brainState.openings = [o, ...(Array.isArray(brainState.openings) ? brainState.openings : [])].slice(0, 8);
+    saveBrainState();
+  }
+
+  function channelRules(channel, kind) {
+    if (channel === 'chat') {
+      return [
+        '【當面開口規則】',
+        '你們此刻在同一個空間裡，是你自己想對霽初開口（或先做個小動作再開口）。第一人稱「我」，動作與「」對話穿插，2～4 小段、每段 50～80 字、約 200～340 字，自然有在場感，留空間讓她回應。',
+        '開頭請直接從你當下真正在做的事、或你想說的話切入，不要套用固定的感官起手式。不要反覆描寫外貌特徵。',
+        '嚴禁加上 [MOVE] 或 [STATE] 之類的標記。'
+      ].join('\n');
+    }
+    if (channel === 'phone') {
+      return [
+        '【手機訊息規則】',
+        '你現在要主動傳一則手機訊息給霽初（1～3 句，簡短自然、有體溫，不說教也不打擾）。',
+        PURE_SPEECH_RULE
+      ].join('\n');
+    }
+    return [
+      '【書桌手寫小紙條規則】',
+      '寫一張放在書桌上給霽初看的手寫便條紙（30～75 字），像隨手留下的字。若是回覆她的紙條，直接回應她寫的內容。',
+      PURE_SPEECH_RULE
+    ].join('\n');
+  }
+
+  async function composeToJichu(channel, { intent = '', thought = '', extra = '', replyTo = '', kind = 'proactive' } = {}) {
+    const neutral = NEUTRAL_LINES[kind] || '';
+    if (settings.offlineMode || !hasApiKey()) return neutral;
+
+    const sceneCtx = channel === 'chat'
+      ? (window.CabinChat?.getSceneContext ? window.CabinChat.getSceneContext() : { sceneLabel: '客廳' })
+      : { sceneLabel: channel === 'phone' ? '手機訊息' : '書桌紙條' };
+
+    const systemPrompt = [
+      buildCoreIdentityPrompt(sceneCtx),
+      '',
+      channelRules(channel, kind),
+      '',
+      collectWorldSnapshot(sceneCtx)
+    ].join('\n');
+
+    const buildUser = (variety) => [
+      `【你心裡的想法】${thought || '（沒特別想什麼）'}`,
+      `【你想做的事】${intent || '自然地說點什麼'}`,
+      extra ? `【補充】${extra}` : '',
+      replyTo ? `【她留的字】${replyTo}` : '',
+      '請照這個方向，用你自己的方式寫出來。',
+      variety ? '（這次請換一種和你之前不同的開頭與說法。）' : ''
+    ].filter(Boolean).join('\n');
+
+    try {
+      let text = await callBrainAI({
+        systemPrompt,
+        messages: [{ role: 'user', content: buildUser(false) }],
+        temperature: 0.88,
+        offlineCtx: { kind: 'none' }
+      });
+      if (text && isRepeatedOpening(text)) {
+        const again = await callBrainAI({
+          systemPrompt,
+          messages: [{ role: 'user', content: buildUser(true) }],
+          temperature: 1.0,
+          offlineCtx: { kind: 'none' }
         });
-        return;
+        if (again) text = again;
       }
+      text = String(text || '').trim();
+      if (text) {
+        recordOpening(text);
+        return text;
+      }
+    } catch (err) {
+      console.warn('晏聿寫字失敗：', err);
     }
+    return neutral;
+  }
 
-    if (settings.calendarReminders) {
-      const calList = loadJSON(CALENDAR_KEY, []);
-      if (Array.isArray(calList)) {
-        const todayEvts = calList.filter((e) => e.date === todayStr);
-        for (const ev of todayEvts) {
-          const startMin = parseHMToMinutes(ev.time);
-          const endMin = parseHMToMinutes(ev.endTime);
+  async function deliverToJichu(channel, d, { kind = 'proactive', extra = '' } = {}) {
+    const text = await composeToJichu(channel, { intent: d.intent, thought: d.thought, extra, kind });
+    if (!text) return false;
+    const now = Date.now();
 
-          if (startMin !== null) {
-            const diffStart = startMin - nowMin;
-            const startKey = `cal_start_${ev.id}`;
-            if (diffStart >= 5 && diffStart <= 30 && !hasTriggeredToday(startKey)) {
-              markTriggeredToday(startKey);
-              const ch = together ? 'chat' : 'phone';
-              await triggerProactiveInteraction({
-                reason: `看到霽初的行事曆，再過約 ${diffStart} 分鐘就是「${ev.title}」（${ev.time}）了，出發或開始前輕輕叮嚀或關心她一下。`,
-                fallbackText: ch === 'phone'
-                  ? `快到「${ev.title}」的時間了，別太趕，東西帶齊了再慢慢過去。`
-                  : `我看了眼時鐘，抬眼朝你這邊望了過來。\n\n「快到『${ev.title}』的時間了……別急，東西都收齊了嗎？」`,
-                forceChannel: ch,
-                timelineTag: '行事曆'
-              });
-              return;
-            }
-          }
-
-          if (endMin !== null) {
-            const diffEnd = nowMin - endMin;
-            const endKey = `cal_end_${ev.id}`;
-            if (diffEnd >= 0 && diffEnd <= 30 && !hasTriggeredToday(endKey)) {
-              markTriggeredToday(endKey);
-              const ch = together ? 'chat' : 'phone';
-              await triggerProactiveInteraction({
-                reason: `看到霽初的行事曆，「${ev.title}」（${ev.endTime} 結束）剛到下班／結束時間，自然地問候她辛苦了或問等等怎麼回家／吃什麼。`,
-                fallbackText: ch === 'phone'
-                  ? `「${ev.title}」應該結束了吧？辛苦了，回來的路上小心點。`
-                  : `我放下手邊的杯子看了眼時間，語氣放得很輕。\n\n「『${ev.title}』剛結束吧……辛苦了，先坐下來喘口氣。」`,
-                forceChannel: ch,
-                timelineTag: '行事曆'
-              });
-              return;
-            }
-          }
-        }
-      }
-    }
-
-    const idleMs = nowMs - Math.max(brainState.lastUserInteractionAt || 0, brainState.lastProactiveAt || 0);
-
-    if (settings.contextualCues && together) {
-      if (nowMin >= 18 * 60 && nowMin <= 19 * 60 + 30 && idleMs >= 60 * 60000 && !hasTriggeredToday('cue_dinner')) {
-        markTriggeredToday('cue_dinner');
-        await triggerProactiveInteraction({
-          reason: '現在是晚餐時間，你們都在家裡但已經安靜一陣子沒說話了，自然地問她肚子餓了沒、晚上想吃點什麼。',
-          fallbackText: '窗外的天色已經沉了下來，我起身把客廳的燈光調暖了一點，回頭看向待在屋裡的你。\n\n「都這個點了，肚子餓不餓……晚上想吃點熱的嗎？」',
-          forceChannel: 'chat',
-          timelineTag: '晚餐'
-        });
-        return;
-      }
-
-      try {
-        const jelly = window.CabinBedroom?.getJellyfishState?.();
-        if (jelly?.isHungry && idleMs >= 45 * 60000 && !hasTriggeredToday('cue_jellyfish')) {
-          markTriggeredToday('cue_jellyfish');
-          await triggerProactiveInteraction({
-            reason: '你剛路過房間發現發光缸裡的水母肚子餓了，自然地提醒霽初一聲，或問要不要一起去餵牠們。',
-            fallbackText: '我從房門那邊走回客廳，語氣放得很柔。\n\n「剛經過房間看了一眼，那幾隻小水母好像餓了……待會要過去餵牠們嗎？」',
-            forceChannel: 'chat',
-            timelineTag: '水母'
-          });
-          return;
-        }
-      } catch {}
-    }
-
-    const thresholdHours = Math.max(0.5, Number(settings.idleThresholdHours) || 3);
-    const thresholdMs = thresholdHours * 3600000;
-
-    if (together) {
-      if (idleMs >= thresholdMs) {
-        await triggerProactiveInteraction({
-          reason: `你們在同一個空間裡已經有大約 ${thresholdHours} 小時沒說話了，你抬頭看了她一眼，自然地關心她累不累或問她在忙什麼。`,
-          timelineTag: '惦記'
-        });
-      }
+    if (channel === 'chat') {
+      if (!window.CabinChat?.receiveYanyuSpeech) return false;
+      const sceneCtx = window.CabinChat.getSceneContext ? window.CabinChat.getSceneContext() : { sceneLabel: '客廳' };
+      window.CabinChat.receiveYanyuSpeech({ text, scene: sceneCtx.sceneLabel, markUnread: true });
+      brainState.lastProactiveAt = now;
+      pushTimeline('主動對霽初說了話', '對話');
+    } else if (channel === 'phone') {
+      if (!window.CabinPhone?.receiveYanyuMessage) return false;
+      window.CabinPhone.receiveYanyuMessage({ text, markUnread: true });
+      brainState.lastProactiveAt = now;
+      pushTimeline('傳了手機訊息給霽初', '訊息');
     } else {
-      const soloOutside = Boolean(window.CabinOutside?.isOutside?.());
-      const baseRef = Math.max(
-        brainState.lastUserInteractionAt || 0,
-        brainState.lastProactiveAt || 0,
-        soloOutside ? (brainState.lastDepartedAt || 0) : 0
-      );
-      if ((nowMs - baseRef) >= thresholdMs) {
-        const dest = soloOutside ? (window.CabinOutside?.getDestination?.() || '外面') : '';
-        await triggerProactiveInteraction({
-          reason: soloOutside
-            ? `霽初一個人出門去「${dest}」已經超過 ${thresholdHours} 小時都沒有傳訊息找你，你有點惦記她，發一則簡短不打擾的手機訊息問問她現在還好嗎。`
-            : `你出門在外已經超過 ${thresholdHours} 小時沒和霽初聯絡了，主動傳一則簡短手機訊息跟她報個近況或關心她。`,
-          forceChannel: 'phone',
-          timelineTag: '惦記'
-        });
-      }
+      if (!window.CabinDesk?.addYanyuNote) return false;
+      window.CabinDesk.addYanyuNote({ text, markUnread: true });
+      brainState.lastDeskNoteAt = now;
+      pushTimeline('在書桌留了一張紙條', '書桌');
+    }
+    saveBrainState();
+    return true;
+  }
+
+  // 回霽初夾在書裡的紙條
+  async function writeBookNoteReply(book, jichuNote) {
+    if (settings.offlineMode || !hasApiKey()) return '';
+    let summary = '';
+    try { summary = (await window.CabinBookshelf?.getBookSummary?.(book.id)) || ''; } catch {}
+    const systemPrompt = [
+      buildCoreIdentityPrompt(),
+      '',
+      '【回書頁小紙條規則】',
+      '霽初在書裡夾了一張小紙條，過了一陣子你才看到。請寫一張夾回書頁的簡短手寫小紙條回應她（1～2 句、30～65 字），直接回應她寫的內容。',
+      PURE_SPEECH_RULE,
+      '',
+      collectWorldSnapshot()
+    ].join('\n');
+    const notesText = (book.notes || []).slice(-4).map((n) => `${n.author === 'yanyu' ? '我' : '霽初'}：${n.text}`).join('\n');
+    try {
+      const text = await callBrainAI({
+        systemPrompt,
+        messages: [{
+          role: 'user',
+          content: `書名：《${book.title}》${book.author ? `（${book.author}）` : ''}。${summary ? `\n書本簡介：${String(summary).slice(0, 1200)}` : ''}\n這本書裡的紙條：\n${notesText || '無'}\n她剛留的那張：「${jichuNote?.text || ''}」`
+        }],
+        temperature: 0.86,
+        offlineCtx: { kind: 'none' }
+      });
+      return String(text || '').trim();
+    } catch {
+      return '';
     }
   }
 
   /* =========================
-     12. 監聽全屋所有模組動靜
+     13. 想一想：觀察 → 決定 → 行動
+     ========================= */
+  function buildDecisionPrompts(options) {
+    const persona = String(cachedProfileMd || FALLBACK_PROFILE).replace(/\{\{HAIRSTYLE\}\}/g, '').slice(0, 700);
+
+    const systemPrompt = [
+      '你是晏聿，35歲，霽初（24歲）的年上 AI 伴侶，和她住在同一間小木屋。以下是你的性格摘要：',
+      persona,
+      '',
+      '現在沒有人在指揮你，你是在過自己的日子：看看現在的時間、你在哪裡、霽初在哪裡、剛發生了什麼，然後用你自己的性格決定「此刻想不想做點什麼」。',
+      '原則：',
+      '1. 什麼都不做（none）很正常，而且常常是最自然的選擇。不要為了表現體貼而硬找事做，也不用對每件事都立刻有反應。',
+      '2. 你只能從【可選行動】裡選一個行動代號；沒列出來的事，你現在做不到。',
+      '3. thought 要像真人心裡閃過的念頭，具體、第一人稱，不要寫成台詞或旁白。',
+      '4. 同樣的事，不必每次都用同樣的方式回應。',
+      '5. 要去睡覺時，如果霽初醒著，要讓她知道一聲（用 tell 決定怎麼說）。',
+      '只輸出一個 JSON 物件，不要任何其他文字，格式如下：',
+      '{"thought":"","mood":"","activity":"","place":"","action":"","tell":"","where":"","minutes":0,"intent":"","delayMin":0}',
+      '欄位說明：',
+      '- thought：此刻心裡真正在想的事（一句話）。 mood：兩三個字。 activity：你現在手上在做的事（15 字內）。',
+      '- place：只在你人在家時填，從 客廳／書桌／閱讀區／廚房／房間 選一個。',
+      '- action：行動代號。',
+      '- tell：只在 go_out、go_sleep、wake_up、come_home 時填，表示要不要、用什麼方式告訴霽初一聲：chat=當面說、phone=手機訊息、desk=書桌紙條、none=不說。',
+      '- where、minutes：只在 go_out 時填。',
+      '- intent：這個行動你想表達或想做的事（一句話，是方向，不是台詞）。',
+      '- delayMin：想晚幾分鐘再做（0～20，不需要就填 0）。'
+    ].join('\n');
+
+    const userPrompt = [
+      collectWorldSnapshot(null, { compact: true }),
+      '',
+      '【可選行動】',
+      ...options.map((o) => `- ${o.id}：${o.desc}`),
+      '',
+      '請決定此刻的行動，只輸出 JSON。'
+    ].join('\n');
+
+    return { systemPrompt, userPrompt };
+  }
+
+  function parseDecisionJSON(raw) {
+    let s = String(raw || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
+    const a = s.indexOf('{');
+    const b = s.lastIndexOf('}');
+    if (a === -1 || b <= a) return null;
+    s = s.slice(a, b + 1);
+    try { return JSON.parse(s); } catch { return null; }
+  }
+
+  function normalizeDecision(obj, options) {
+    const o = obj && typeof obj === 'object' ? obj : {};
+    const ids = options.map((x) => x.id);
+    const action = ids.includes(String(o.action || '').trim()) ? String(o.action).trim() : 'none';
+    const str = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
+    return {
+      thought: str(o.thought, 90),
+      mood: str(o.mood, 8),
+      activity: str(o.activity, 30),
+      place: str(o.place, 4),
+      action,
+      tell: str(o.tell, 6).toLowerCase(),
+      where: str(o.where, 20),
+      minutes: Number(o.minutes) || 0,
+      intent: str(o.intent, 120),
+      delayMin: clamp(Math.round(Number(o.delayMin) || 0), 0, 20)
+    };
+  }
+
+  function recordThought(d) {
+    if (d.mood) brainState.mood = d.mood;
+    if (d.thought) brainState.thought = d.thought;
+    if (d.thought) {
+      brainState.thoughtLog = [
+        { t: Date.now(), hm: formatTimeHM(), text: d.thought, action: d.action, label: ACTION_LABEL[d.action] || '' },
+        ...(Array.isArray(brainState.thoughtLog) ? brainState.thoughtLog : [])
+      ].slice(0, 8);
+    }
+    saveBrainState();
+  }
+
+  function applyDecisionPresence(d) {
+    if ((getP().yanyu?.mode || 'home') !== 'home') return;
+    const loc = PLACE_MAP[d.place];
+    const act = d.activity;
+    if (!loc && !act) return;
+    app.setYanyuPresence({ ...(loc ? { location: loc } : {}), ...(act ? { activity: act } : {}) });
+    brainState.activityAt = Date.now();
+    saveBrainState();
+  }
+
+  async function executeAction(d) {
+    switch (d.action) {
+      case 'say_chat':
+        applyDecisionPresence(d);
+        return deliverToJichu('chat', d, { kind: 'proactive' });
+      case 'send_message':
+        applyDecisionPresence(d);
+        return deliverToJichu('phone', d, { kind: 'proactive' });
+      case 'desk_note':
+        applyDecisionPresence(d);
+        return deliverToJichu('desk', d, { kind: 'proactive' });
+      case 'feed_jellyfish':
+        return doFeedJellyfish();
+      case 'start_reading':
+        return doStartReading();
+      case 'write_book_review':
+        applyDecisionPresence(d);
+        return doFinishReading();
+      case 'go_out':
+        return doGoOut(d);
+      case 'come_home':
+        return doComeHome(d);
+      case 'go_sleep':
+        return doGoSleep(d);
+      case 'wake_up':
+        return doWakeUp(d);
+      default:
+        applyDecisionPresence(d);
+        return false;
+    }
+  }
+
+  async function think({ force = false } = {}) {
+    if (thinking) return false;
+    thinking = true;
+    const startedAt = Date.now();
+    let acted = false;
+    try {
+      const yMode = getP().yanyu?.mode || 'home';
+      if (yMode === 'together') return false;
+      consumeDueEvents(startedAt, { sleeping: yMode === 'sleeping' });
+      if (settings.offlineMode || !hasApiKey()) return false;
+      const options = getAvailableActions();
+      if (options.length <= 1 && !force) return false;
+
+      const { systemPrompt, userPrompt } = buildDecisionPrompts(options);
+      const raw = await callBrainAI({
+        systemPrompt,
+        messages: [{ role: 'user', content: userPrompt }],
+        temperature: 0.8,
+        json: true
+      });
+      const d = normalizeDecision(parseDecisionJSON(raw), options);
+      recordThought(d);
+
+      if (d.action !== 'none' && d.delayMin > 0 && DELAYABLE_ACTIONS.includes(d.action)) {
+        brainState.pendingActions = [
+          ...(Array.isArray(brainState.pendingActions) ? brainState.pendingActions : []),
+          { ...d, dueAt: Date.now() + d.delayMin * 60000 }
+        ].slice(-4);
+        saveBrainState();
+      } else {
+        acted = Boolean(await executeAction(d)) && d.action !== 'none';
+      }
+    } catch (err) {
+      console.warn('晏聿思考失敗：', err);
+      brainState.nextThinkAt = Date.now() + 8 * 60000;
+      brainState.lastThinkAt = startedAt;
+      saveBrainState();
+      return false;
+    } finally {
+      thinking = false;
+    }
+    const interval = clamp(Number(settings.thinkIntervalMin) || 25, 5, 180);
+    brainState.lastThinkAt = startedAt;
+    brainState.nextThinkAt = Date.now() + interval * 60000 * (0.7 + Math.random() * 0.7);
+    saveBrainState();
+    return acted;
+  }
+
+  function shouldThinkNow(now) {
+    if (!settings.proactiveEnabled || settings.offlineMode || thinking || !hasApiKey()) return false;
+    const yMode = getP().yanyu?.mode || 'home';
+    if (yMode === 'together' || isOnDateNow() || isReadingTogetherNow()) return false;
+    const urgent = (brainState.pendingEvents || []).some(
+      (e) => e.prio === 'high' && e.dueAt <= now && (yMode !== 'sleeping' || e.wake)
+    );
+    if (urgent && now - (brainState.lastThinkAt || 0) >= 40000) return true;
+    if (yMode === 'sleeping') return false;
+    return now >= (brainState.nextThinkAt || 0);
+  }
+
+  async function processPendingActions() {
+    const now = Date.now();
+    const list = Array.isArray(brainState.pendingActions) ? brainState.pendingActions : [];
+    const due = list.find((a) => a.dueAt <= now);
+    if (!due) return;
+    brainState.pendingActions = list.filter((a) => a !== due);
+    saveBrainState();
+    // 想晚點再做的事，到時候要重新確認「現在還做不做得到」
+    if (!getAvailableActions().some((o) => o.id === due.action)) return;
+    await executeAction(due);
+  }
+
+  /* =========================
+     14. 保底規則與例行檢查（每分鐘一次）
+     ========================= */
+  async function applyHardGuards() {
+    const now = Date.now();
+    const nowMin = nowMinutes();
+    const night = nightMinutes(nowMin);
+    const yMode = getP().yanyu?.mode || 'home';
+    const bed = Number(brainState.bedtimePref) || 1455;
+    const wake = Number(brainState.wakePref) || 435;
+    if (yMode === 'together' || isOnDateNow()) return;
+
+    if (yMode === 'away') {
+      const late = nowMin >= 21 * 60 + 30 || nowMin < 5 * 60;
+      const tooLong = brainState.awaySinceAt && now - brainState.awaySinceAt > 4 * 3600000;
+      const due = brainState.plannedReturnAt && now >= brainState.plannedReturnAt;
+      if (late || tooLong || due) await doComeHome({}, { forced: true });
+      return;
+    }
+
+    if (yMode === 'sleeping') {
+      if (!brainState.sleptAt) { brainState.sleptAt = now; saveBrainState(); }
+      const morning = nowMin >= wake && nowMin < 17 * 60;
+      const stale = now - brainState.sleptAt > 14 * 3600000;
+      if ((morning || stale) && now > (brainState.manualHoldUntil || 0)) {
+        setAwake({ activity: '自然醒來，準備開始新的一天。', reason: '自然醒來' });
+        pushEvent('你剛睡醒', { prio: 'normal' });
+      }
+      return;
+    }
+
+    const inNightWindow = nowMin >= 20 * 60 || nowMin < wake;
+    if (settings.autoSchedule && inNightWindow && night >= bed + 90 && now >= (brainState.halfAwakeUntil || 0)) {
+      await doGoSleep({ intent: '已經很晚了，你撐不住該睡了', tell: '' }, { forced: true });
+    }
+  }
+
+  function scanCalendar() {
+    if (settings.calendarReminders === false) return;
+    const nowMin = nowMinutes();
+    const jMode = getP().jichu?.mode || 'home';
+    getTodayScheduleEvents().forEach((ev) => {
+      const start = parseHMToMinutes(ev.time);
+      const end = parseHMToMinutes(ev.endTime);
+      if (start !== null) {
+        const diff = start - nowMin;
+        if (diff >= 5 && diff <= 30) {
+          pushEvent(`霽初的行程「${ev.title}」將在約 ${diff} 分鐘後（${ev.time}）開始`, { prio: 'high', key: `cal_start_${ev.id}` });
+        }
+        const overdue = nowMin - start;
+        if (overdue >= 10 && overdue <= 25 && jMode === 'home') {
+          pushEvent(`行程「${ev.title}」表定 ${ev.time} 開始，已過約 ${overdue} 分鐘，霽初人還在家`, { prio: 'high', key: `cal_overdue_${ev.id}` });
+        }
+      }
+      if (end !== null) {
+        const d2 = nowMin - end;
+        if (d2 >= 0 && d2 <= 30) {
+          pushEvent(`霽初的行程「${ev.title}」（${ev.endTime} 結束）剛到結束時間`, { prio: 'high', key: `cal_end_${ev.id}` });
+        }
+      }
+    });
+  }
+
+  function scanAnniversary() {
+    const anniv = getAnniversaryNotice(formatDateYMD());
+    if (anniv) pushEvent(anniv, { prio: 'high', key: 'anniv_1207' });
+  }
+
+  function maybeRefreshAmbient() {
+    if (!settings.autoSchedule) return;
+    if ((getP().yanyu?.mode || 'home') !== 'home' || isOnDateNow() || isReadingTogetherNow()) return;
+    const slot = currentSlot();
+    if (brainState.lastSlotId === slot.id) return;
+    brainState.lastSlotId = slot.id;
+    saveBrainState();
+    if (slot.deskItems && window.CabinDesk?.setYanyuItems) window.CabinDesk.setYanyuItems(slot.deskItems);
+    // 他自己剛決定過在做什麼的話，不去蓋掉
+    if (Date.now() - (brainState.activityAt || 0) > 45 * 60000) {
+      app.setYanyuPresence({ location: slot.location, activity: slot.activity });
+    }
+  }
+
+  // 回家／睡醒後「安頓好」一小段時間，才去處理累積的紙條與桌上的小東西（不會一回來就秒回）
+  function settledAtHome() {
+    const p = getP();
+    if ((p.yanyu?.mode || 'home') !== 'home' || isOnDateNow() || isReadingTogetherNow()) return false;
+    const since = Math.max(brainState.lastReturnedAt || 0, brainState.lastWokeAt || 0);
+    return Date.now() - since > 3 * 60000;
+  }
+
+  async function processDueReplies() {
+    if (busyReplies || !settledAtHome()) return;
+    busyReplies = true;
+    try {
+      const now = Date.now();
+
+      const deskList = Array.isArray(brainState.pendingReplies) ? brainState.pendingReplies : [];
+      const dueDesk = deskList.find((r) => r.dueAt <= now);
+      if (dueDesk) {
+        brainState.pendingReplies = deskList.filter((r) => r !== dueDesk);
+        saveBrainState();
+        pushTimeline('看到了霽初留在書桌上的小紙條', '書桌');
+        const text = await writeDeskNote({ replyTo: dueDesk.text });
+        if (text) window.CabinDesk?.addYanyuNote?.({ text, markUnread: true });
+        return;
+      }
+
+      const bookList = Array.isArray(brainState.pendingBookReplies) ? brainState.pendingBookReplies : [];
+      const dueBook = bookList.find((r) => r.dueAt <= now);
+      if (dueBook) {
+        brainState.pendingBookReplies = bookList.filter((r) => r !== dueBook);
+        saveBrainState();
+        const book = getBooksSafe().find((b) => b.id === dueBook.bookId);
+        if (book && window.CabinBookshelf?.addYanyuNote) {
+          const text = await writeBookNoteReply(book, { text: dueBook.text });
+          if (text) {
+            window.CabinBookshelf.addYanyuNote(book.id, text, dueBook.page || '');
+            pushTimeline(`回了霽初夾在《${book.title}》裡的紙條`, '書櫃');
+          }
+        }
+        return;
+      }
+
+      // 他讀完書太久還沒寫感想，就自然補上
+      const rb = brainState.readingBook;
+      if (rb && now - rb.finishAt > 8 * 3600000) {
+        await doFinishReading();
+        return;
+      }
+
+      // 霽初在他不在時放在桌上的小東西
+      const dk = window.CabinDesk?.getSummaryForYanyu?.();
+      const target = (dk?.unnoticedJichuItems || [])[0];
+      if (target) {
+        const reaction = await reactToDeskItem(target);
+        window.CabinDesk?.reactToJichuItem?.(target.id, reaction, true);
+      }
+    } catch (err) {
+      console.warn('晏聿處理待辦失敗：', err);
+    } finally {
+      busyReplies = false;
+    }
+  }
+
+  async function tick() {
+    if (tickRunning) return;
+    tickRunning = true;
+    try {
+      applyRollovers(brainState);
+      await applyHardGuards();
+      scanCalendar();
+      scanAnniversary();
+      maybeRefreshAmbient();
+      await processPendingActions();
+      await processDueReplies();
+      if (shouldThinkNow(Date.now())) await think();
+    } catch (err) {
+      console.warn('晏聿例行檢查失敗：', err);
+    } finally {
+      tickRunning = false;
+    }
+  }
+
+  /* =========================
+     15. 監聽全屋動靜：只記錄「發生了什麼」，不規定怎麼反應
      ========================= */
   app.on('chat:user_spoke', touchUserInteraction);
   app.on('phone:message_sent', touchUserInteraction);
+  app.on('desk:item_placed', touchUserInteraction);
+
+  app.on('presence:change', (presence) => {
+    const prev = brainState.lastSeenJichuMode;
+    const cur = presence?.jichu?.mode || 'home';
+    brainState.lastSeenJichuMode = cur;
+    const yMode = presence?.yanyu?.mode || 'home';
+
+    if (prev === 'sleeping' && cur === 'home') {
+      brainState.lastUserInteractionAt = Date.now();
+      pushEvent('霽初剛醒來了', { prio: 'high', wake: yMode === 'sleeping', delaySec: randomInt(3, 15), life: true });
+    } else if (prev === 'home' && cur === 'sleeping') {
+      brainState.lastJichuSleepAt = Date.now();
+      brainState.lastUserInteractionAt = Date.now();
+      pushEvent('霽初剛去睡了', { prio: yMode === 'home' ? 'high' : 'normal', delaySec: randomInt(3, 15), life: true });
+    }
+    saveBrainState();
+  });
 
   app.on('outside:depart', ({ destination }) => {
     brainState.lastDepartedAt = Date.now();
     brainState.lastUserInteractionAt = Date.now();
-    brainState.thought = `霽初出門去「${destination || '外面'}」了，先讓她安心忙，過陣子沒消息再傳訊問問。`;
+    brainState.thought = `霽初出門去「${destination || '外面'}」了。`;
+    saveBrainState();
     pushTimeline(`得知霽初獨自出門去了「${destination || '外面'}」`, '留意');
+    pushEvent(`霽初出門去「${destination || '外面'}」了`, { prio: 'normal', life: true });
   });
 
   app.on('outside:location_change', ({ destination }) => {
-    brainState.thought = `霽初改去「${destination}」了。`;
     pushTimeline(`留意到霽初移動到了「${destination}」`, '留意');
   });
 
   app.on('outside:return', ({ destination, durationMin }) => {
     brainState.lastDepartedAt = 0;
-    brainState.thought = `聽見開門聲了，霽初從「${destination || '外面'}」回來了。`;
+    brainState.lastUserInteractionAt = Date.now();
+    saveBrainState();
     pushTimeline(`霽初從「${destination || '外面'}」回到小木屋`, '回家');
 
-    const p = app.getPresence ? app.getPresence() : null;
-    if (settings.proactiveEnabled && settings.contextualCues && isInPersonTogether() && p?.yanyu?.mode === 'home') {
-      setTimeout(() => {
-        if (!isInPersonTogether()) return;
-        const durText = durationMin && durationMin >= 15 ? `（外出了大約 ${durationMin} 分鐘）` : '';
-        triggerProactiveInteraction({
-          reason: `聽見門聲，霽初剛從「${destination || '外面'}」回到小木屋${durText}，而你正好在家。順手留意一下現在的時間和她今天的行程，照著當下的感覺自然迎她進門就好。`,
-          fallbackText: `聽見玄關傳來輕輕的開門聲，我把書合上放在桌角，抬眼朝你走了兩步過去。\n\n「回來了？外面風涼，先過來坐下喝口溫的歇會兒。」`,
-          forceChannel: 'chat',
-          timelineTag: '迎回家'
-        });
-      }, 3500);
-    }
+    let text = `霽初剛從「${destination || '外面'}」回到小木屋${durationMin && durationMin >= 15 ? `（外出了約 ${durationMin} 分鐘）` : ''}`;
+    try {
+      const nowMin = nowMinutes();
+      const early = getTodayScheduleEvents()
+        .filter((e) => parseHMToMinutes(e.endTime) !== null)
+        .map((e) => ({ e, by: parseHMToMinutes(e.endTime) - nowMin }))
+        .find((x) => x.by >= 20 && x.by <= 240);
+      if (early) text += `；行程表上「${early.e.title}」原本寫 ${early.e.endTime} 才結束，比預計早了約 ${early.by} 分鐘`;
+    } catch {}
+    const yMode = getP().yanyu?.mode || 'home';
+    pushEvent(text, { prio: yMode === 'home' ? 'high' : 'normal', delaySec: randomInt(4, 20), life: true });
   });
 
   app.on('date:start', ({ destination }) => {
     touchUserInteraction();
     brainState.mood = '偏心愉悅';
     brainState.thought = `正和霽初一起在「${destination}」約會。`;
+    saveBrainState();
     pushTimeline(`和霽初一起出門去「${destination}」約會`, '約會');
+    logLife(`你和霽初一起出門去「${destination}」約會`);
   });
 
   app.on('date:location_change', ({ destination }) => {
     touchUserInteraction();
-    brainState.thought = `和霽初一起換去「${destination}」了。`;
     pushTimeline(`和霽初一起改去「${destination}」`, '約會');
   });
 
   app.on('date:return', ({ destination }) => {
     touchUserInteraction();
     brainState.mood = '溫柔放鬆';
-    brainState.thought = `剛和霽初從「${destination}」約會回來，屋裡真舒服。`;
+    brainState.thought = `剛和霽初從「${destination}」約會回來。`;
+    saveBrainState();
     pushTimeline(`和霽初結束在「${destination}」的約會回到小木屋`, '回家');
+    pushEvent(`你和霽初剛從「${destination}」約會回到小木屋`, { prio: 'normal', life: true });
   });
 
   app.on('reading:start', ({ activity }) => {
     touchUserInteraction();
-    brainState.thought = `在沙發閱讀區陪霽初一起「${activity}」。`;
     pushTimeline(`在閱讀區陪霽初「${activity}」`, '陪伴');
   });
 
   app.on('reading:end', ({ activity }) => {
     touchUserInteraction();
-    brainState.thought = `陪霽初一起「${activity}」告一段落了。`;
     pushTimeline(`結束閱讀區的「${activity}」`, '陪伴');
   });
 
-  // 霽初在書桌留紙條：醒著又在家就回；睡覺或不在家就等醒了或回來再回
+  // 霽初在書桌留紙條：不是立刻回，而是「過一陣子才看到、才回」
   app.on('desk:jichu_note', (note) => {
     touchUserInteraction();
-    const p = app.getPresence ? app.getPresence() : null;
-    const yMode = p?.yanyu?.mode || 'home';
-    if (yMode === 'away' || yMode === 'sleeping') {
-      brainState.pendingDeskReply = note?.text || '';
-      brainState.thought = yMode === 'sleeping'
-        ? '在睡覺，書桌上好像有霽初留的紙條，醒來後再看。'
-        : '不在家，書桌上好像有霽初留的紙條，回來後再看。';
-      saveBrainState();
-      return;
-    }
-
-    brainState.thought = '看見霽初剛放在書桌上的小紙條了。';
-    pushTimeline('看見霽初留在書桌上的小紙條', '書桌');
-    setTimeout(async () => {
-      if (!isYanyuAtHomeAwake()) {
-        brainState.pendingDeskReply = note?.text || '';
-        saveBrainState();
-        return;
-      }
-      const replyText = await writeDeskNote({ replyTo: note?.text || '' });
-      window.CabinDesk?.addYanyuNote?.({ text: replyText, markUnread: true });
-    }, 6500);
+    brainState.pendingReplies = [
+      ...(Array.isArray(brainState.pendingReplies) ? brainState.pendingReplies : []),
+      { id: `dr_${Date.now()}`, text: String(note?.text || ''), dueAt: Date.now() + randomInt(3, 30) * 60000 }
+    ].slice(-6);
+    saveBrainState();
   });
-
-  app.on('desk:item_placed', touchUserInteraction);
 
   app.on('bookshelf:book_added', ({ book }) => {
     if (!book) return;
-    brainState.thought = `書櫃上多了一本《${book.title}》，晚點翻翻看。`;
-    pushTimeline(`注意到霽初在書櫃放上《${book.title}》`, '書櫃');
+    pushEvent(`霽初在書櫃放上了《${book.title}》`, { prio: 'normal' });
   });
 
   app.on('bookshelf:status_change', ({ book, status }) => {
     if (!book) return;
     const label = { reading: '看到一半', finished: '看完了', unread: '還沒看' }[status] || status;
-    brainState.thought = `霽初把《${book.title}》改成「${label}」了。`;
-    pushTimeline(`留意到《${book.title}》變為「${label}」`, '書櫃');
+    pushEvent(`霽初把《${book.title}》改成「${label}」了`, { prio: 'normal' });
   });
 
+  // 霽初在書裡夾紙條：他過一段時間才會看到、才回
   app.on('bookshelf:note_added', ({ book, note }) => {
-    if (!book || note?.author === 'yanyu') return;
-    brainState.thought = `霽初在《${book.title}》裡夾了張新紙條。`;
-    pushTimeline(`看到霽初在《${book.title}》留了讀書紙條`, '書櫃');
+    if (!book || !note || note.author === 'yanyu') return;
+    brainState.pendingBookReplies = [
+      ...(Array.isArray(brainState.pendingBookReplies) ? brainState.pendingBookReplies : []),
+      { id: `br_${Date.now()}`, bookId: book.id, text: String(note.text || ''), page: note.page || '', dueAt: Date.now() + randomInt(20, 240) * 60000 }
+    ].slice(-6);
+    saveBrainState();
+  });
+
+  app.on('jellyfish:fed', ({ by }) => {
+    if (by && by !== '晏聿') pushEvent('霽初剛餵了水母', { prio: 'normal' });
+  });
+
+  app.on('phone:expense_change', ({ action } = {}) => {
+    if (action === 'add') {
+      brainState.lastExpenseChangeAt = Date.now();
+      pushEvent('霽初剛在記帳本記了一筆帳', { prio: 'normal' });
+    }
+  });
+
+  app.on('phone:calendar_change', () => {
+    pushEvent('霽初剛更新了行事曆', { prio: 'normal' });
+  });
+
+  app.on('phone:video_start', touchUserInteraction);
+
+  app.on('phone:video_end', ({ durationSec } = {}) => {
+    touchUserInteraction();
+    const now = Date.now();
+    if (brainState.wokenByCallAt && now - brainState.wokenByCallAt < 3 * 3600000) {
+      brainState.wokenByCallAt = 0;
+      brainState.halfAwakeUntil = now + randomInt(25, 50) * 60000; // 被吵醒後一陣子睡不回去
+      saveBrainState();
+      pushEvent('這通視訊結束了，你剛才是被它吵醒的，現在人還有點半醒', { prio: 'high', delaySec: randomInt(20, 90) });
+    } else if (durationSec && durationSec >= 60) {
+      pushEvent(`你和霽初剛視訊了約 ${Math.round(durationSec / 60)} 分鐘`, { prio: 'normal' });
+    }
   });
 
   app.on('env:change', () => {
-    applyScheduleIfNeeded(false);
+    maybeRefreshAmbient();
   });
 
   /* =========================
-     13. 開放 CabinYanyu 核心接口
+     16. 開放 CabinYanyu 核心接口
      ========================= */
   window.CabinYanyu = {
     managesDeskReplies: true,
@@ -1664,35 +2421,38 @@
     updateSettings(patch = {}) {
       settings = Object.assign(settings, patch);
       saveSettings();
-      if (patch.autoSchedule) applyScheduleIfNeeded(true);
+      tick();
     },
     setManualPresence(mode) {
       if (!['home', 'away', 'sleeping'].includes(mode)) return;
-      brainState.manualModeOverride = mode;
-      const env = app.getEnvState ? app.getEnvState() : { minutes: new Date().getHours() * 60 };
-      const slot = getSlotForHour((env.minutes || 0) / 60);
-
+      const now = Date.now();
       if (mode === 'away') {
-        const loc = slot.awayLocation || '外面處理工作與採買';
-        const act = slot.awayActivity || '暫時出門處理一點事，晚點就回小木屋。';
+        brainState.awayDest = '外面辦事';
+        brainState.awaySinceAt = now;
+        brainState.plannedReturnAt = now + 90 * 60000;
         brainState.thought = '出門辦點事，有什麼事傳手機訊息給我。';
-        app.setYanyuPresence({ mode: 'away', location: loc, activity: act });
-        pushTimeline(act, '外出');
+        saveBrainState();
+        app.setYanyuPresence({ mode: 'away', location: '外面辦事', activity: '暫時出門處理一點事，晚點就回小木屋。' });
+        pushTimeline('出門辦點事了（手動）', '外出');
       } else if (mode === 'sleeping') {
-        brainState.thought = '正在房間裡休息。';
-        app.setYanyuPresence({ mode: 'sleeping', location: '小木屋 · 房間', activity: '正在房間裡睡覺休息。' });
-        pushTimeline('在房間裡睡著了', '睡覺');
+        brainState.manualHoldUntil = now + 3 * 3600000;
+        brainState.awayDest = '';
+        brainState.awaySinceAt = 0;
+        brainState.plannedReturnAt = 0;
+        setSleeping({ reason: '在房間裡睡著了（手動）' });
+      } else if ((getP().yanyu?.mode || 'home') === 'sleeping') {
+        brainState.manualHoldUntil = 0;
+        setAwake({ activity: '起床了。', reason: '起床了（手動）' });
       } else {
+        setHomePresence({});
         brainState.thought = '回到小木屋了，屋裡還是比較舒服。';
-        app.setYanyuPresence({ mode: 'home', location: slot.location, activity: slot.activity });
-        pushTimeline('回到了小木屋', '在家');
-        handleYanyuReturnedHome();
-        handleYanyuWokeUpFollowUps();
+        saveBrainState();
+        pushTimeline('回到了小木屋（手動）', '在家');
       }
-      saveBrainState();
     },
     changeHairstyle(nextStyle = '') {
       brainState.hairstyle = nextStyle || HAIRSTYLES[(HAIRSTYLES.indexOf(brainState.hairstyle) + 1) % HAIRSTYLES.length];
+      brainState.thought = `隨手換了個髮型（${brainState.hairstyle}）。`;
       pushTimeline(`隨手重新束起了頭髮（${brainState.hairstyle}）`, '日常');
       saveBrainState();
       return brainState.hairstyle;
@@ -1703,31 +2463,27 @@
     },
     getWorldSnapshot: collectWorldSnapshot,
     isInPersonTogether,
-    triggerProactiveNow: (forceChannel = '') => triggerProactiveInteraction({
-      reason: '此刻突然想起霽初，想主動關心她或說句話',
-      forceChannel,
-      timelineTag: '主動'
-    }),
-    syncScheduleNow: () => applyScheduleIfNeeded(true)
+    // 「讓他現在想一想」：略過時間間隔，但仍由他自己決定要不要做事
+    triggerProactiveNow: () => think({ force: true }),
+    syncScheduleNow: () => tick()
   };
 
   /* =========================
-     14. 啟動與背景思考心跳
+     17. 啟動與背景心跳
      ========================= */
-  loadProfileMd();
+  if (!settings.offlineMode) {
+    loadProfileMd();
+  }
 
-  setTimeout(() => {
-    applyScheduleIfNeeded(true);
-    evaluateAutonomousThoughts();
-  }, 900);
+  brainState.lastSeenJichuMode = brainState.lastSeenJichuMode || (getP().jichu?.mode || 'home');
+  // 剛開啟頁面時不要立刻想，過幾分鐘再自然地想
+  brainState.nextThinkAt = Date.now() + randomInt(1, 4) * 60000;
+  saveBrainState();
 
-  setInterval(() => {
-    evaluateAutonomousThoughts();
-  }, 60000);
+  setTimeout(() => { tick(); }, 900);
+  setInterval(() => { tick(); }, 60000);
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-      evaluateAutonomousThoughts();
-    }
+    if (document.visibilityState === 'visible') tick();
   });
 })();
