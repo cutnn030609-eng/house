@@ -201,7 +201,8 @@
     const st = brain?.getState ? brain.getState() : null;
     const cfg = st?.settings || {
       proactiveEnabled: true,
-      thinkIntervalMin: 25,
+      thinkIntervalMin: 180,
+      notifyEnabled: false,
       calendarReminders: true,
       chatLengthMode: 'long',
       autoSchedule: true,
@@ -212,8 +213,11 @@
     const modeLabelMap = { home: '在家', away: '外出中', together: '正和你一起約會', sleeping: '睡覺中' };
     const inPerson = st ? st.inPersonAvailable : (y.mode === 'home' && presence.jichu?.mode === 'home');
     const isOnDate = y.mode === 'together';
-    const currentMin = Number(cfg.thinkIntervalMin) || 25;
-    const presetMins = [15, 25, 45];
+    const currentMin = Number(cfg.thinkIntervalMin) || 180;
+    const presetMins = [60, 180, 300];
+    const fmtInterval = (m) => (m % 60 === 0 ? `${m / 60} 小時` : `${Math.round((m / 60) * 10) / 10} 小時`);
+    const notifySupported = typeof Notification !== 'undefined';
+    const notifyPerm = notifySupported ? Notification.permission : 'unsupported';
     const thoughtLog = Array.isArray(st?.thoughtLog) ? st.thoughtLog : [];
     const timeline = Array.isArray(st?.timeline) ? st.timeline : [];
 
@@ -298,15 +302,15 @@
         </label>
 
         <div class="st-meta-box" style="margin-bottom:8px; padding:10px 11px;">
-          <div class="st-switch-title" style="font-size:12.5px;">他多久「想一次」（目前：平均每 ${currentMin} 分鐘）</div>
-          <div class="st-switch-sub">這是他自己停下來想「現在要不要做點什麼」的頻率，也是 API 用量的主要旋鈕；你回家、醒來、行程快到等大事會讓他提早想</div>
+          <div class="st-switch-title" style="font-size:12.5px;">他多久「想一次」（目前：平均每 ${fmtInterval(currentMin)}）</div>
+          <div class="st-switch-sub">這是他自己停下來想「現在要不要做點什麼」的頻率，也是 API 用量的主要旋鈕；你回家、醒來、行程快到等大事會讓他提早想，不會等這麼久</div>
           <div class="st-hour-row">
             ${presetMins.map((m) => `
               <button class="chip-btn ${currentMin === m ? 'active' : ''}" type="button" data-think-min="${m}" style="padding:6px 12px; font-size:12px;">
-                ${m} 分鐘
+                ${m / 60} 小時
               </button>
             `).join('')}
-            <input class="input" id="stCustomMinInput" type="number" min="5" max="180" step="5" placeholder="自訂" value="${presetMins.includes(currentMin) ? '' : currentMin}" style="width:74px; padding:6px 8px; font-size:12px;" />
+            <input class="input" id="stCustomMinInput" type="number" min="0.5" max="12" step="0.5" placeholder="自訂(小時)" value="${presetMins.includes(currentMin) ? '' : Math.round((currentMin / 60) * 10) / 10}" style="width:96px; padding:6px 8px; font-size:12px;" />
             <button class="btn" type="button" id="stApplyCustomMin" style="padding:6px 10px; font-size:12px;">套用</button>
           </div>
         </div>
@@ -326,6 +330,20 @@
           </div>
           <input type="checkbox" id="stToggleQuiet" ${cfg.quietHoursEnabled ? 'checked' : ''} />
         </label>
+
+        <div class="st-meta-box" style="margin-top:8px; padding:10px 11px;">
+          <div class="st-switch-title" style="font-size:12.5px;">通知橫幅（頁面在背景時）</div>
+          <div class="st-switch-sub">他主動傳訊息、留紙條時，如果小木屋這個頁面不在前景，會跳出系統通知。頁面被手機完全休眠或關掉時，他不會思考，所以也不會有通知。iPhone／iPad 需要先「加入主畫面」，從主畫面圖示打開才收得到。</div>
+          <div class="row-actions" style="margin-top:8px;">
+            ${!notifySupported
+              ? '<span class="hint-text" style="margin:0;">這個瀏覽器不支援通知。</span>'
+              : notifyPerm === 'denied'
+                ? '<span class="hint-text" style="margin:0;">通知被系統封鎖了，請到 設定 → 通知 → 小木屋 重新允許。</span>'
+                : cfg.notifyEnabled && notifyPerm === 'granted'
+                  ? '<button class="btn" type="button" id="stNotifyOffBtn">關閉通知橫幅</button><button class="btn" type="button" id="stNotifyTestBtn">發一則測試通知</button>'
+                  : '<button class="btn primary" type="button" id="stNotifyOnBtn">開啟通知橫幅</button>'}
+          </div>
+        </div>
       </div>
 
       <!-- 3. 當面聊天篇幅與立即測試 -->
@@ -424,23 +442,66 @@
       brain.updateSettings({ quietHoursEnabled: e.target.checked });
     });
 
-    // 思考頻率（分鐘）
+    // 通知橫幅
+    const notifyShow = async (body) => {
+      try {
+        const reg = navigator.serviceWorker ? await navigator.serviceWorker.getRegistration() : null;
+        if (reg && reg.showNotification) await reg.showNotification('晏聿', { body, tag: 'yanyu-test' });
+        else new Notification('晏聿', { body, tag: 'yanyu-test' });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    const notifyOn = mount.querySelector('#stNotifyOnBtn');
+    if (notifyOn) {
+      notifyOn.addEventListener('click', async () => {
+        let perm = Notification.permission;
+        if (perm !== 'granted') perm = await Notification.requestPermission();
+        if (perm === 'granted') {
+          brain.updateSettings({ notifyEnabled: true });
+          app.showToast('已開啟通知橫幅');
+        } else {
+          app.showToast('沒有取得通知權限');
+        }
+        if (currentMount) renderStatusPanel(currentMount);
+      });
+    }
+    const notifyOff = mount.querySelector('#stNotifyOffBtn');
+    if (notifyOff) {
+      notifyOff.addEventListener('click', () => {
+        brain.updateSettings({ notifyEnabled: false });
+        app.showToast('已關閉通知橫幅');
+        if (currentMount) renderStatusPanel(currentMount);
+      });
+    }
+    const notifyTest = mount.querySelector('#stNotifyTestBtn');
+    if (notifyTest) {
+      notifyTest.addEventListener('click', async () => {
+        const ok = await notifyShow('這是一則測試通知。');
+        app.showToast(ok ? '已送出，請把頁面切到背景之後再試真正的通知' : '測試通知失敗');
+      });
+    }
+
+    // 思考頻率
     mount.querySelectorAll('[data-think-min]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const m = Number(btn.dataset.thinkMin);
         brain.updateSettings({ thinkIntervalMin: m });
-        app.showToast(`已設為平均每 ${m} 分鐘想一次`);
+        app.showToast(`已設為平均每 ${fmtInterval(m)}想一次`);
       });
     });
 
     const applyCustomMin = () => {
-      const val = Number(mount.querySelector('#stCustomMinInput').value);
-      if (!val || val < 5 || val > 180) {
-        app.showToast('請輸入 5 到 180 之間的分鐘數');
+      const hours = Number(mount.querySelector('#stCustomMinInput').value);
+      if (!hours || hours < 0.5 || hours > 12) {
+        app.showToast('請輸入 0.5 到 12 之間的小時數');
         return;
       }
+      const val = Math.round(hours * 60);
       brain.updateSettings({ thinkIntervalMin: val });
-      app.showToast(`已設為平均每 ${val} 分鐘想一次`);
+      app.showToast(`已設為平均每 ${fmtInterval(val)}想一次`);
     };
 
     mount.querySelector('#stApplyCustomMin').addEventListener('click', applyCustomMin);
