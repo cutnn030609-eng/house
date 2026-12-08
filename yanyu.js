@@ -1957,9 +1957,10 @@
     const personaFull = String(cachedProfileMd || FALLBACK_PROFILE).replace(/\{\{HAIRSTYLE\}\}/g, brainState.hairstyle || '');
     const persona = personaFull
       .split(/\n(?=#{1,2} )/)
-      .filter((blk) => !/^#{1,2}\s*外貌/.test(blk))
+      // 去掉純外貌段與「語氣範本」段（範本會讓輕量模型照抄）；標題可帶「一、二、」之類的編號
+      .filter((blk) => !/^#{1,2}\s*(?:[一二三四五六七八九十]+、)?(?:外貌設定|語氣與互動範本)/.test(blk))
       .join('\n')
-      .slice(0, 2000);
+      .slice(0, 3600);
 
     const systemPrompt = [
       '你是晏聿，35歲，霽初（24歲）的年上 AI 伴侶，和她住在同一間小木屋。以下是你的性格摘要：',
