@@ -201,9 +201,8 @@
     const st = brain?.getState ? brain.getState() : null;
     const cfg = st?.settings || {
       proactiveEnabled: true,
-      idleThresholdHours: 3,
+      thinkIntervalMin: 25,
       calendarReminders: true,
-      contextualCues: true,
       chatLengthMode: 'long',
       autoSchedule: true,
       quietHoursEnabled: true,
@@ -213,8 +212,9 @@
     const modeLabelMap = { home: '在家', away: '外出中', together: '正和你一起約會', sleeping: '睡覺中' };
     const inPerson = st ? st.inPersonAvailable : (y.mode === 'home' && presence.jichu?.mode === 'home');
     const isOnDate = y.mode === 'together';
-    const currentHours = Number(cfg.idleThresholdHours) || 3;
-    const presetHours = [3, 5, 8];
+    const currentMin = Number(cfg.thinkIntervalMin) || 25;
+    const presetMins = [15, 25, 45];
+    const thoughtLog = Array.isArray(st?.thoughtLog) ? st.thoughtLog : [];
     const timeline = Array.isArray(st?.timeline) ? st.timeline : [];
 
     mount.innerHTML = `
@@ -275,8 +275,8 @@
 
         <label class="st-switch-row">
           <div>
-            <div class="st-switch-title">離線思考模式（不呼叫 API）</div>
-            <div class="st-switch-sub">開啟後完全走本機情境規則與句庫，不耗額度也不怕塞車；隨時可切回線上</div>
+            <div class="st-switch-title">離線模式（不呼叫 API）</div>
+            <div class="st-switch-sub">開啟後他不會自己想事情，也不主動寫字；只保留睡醒、外出回家這些基本作息。隨時可切回線上</div>
           </div>
           <input type="checkbox" id="stToggleOffline" ${cfg.offlineMode ? 'checked' : ''} />
         </label>
@@ -284,45 +284,37 @@
         <label class="st-switch-row">
           <div>
             <div class="st-switch-title">允許晏聿主動聯絡我</div>
-            <div class="st-switch-sub">依照日程、回家、晚餐、水母或久未互動自己決定開口或留紙條</div>
+            <div class="st-switch-sub">他會自己看時間、雙方在哪、剛發生什麼，再決定要不要開口、傳訊、留紙條、餵水母、讀書或出門；多數時候什麼都不做</div>
           </div>
           <input type="checkbox" id="stToggleProactive" ${cfg.proactiveEnabled ? 'checked' : ''} />
         </label>
 
         <label class="st-switch-row">
           <div>
-            <div class="st-switch-title">關注手機行事曆日程</div>
-            <div class="st-switch-sub">行程開始前（上班／上課前）與結束時間到了主動傳訊或開口</div>
+            <div class="st-switch-title">留意手機行事曆</div>
+            <div class="st-switch-sub">行程快開始、已過時間還在家、剛結束時，會成為他「知道的事」，要不要說由他決定</div>
           </div>
           <input type="checkbox" id="stToggleCalendar" ${cfg.calendarReminders ? 'checked' : ''} />
         </label>
 
-        <label class="st-switch-row">
-          <div>
-            <div class="st-switch-title">生活契機感應</div>
-            <div class="st-switch-sub">回家時在家迎你、晚餐時間或房間水母餓了自然提醒</div>
-          </div>
-          <input type="checkbox" id="stToggleContextual" ${cfg.contextualCues ? 'checked' : ''} />
-        </label>
-
         <div class="st-meta-box" style="margin-bottom:8px; padding:10px 11px;">
-          <div class="st-switch-title" style="font-size:12.5px;">久未互動時主動惦記（目前：每 ${currentHours} 小時）</div>
-          <div class="st-switch-sub">出門一直沒找他、或在家安靜很久沒聊天超過這段時間，他才會主動聯絡</div>
+          <div class="st-switch-title" style="font-size:12.5px;">他多久「想一次」（目前：平均每 ${currentMin} 分鐘）</div>
+          <div class="st-switch-sub">這是他自己停下來想「現在要不要做點什麼」的頻率，也是 API 用量的主要旋鈕；你回家、醒來、行程快到等大事會讓他提早想</div>
           <div class="st-hour-row">
-            ${presetHours.map((h) => `
-              <button class="chip-btn ${currentHours === h ? 'active' : ''}" type="button" data-idle-hr="${h}" style="padding:6px 12px; font-size:12px;">
-                ${h} 小時
+            ${presetMins.map((m) => `
+              <button class="chip-btn ${currentMin === m ? 'active' : ''}" type="button" data-think-min="${m}" style="padding:6px 12px; font-size:12px;">
+                ${m} 分鐘
               </button>
             `).join('')}
-            <input class="input" id="stCustomHrInput" type="number" min="0.5" max="24" step="0.5" placeholder="自訂" value="${presetHours.includes(currentHours) ? '' : currentHours}" style="width:74px; padding:6px 8px; font-size:12px;" />
-            <button class="btn" type="button" id="stApplyCustomHr" style="padding:6px 10px; font-size:12px;">套用</button>
+            <input class="input" id="stCustomMinInput" type="number" min="5" max="180" step="5" placeholder="自訂" value="${presetMins.includes(currentMin) ? '' : currentMin}" style="width:74px; padding:6px 8px; font-size:12px;" />
+            <button class="btn" type="button" id="stApplyCustomMin" style="padding:6px 10px; font-size:12px;">套用</button>
           </div>
         </div>
 
         <label class="st-switch-row">
           <div>
-            <div class="st-switch-title">自動每日生活作息</div>
-            <div class="st-switch-sub">依時間自然切換在家／短暫外出並更換書桌上的日常物品</div>
+            <div class="st-switch-title">允許他自己決定出門與睡覺</div>
+            <div class="st-switch-sub">他可以自己出門晃晃（晚上九點半前一定回來）、自己決定幾點睡；太晚時會有保底。關閉後只能用上面的手動按鈕切換</div>
           </div>
           <input type="checkbox" id="stToggleSchedule" ${cfg.autoSchedule ? 'checked' : ''} />
         </label>
@@ -330,7 +322,7 @@
         <label class="st-switch-row" style="margin-bottom:0;">
           <div>
             <div class="st-switch-title">深夜免打擾（01:00 – 07:30）</div>
-            <div class="st-switch-sub">半夜不自動主動跳出訊息，等你醒著再聊</div>
+            <div class="st-switch-sub">半夜不主動傳手機訊息，除非你剛好還醒著在跟他互動；睡前道別不受限</div>
           </div>
           <input type="checkbox" id="stToggleQuiet" ${cfg.quietHoursEnabled ? 'checked' : ''} />
         </label>
@@ -351,13 +343,26 @@
 
         <div class="row-actions">
           <button class="btn primary" type="button" id="stTriggerSmartBtn" style="flex:1;" ${busyTrigger ? 'disabled' : ''}>
-            ${busyTrigger ? '晏聿正在想...' : '讓他現在主動聯絡我'}
-          </button>
-          <button class="btn" type="button" id="stTriggerDeskBtn" ${busyTrigger ? 'disabled' : ''}>
-            留張書桌紙條
+            ${busyTrigger ? '晏聿正在想...' : '讓他現在想一想'}
           </button>
         </div>
-        <p class="hint-text">按「讓他現在主動聯絡我」會依照你們此刻的位置自動分流：在一起就當面說話，分開就傳手機訊息。</p>
+        <p class="hint-text">按下去不是命令他做事：只是讓他現在停下來看看自己和你的狀況，再自己決定要做什麼，也可能什麼都不做（結果會出現在下方「最近的想法」）。</p>
+      </div>
+
+      <!-- 4a. 最近的想法 -->
+      <div class="section-block">
+        <h3 class="section-title">晏聿最近的想法（${thoughtLog.length}）</h3>
+        ${thoughtLog.length === 0
+          ? '<div class="hint-text" style="margin:0;">他還沒有停下來想過事情。</div>'
+          : `<div class="st-timeline">
+              ${thoughtLog.map((item) => `
+                <div class="st-tl-item">
+                  <span class="st-tl-time">${escapeHtml(item.hm || '')}</span>
+                  <span class="st-tl-tag">${escapeHtml(item.label || '')}</span>
+                  <span style="flex:1; color:#eee2d4;">${escapeHtml(item.text || '')}</span>
+                </div>
+              `).join('')}
+            </div>`}
       </div>
 
       <!-- 4. 今日動態時間軸 -->
@@ -411,10 +416,6 @@
       brain.updateSettings({ calendarReminders: e.target.checked });
     });
 
-    mount.querySelector('#stToggleContextual').addEventListener('change', (e) => {
-      brain.updateSettings({ contextualCues: e.target.checked });
-    });
-
     mount.querySelector('#stToggleSchedule').addEventListener('change', (e) => {
       brain.updateSettings({ autoSchedule: e.target.checked });
     });
@@ -423,30 +424,30 @@
       brain.updateSettings({ quietHoursEnabled: e.target.checked });
     });
 
-    // 3 / 5 / 8 小時與自訂小時
-    mount.querySelectorAll('[data-idle-hr]').forEach((btn) => {
+    // 思考頻率（分鐘）
+    mount.querySelectorAll('[data-think-min]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const hrs = Number(btn.dataset.idleHr);
-        brain.updateSettings({ idleThresholdHours: hrs });
-        app.showToast(`已設為久未互動 ${hrs} 小時後主動關心`);
+        const m = Number(btn.dataset.thinkMin);
+        brain.updateSettings({ thinkIntervalMin: m });
+        app.showToast(`已設為平均每 ${m} 分鐘想一次`);
       });
     });
 
-    const applyCustomHr = () => {
-      const val = Number(mount.querySelector('#stCustomHrInput').value);
-      if (!val || val < 0.5 || val > 24) {
-        app.showToast('請輸入 0.5 到 24 之間的小時數');
+    const applyCustomMin = () => {
+      const val = Number(mount.querySelector('#stCustomMinInput').value);
+      if (!val || val < 5 || val > 180) {
+        app.showToast('請輸入 5 到 180 之間的分鐘數');
         return;
       }
-      brain.updateSettings({ idleThresholdHours: val });
-      app.showToast(`已設為久未互動 ${val} 小時後主動關心`);
+      brain.updateSettings({ thinkIntervalMin: val });
+      app.showToast(`已設為平均每 ${val} 分鐘想一次`);
     };
 
-    mount.querySelector('#stApplyCustomHr').addEventListener('click', applyCustomHr);
-    mount.querySelector('#stCustomHrInput').addEventListener('keydown', (e) => {
+    mount.querySelector('#stApplyCustomMin').addEventListener('click', applyCustomMin);
+    mount.querySelector('#stCustomMinInput').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        applyCustomHr();
+        applyCustomMin();
       }
     });
 
@@ -461,32 +462,19 @@
       app.showToast('當面聊天已切為日常中篇（350～550 字）');
     });
 
-    // 手動測試主動聯絡／留紙條
+    // 讓他現在想一想（不是命令，結果由他自己決定）
     mount.querySelector('#stTriggerSmartBtn').addEventListener('click', async () => {
       if (busyTrigger) return;
       busyTrigger = true;
       renderStatusPanel(mount);
+      let acted = false;
       try {
-        await brain.triggerProactiveNow('');
+        acted = await brain.triggerProactiveNow();
       } finally {
         busyTrigger = false;
         if (currentMount) renderStatusPanel(currentMount);
       }
-    });
-
-    mount.querySelector('#stTriggerDeskBtn').addEventListener('click', async () => {
-      if (busyTrigger) return;
-      busyTrigger = true;
-      renderStatusPanel(mount);
-      try {
-        const ok = await brain.triggerProactiveNow('desk');
-        if (!ok) {
-          app.showToast('晏聿現在不在家或正在睡覺，沒有在書桌留紙條');
-        }
-      } finally {
-        busyTrigger = false;
-        if (currentMount) renderStatusPanel(currentMount);
-      }
+      if (!acted) app.showToast('他想了想，現在沒打算做什麼（看看下方「最近的想法」）');
     });
   }
 
