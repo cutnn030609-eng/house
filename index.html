@@ -756,6 +756,76 @@
       accent-color: var(--accent);
     }
 
+    .weather-live-card {
+      margin-top: 12px;
+      padding: 12px 13px;
+      border-radius: 12px;
+      background: rgba(16, 12, 9, 0.56);
+      border: 1px solid rgba(250, 226, 196, 0.14);
+      font-size: 12px;
+      line-height: 1.7;
+      color: var(--warm-muted);
+    }
+
+    .weather-live-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      color: var(--warm-text);
+      font-size: 13px;
+      margin-bottom: 4px;
+    }
+
+    .weather-threshold-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .weather-threshold-input-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(250, 226, 196, 0.16);
+      background: rgba(14, 10, 8, 0.65);
+      font-size: 13px;
+      color: var(--warm-text);
+    }
+
+    .weather-threshold-input-wrap input[type="number"] {
+      width: 52px;
+      border: none;
+      background: transparent;
+      color: var(--warm-text);
+      font-size: 14px;
+      font-family: inherit;
+      text-align: center;
+      outline: none;
+    }
+
+    .weather-pill-toggle {
+      padding: 8px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(250, 226, 196, 0.16);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--warm-muted);
+      font-size: 12px;
+      font-family: inherit;
+      cursor: pointer;
+      transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+    }
+
+    .weather-pill-toggle.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: #fff4e4;
+    }
+
     .audio-toolbar {
       display: flex;
       justify-content: space-between;
@@ -1194,12 +1264,40 @@
         </div>
 
         <div class="section-block">
-          <h3 class="section-title">選擇天氣</h3>
+          <h3 class="section-title">窗外天氣</h3>
           <div class="chip-grid" id="weatherTypeGrid">
+            <button class="chip-btn" type="button" data-weather="auto">自動同步</button>
             <button class="chip-btn" type="button" data-weather="clear">晴朗</button>
             <button class="chip-btn" type="button" data-weather="rain">細雨</button>
             <button class="chip-btn" type="button" data-weather="fog">微霧</button>
             <button class="chip-btn" type="button" data-weather="snow">飄雪</button>
+          </div>
+          <p class="hint-text" id="weatherModeInfo">選「自動同步」時會依下方固定城市的即時天氣與飄雪門檻切換窗景；也可隨時點選其他天氣手動預覽。</p>
+        </div>
+
+        <div class="section-block">
+          <h3 class="section-title">真實天氣與小屋飄雪門檻</h3>
+          <div class="field">
+            <label for="weatherCityInput">固定城市／地區（給晏聿參考你的真實天氣）</label>
+            <div class="row-actions">
+              <input class="input" id="weatherCityInput" type="text" placeholder="例如：汐止、台北、台中、東京" style="flex:1;" autocomplete="off" />
+              <button class="btn primary" type="button" id="btnSaveCityWeather">儲存並更新</button>
+              <button class="btn" type="button" id="btnRefreshWeather">立即更新</button>
+            </div>
+          </div>
+
+          <div class="weather-threshold-row">
+            <button class="weather-pill-toggle active" type="button" id="btnToggleSnowThreshold">低溫飄雪：開啟</button>
+            <div class="weather-threshold-input-wrap">
+              <span>氣溫 ≤</span>
+              <input type="number" id="snowThresholdInput" min="-10" max="30" step="1" value="18" />
+              <span>°C 窗外飄雪</span>
+            </div>
+          </div>
+          <p class="hint-text">低於這個溫度時，自動同步會把小木屋窗外切換成飄雪氛圍；晏聿依然知道你現實地區的真實氣溫與有沒有下雨。</p>
+
+          <div class="weather-live-card" id="realWeatherStatusCard">
+            尚未設定固定城市。填寫後會自動抓即時氣溫、體感、濕度與降雨狀態並同步給晏聿。
           </div>
         </div>
       </div>
@@ -1664,17 +1762,322 @@
       const WEATHER_NAMES = { clear: '晴朗', rain: '細雨', fog: '微霧', snow: '飄雪' };
       const TIME_NAMES = { morning: '清晨', afternoon: '午後', dusk: '黃昏', night: '深夜' };
       const PRESET_MINUTES = { morning: 7 * 60 + 30, afternoon: 14 * 60, dusk: 17 * 60 + 45, night: 22 * 60 + 30 };
+      const REAL_WEATHER_CFG_KEY = 'cabin_real_weather_config';
+      const REAL_WEATHER_CACHE_KEY = 'cabin_real_weather_cache';
+      const REAL_WEATHER_REFRESH_MS = 30 * 60 * 1000;
+      const REAL_WEATHER_STALE_MS = 6 * 60 * 60 * 1000;
+
+      const weatherCityInput = document.getElementById('weatherCityInput');
+      const btnSaveCityWeather = document.getElementById('btnSaveCityWeather');
+      const btnRefreshWeather = document.getElementById('btnRefreshWeather');
+      const btnToggleSnowThreshold = document.getElementById('btnToggleSnowThreshold');
+      const snowThresholdInput = document.getElementById('snowThresholdInput');
+      const realWeatherStatusCard = document.getElementById('realWeatherStatusCard');
+      const weatherModeInfo = document.getElementById('weatherModeInfo');
+
+      let realWeatherConfig = (() => {
+        try {
+          return Object.assign(
+            { city: '', lat: null, lon: null, displayName: '' },
+            JSON.parse(localStorage.getItem(REAL_WEATHER_CFG_KEY) || '{}')
+          );
+        } catch {
+          return { city: '', lat: null, lon: null, displayName: '' };
+        }
+      })();
+
+      let realWeatherCache = (() => {
+        try {
+          const parsed = JSON.parse(localStorage.getItem(REAL_WEATHER_CACHE_KEY) || 'null');
+          return parsed && typeof parsed === 'object' && typeof parsed.temp === 'number' ? parsed : null;
+        } catch {
+          return null;
+        }
+      })();
 
       let envState = (() => {
         try {
-          return Object.assign(
-            { timeMode: 'auto', manualMinutes: 900, weather: 'clear' },
-            JSON.parse(localStorage.getItem('cabin_env_state') || '{}')
+          const saved = JSON.parse(localStorage.getItem('cabin_env_state') || '{}');
+          const merged = Object.assign(
+            {
+              timeMode: 'auto',
+              manualMinutes: 900,
+              weatherMode: realWeatherConfig.city ? 'auto' : 'manual',
+              weather: 'clear',
+              manualWeather: 'clear',
+              snowThresholdEnabled: true,
+              snowThreshold: 18
+            },
+            saved
           );
+          if (!['clear', 'rain', 'fog', 'snow'].includes(merged.weather)) merged.weather = 'clear';
+          if (!['clear', 'rain', 'fog', 'snow'].includes(merged.manualWeather)) merged.manualWeather = merged.weather;
+          if (!['auto', 'manual'].includes(merged.weatherMode)) merged.weatherMode = 'manual';
+          merged.snowThresholdEnabled = merged.snowThresholdEnabled !== false;
+          const th = Number(merged.snowThreshold);
+          merged.snowThreshold = Number.isFinite(th) ? Math.max(-10, Math.min(30, Math.round(th))) : 18;
+          return merged;
         } catch {
-          return { timeMode: 'auto', manualMinutes: 900, weather: 'clear' };
+          return {
+            timeMode: 'auto',
+            manualMinutes: 900,
+            weatherMode: 'manual',
+            weather: 'clear',
+            manualWeather: 'clear',
+            snowThresholdEnabled: true,
+            snowThreshold: 18
+          };
         }
       })();
+
+      function getValidRealWeather() {
+        if (!realWeatherCache || typeof realWeatherCache.temp !== 'number') return null;
+        if (realWeatherCache.updatedAt && (Date.now() - realWeatherCache.updatedAt) > REAL_WEATHER_STALE_MS) return null;
+        return { ...realWeatherCache };
+      }
+
+      function describeWmoCode(code) {
+        const c = Number(code);
+        if (c === 0) return '晴朗';
+        if (c === 1) return '大致晴朗';
+        if (c === 2) return '多雲時晴';
+        if (c === 3) return '陰天';
+        if (c === 45 || c === 48) return '起霧';
+        if (c >= 51 && c <= 55) return '毛毛雨';
+        if (c === 56 || c === 57) return '凍毛毛雨';
+        if (c === 61) return '小雨';
+        if (c === 63) return '中雨';
+        if (c === 65) return '大雨';
+        if (c === 66 || c === 67) return '凍雨';
+        if (c === 71) return '小雪';
+        if (c === 73) return '中雪';
+        if (c === 75 || c === 77) return '降雪';
+        if (c === 80) return '短暫陣雨';
+        if (c === 81 || c === 82) return '陣雨';
+        if (c === 85 || c === 86) return '陣雪';
+        if (c === 95 || c === 96 || c === 99) return '雷陣雨';
+        return '多雲';
+      }
+
+      const WMO_RAIN_CODES = new Set([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99]);
+      const WMO_SNOW_CODES = new Set([71, 73, 75, 77, 85, 86]);
+
+      function resolveAutoWindowWeather(rw) {
+        if (!rw) return envState.manualWeather || 'clear';
+        if (rw.isSnowing) return 'snow';
+        if (envState.snowThresholdEnabled && typeof rw.temp === 'number' && rw.temp <= Number(envState.snowThreshold)) {
+          return 'snow';
+        }
+        if (rw.isRaining) return 'rain';
+        if (rw.isFoggy) return 'fog';
+        return 'clear';
+      }
+
+      function syncEffectiveWeather() {
+        const rw = getValidRealWeather();
+        if (envState.weatherMode === 'auto' && rw) {
+          envState.weather = resolveAutoWindowWeather(rw);
+        } else if (envState.weatherMode !== 'auto') {
+          envState.weather = ['clear', 'rain', 'fog', 'snow'].includes(envState.manualWeather)
+            ? envState.manualWeather
+            : 'clear';
+        }
+      }
+
+      function formatClockHM(ts) {
+        const d = new Date(ts);
+        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      }
+
+      function renderRealWeatherUI(statusMsg = '') {
+        if (weatherCityInput && document.activeElement !== weatherCityInput) {
+          weatherCityInput.value = realWeatherConfig.city || '';
+        }
+        if (snowThresholdInput && document.activeElement !== snowThresholdInput) {
+          snowThresholdInput.value = String(envState.snowThreshold);
+        }
+        if (btnToggleSnowThreshold) {
+          btnToggleSnowThreshold.classList.toggle('active', envState.snowThresholdEnabled);
+          btnToggleSnowThreshold.textContent = envState.snowThresholdEnabled ? '低溫飄雪：開啟' : '低溫飄雪：關閉';
+        }
+        if (weatherModeInfo) {
+          const rw = getValidRealWeather();
+          if (envState.weatherMode === 'auto') {
+            weatherModeInfo.textContent = rw
+              ? `目前為自動同步：依「${rw.city}」即時天氣（${Math.round(rw.temp)}°C · ${rw.desc}）決定窗景，目前窗外為「${WEATHER_NAMES[envState.weather]}」。`
+              : '目前為自動同步（尚未抓到城市天氣，請在下方輸入固定城市並儲存）。';
+          } else {
+            weatherModeInfo.textContent = `目前為手動預覽：${WEATHER_NAMES[envState.weather]}（點「自動同步」可恢復依真實天氣變化）。`;
+          }
+        }
+        if (!realWeatherStatusCard) return;
+
+        if (statusMsg) {
+          realWeatherStatusCard.textContent = statusMsg;
+          return;
+        }
+
+        const rw = getValidRealWeather();
+        if (!realWeatherConfig.city) {
+          realWeatherStatusCard.textContent = '尚未設定固定城市。填寫後會自動抓即時氣溫、體感、濕度與降雨狀態並同步給晏聿。';
+          return;
+        }
+        if (!rw) {
+          realWeatherStatusCard.textContent = `已設定固定城市：${realWeatherConfig.city}（尚未抓到最新資料，可點「立即更新」）。`;
+          return;
+        }
+
+        const rangeText = (typeof rw.minTemp === 'number' && typeof rw.maxTemp === 'number')
+          ? `今日 ${Math.round(rw.minTemp)}～${Math.round(rw.maxTemp)}°C`
+          : '';
+        const snowTriggered = envState.weatherMode === 'auto' && envState.snowThresholdEnabled && rw.temp <= envState.snowThreshold && !rw.isSnowing;
+        const snowNote = snowTriggered
+          ? `<div style="color:var(--accent); margin-top:3px;">已達小屋飄雪門檻（≤ ${envState.snowThreshold}°C），窗外自動切換為飄雪氛圍。</div>`
+          : '';
+
+        realWeatherStatusCard.innerHTML = `
+          <div class="weather-live-head">
+            <span>${rw.city} · ${rw.desc} ${Math.round(rw.temp)}°C</span>
+            <span style="font-size:11px; color:var(--warm-muted);">更新於 ${formatClockHM(rw.updatedAt)}</span>
+          </div>
+          <div>體感 ${Math.round(rw.apparentTemp)}°C · 濕度 ${Math.round(rw.humidity)}%${rangeText ? ` · ${rangeText}` : ''}</div>
+          ${snowNote}
+        `;
+      }
+
+      async function geocodeCity(rawName) {
+        const clean = String(rawName || '').trim();
+        if (!clean) throw new Error('請先輸入城市或地區名稱');
+
+        const variants = [];
+        const pushUnique = (v) => {
+          const s = String(v || '').trim();
+          if (s && !variants.includes(s)) variants.push(s);
+        };
+        pushUnique(clean);
+        const norm = clean.replace(/臺/g, '台');
+        pushUnique(norm);
+        // 處理「新北市汐止區」之類組合：同時嘗試只取區名、去尾字
+        const districtMatch = norm.match(/(?:[市縣])(.+?[區鎮鄉])$/);
+        if (districtMatch) {
+          pushUnique(districtMatch[1]);
+          pushUnique(districtMatch[1].replace(/[區鎮鄉]$/, ''));
+        }
+        pushUnique(norm.replace(/[市縣區鎮鄉]$/, ''));
+
+        // 1) Open-Meteo Geocoding
+        for (const q of variants) {
+          try {
+            const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=5&language=zh&format=json`;
+            const res = await fetch(url);
+            if (!res.ok) continue;
+            const data = await res.json();
+            const list = Array.isArray(data?.results) ? data.results : [];
+            if (list.length) {
+              const twHit = list.find((r) => r.country_code === 'TW');
+              const hit = twHit || list[0];
+              return {
+                city: clean,
+                lat: Number(hit.latitude),
+                lon: Number(hit.longitude),
+                displayName: hit.name || clean
+              };
+            }
+          } catch {}
+        }
+
+        // 2) OpenStreetMap Nominatim 備援（對台灣區名／中文完整地址支援佳）
+        try {
+          const url = `https://nominatim.openstreetmap.org/search?format=json&accept-language=zh-TW&limit=1&q=${encodeURIComponent(clean)}`;
+          const res = await fetch(url);
+          if (res.ok) {
+            const arr = await res.json();
+            if (Array.isArray(arr) && arr[0]) {
+              return {
+                city: clean,
+                lat: Number(arr[0].lat),
+                lon: Number(arr[0].lon),
+                displayName: clean
+              };
+            }
+          }
+        } catch {}
+
+        throw new Error(`找不到「${clean}」的座標，試試看輸入相近的大城市名稱`);
+      }
+
+      let fetchingWeather = false;
+
+      async function fetchRealWeather({ force = false, silent = false } = {}) {
+        if (fetchingWeather) return getValidRealWeather();
+        if (!realWeatherConfig.city || realWeatherConfig.lat == null || realWeatherConfig.lon == null) {
+          renderRealWeatherUI();
+          return null;
+        }
+        if (!force && realWeatherCache?.updatedAt && (Date.now() - realWeatherCache.updatedAt) < REAL_WEATHER_REFRESH_MS) {
+          return getValidRealWeather();
+        }
+
+        fetchingWeather = true;
+        if (!silent) renderRealWeatherUI(`正在更新「${realWeatherConfig.city}」的即時天氣...`);
+        try {
+          const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(realWeatherConfig.lat)}&longitude=${encodeURIComponent(realWeatherConfig.lon)}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,precipitation,rain,showers,snowfall&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1`;
+          const res = await fetch(url);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          const cur = data?.current || {};
+          const daily = data?.daily || {};
+          const code = Number(cur.weather_code ?? 0);
+          const temp = Number(cur.temperature_2m);
+          if (!Number.isFinite(temp)) throw new Error('回傳資料缺少氣溫');
+
+          const apparentTemp = Number.isFinite(Number(cur.apparent_temperature)) ? Number(cur.apparent_temperature) : temp;
+          const humidity = Number.isFinite(Number(cur.relative_humidity_2m)) ? Number(cur.relative_humidity_2m) : 60;
+          const isSnowing = WMO_SNOW_CODES.has(code) || (Number(cur.snowfall) || 0) > 0;
+          const isRaining = !isSnowing && (WMO_RAIN_CODES.has(code) || ((Number(cur.rain) || 0) + (Number(cur.showers) || 0) > 0));
+          const isFoggy = code === 45 || code === 48;
+          const minTemp = Array.isArray(daily.temperature_2m_min) && Number.isFinite(Number(daily.temperature_2m_min[0]))
+            ? Number(daily.temperature_2m_min[0])
+            : null;
+          const maxTemp = Array.isArray(daily.temperature_2m_max) && Number.isFinite(Number(daily.temperature_2m_max[0]))
+            ? Number(daily.temperature_2m_max[0])
+            : null;
+
+          realWeatherCache = {
+            city: realWeatherConfig.city,
+            temp,
+            apparentTemp,
+            humidity,
+            weatherCode: code,
+            desc: describeWmoCode(code),
+            isRaining,
+            isSnowing,
+            isFoggy,
+            minTemp,
+            maxTemp,
+            updatedAt: Date.now()
+          };
+          localStorage.setItem(REAL_WEATHER_CACHE_KEY, JSON.stringify(realWeatherCache));
+
+          applyEnvironment(true);
+          if (window.CabinApp) {
+            window.CabinApp.emit('weather:real_update', { ...realWeatherCache });
+          }
+          if (!silent) showToast(`已更新 ${realWeatherConfig.city} 天氣：${Math.round(temp)}°C ${realWeatherCache.desc}`);
+          return { ...realWeatherCache };
+        } catch (err) {
+          console.warn('抓取真實天氣失敗：', err);
+          if (!silent) {
+            renderRealWeatherUI(`更新失敗：${err.message || '請稍後再試'}`);
+            showToast('真實天氣更新失敗');
+          } else {
+            renderRealWeatherUI();
+          }
+          return getValidRealWeather();
+        } finally {
+          fetchingWeather = false;
+        }
+      }
 
       let lampOn = localStorage.getItem('cabin_lamp_on') === 'true';
 
@@ -1754,9 +2157,11 @@
       }
 
       function applyEnvironment(emitEvent = true) {
+        syncEffectiveWeather();
         const mins = getCurrentMinutes();
         const slot = getSlotFromMinutes(mins);
         const weather = envState.weather;
+        const rw = getValidRealWeather();
         const light = sampleLighting(mins / 60);
 
         const weatherDimBonus = weather === 'rain' ? 0.08 : (weather === 'fog' ? 0.04 : 0);
@@ -1779,7 +2184,8 @@
         btnFloorLamp.classList.toggle('on', lampOn);
         localStorage.setItem('cabin_lamp_on', String(lampOn));
 
-        windowBadgeLabel.textContent = `窗戶 · ${TIME_NAMES[slot]} · ${WEATHER_NAMES[weather]}`;
+        const tempBadge = rw ? ` · ${Math.round(rw.temp)}°C` : '';
+        windowBadgeLabel.textContent = `窗戶 · ${TIME_NAMES[slot]} · ${WEATHER_NAMES[weather]}${tempBadge}`;
         timeSlider.value = Math.round(mins);
         timeSliderLabel.textContent = formatMinutes(mins);
         updateRealClock();
@@ -1795,10 +2201,12 @@
         document.querySelectorAll('#timeModeGrid .chip-btn').forEach((b) => {
           b.classList.toggle('active', b.dataset.time === envState.timeMode);
         });
+        const activeWeatherBtn = envState.weatherMode === 'auto' ? 'auto' : envState.weather;
         document.querySelectorAll('#weatherTypeGrid .chip-btn').forEach((b) => {
-          b.classList.toggle('active', b.dataset.weather === envState.weather);
+          b.classList.toggle('active', b.dataset.weather === activeWeatherBtn);
         });
 
+        renderRealWeatherUI();
         localStorage.setItem('cabin_env_state', JSON.stringify(envState));
         resetWeatherParticles();
         syncWeatherLoopState();
@@ -1808,7 +2216,8 @@
             ...envState,
             effectiveTime: slot,
             minutes: mins,
-            lampOn
+            lampOn,
+            realWeather: rw
           });
         }
       }
@@ -1838,8 +2247,80 @@
       document.getElementById('weatherTypeGrid').addEventListener('click', (e) => {
         const btn = e.target.closest('[data-weather]');
         if (!btn) return;
-        envState.weather = btn.dataset.weather;
-        applyEnvironment();
+        const picked = btn.dataset.weather;
+        if (picked === 'auto') {
+          envState.weatherMode = 'auto';
+          applyEnvironment(true);
+          if (realWeatherConfig.city) {
+            fetchRealWeather({ force: false, silent: true });
+          } else {
+            showToast('請在下方填寫固定城市以自動同步天氣');
+          }
+        } else {
+          envState.weatherMode = 'manual';
+          envState.manualWeather = picked;
+          envState.weather = picked;
+          applyEnvironment(true);
+        }
+      });
+
+      btnSaveCityWeather.addEventListener('click', async () => {
+        const inputCity = weatherCityInput.value.trim();
+        if (!inputCity) {
+          realWeatherConfig = { city: '', lat: null, lon: null, displayName: '' };
+          realWeatherCache = null;
+          localStorage.removeItem(REAL_WEATHER_CFG_KEY);
+          localStorage.removeItem(REAL_WEATHER_CACHE_KEY);
+          if (envState.weatherMode === 'auto') envState.weatherMode = 'manual';
+          applyEnvironment(true);
+          showToast('已清除固定城市設定');
+          return;
+        }
+        renderRealWeatherUI(`正在查詢「${inputCity}」的位置...`);
+        try {
+          const geo = await geocodeCity(inputCity);
+          realWeatherConfig = geo;
+          localStorage.setItem(REAL_WEATHER_CFG_KEY, JSON.stringify(realWeatherConfig));
+          envState.weatherMode = 'auto';
+          await fetchRealWeather({ force: true, silent: false });
+        } catch (err) {
+          renderRealWeatherUI(err.message || '查詢城市失敗');
+          showToast(err.message || '查詢城市失敗');
+        }
+      });
+
+      weatherCityInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          btnSaveCityWeather.click();
+        }
+      });
+
+      btnRefreshWeather.addEventListener('click', () => {
+        if (!realWeatherConfig.city) {
+          if (weatherCityInput.value.trim()) {
+            btnSaveCityWeather.click();
+          } else {
+            showToast('請先輸入並儲存固定城市');
+          }
+          return;
+        }
+        fetchRealWeather({ force: true, silent: false });
+      });
+
+      btnToggleSnowThreshold.addEventListener('click', () => {
+        envState.snowThresholdEnabled = !envState.snowThresholdEnabled;
+        applyEnvironment(true);
+        showToast(envState.snowThresholdEnabled ? `已開啟低溫飄雪（≤ ${envState.snowThreshold}°C）` : '已關閉低溫飄雪');
+      });
+
+      snowThresholdInput.addEventListener('change', () => {
+        const val = Number(snowThresholdInput.value);
+        const clamped = Number.isFinite(val) ? Math.max(-10, Math.min(30, Math.round(val))) : 18;
+        envState.snowThreshold = clamped;
+        snowThresholdInput.value = String(clamped);
+        applyEnvironment(true);
+        showToast(`飄雪溫度門檻已設為 ≤ ${clamped}°C`);
       });
 
       let particles = [];
@@ -2006,11 +2487,19 @@
         weatherRafId = requestAnimationFrame(renderWeatherFrame);
       }
 
-      document.addEventListener('visibilitychange', syncWeatherLoopState);
+      document.addEventListener('visibilitychange', () => {
+        syncWeatherLoopState();
+        if (document.visibilityState === 'visible' && realWeatherConfig.city) {
+          fetchRealWeather({ force: false, silent: true });
+        }
+      });
 
       setInterval(() => {
         updateRealClock();
         if (envState.timeMode === 'auto') applyEnvironment(false);
+        if (realWeatherConfig.city && (!realWeatherCache?.updatedAt || (Date.now() - realWeatherCache.updatedAt) >= REAL_WEATHER_REFRESH_MS)) {
+          fetchRealWeather({ force: false, silent: true });
+        }
       }, 30000);
 
       /* =========================
@@ -2490,7 +2979,16 @@
         callAI,
         getEnvState() {
           const mins = getCurrentMinutes();
-          return { ...envState, effectiveTime: getSlotFromMinutes(mins), minutes: mins, lampOn };
+          return {
+            ...envState,
+            effectiveTime: getSlotFromMinutes(mins),
+            minutes: mins,
+            lampOn,
+            realWeather: getValidRealWeather()
+          };
+        },
+        refreshRealWeather() {
+          return fetchRealWeather({ force: true, silent: true });
         },
         setLampState(next) {
           lampOn = Boolean(next);
@@ -2552,6 +3050,9 @@
       applyEnvironment(false);
       resizeWeatherCanvas();
       syncWeatherLoopState();
+      if (realWeatherConfig.city) {
+        fetchRealWeather({ force: false, silent: true });
+      }
     })();
   </script>
 
