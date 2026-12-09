@@ -6,7 +6,7 @@
   }
 
   /* =========================
-     1. 安全工具函式
+     1. 安全與時間工具函式
      ========================= */
   function escapeHtml(str) {
     const div = document.createElement('div');
@@ -22,6 +22,12 @@
     const hrs = Math.floor(diffMin / 60);
     const remMin = diffMin % 60;
     return remMin > 0 ? `${hrs} 小時 ${remMin} 分鐘前` : `${hrs} 小時前`;
+  }
+
+  function formatHM(ts) {
+    if (!ts) return '';
+    const d = new Date(ts);
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
 
   /* =========================
@@ -89,8 +95,8 @@
     }
 
     .st-meta-box {
-      padding: 8px 10px;
-      border-radius: 11px;
+      padding: 9px 11px;
+      border-radius: 12px;
       background: rgba(12, 9, 7, 0.48);
       border: 1px solid rgba(250, 226, 196, 0.1);
       font-size: 12px;
@@ -105,7 +111,7 @@
 
     .st-thought-box {
       padding: 10px 12px;
-      border-radius: 11px;
+      border-radius: 12px;
       background: rgba(14, 10, 8, 0.56);
       border-left: 3px solid #e5a967;
       font-size: 12.5px;
@@ -114,34 +120,68 @@
       margin-bottom: 12px;
     }
 
-    .st-switch-row {
+    .st-option-row {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 12px;
-      padding: 9px 11px;
-      border-radius: 11px;
+      gap: 10px;
+      padding: 10px 11px;
+      border-radius: 12px;
       background: rgba(15, 11, 8, 0.48);
       border: 1px solid rgba(250, 226, 196, 0.1);
       margin-bottom: 8px;
-      cursor: pointer;
     }
 
-    .st-switch-title {
+    .st-option-row:last-child {
+      margin-bottom: 0;
+    }
+
+    .st-option-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .st-option-title {
       font-size: 13px;
       color: #f6ece0;
     }
 
-    .st-switch-sub {
+    .st-option-sub {
       font-size: 11px;
       color: var(--warm-muted, #c6b5a2);
       margin-top: 2px;
+      line-height: 1.5;
+    }
+
+    .st-btn-pair {
+      display: inline-flex;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .st-mini-btn {
+      padding: 5px 10px;
+      font-size: 11.5px;
+      border-radius: 9px;
+      white-space: nowrap;
+    }
+
+    .st-section-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .st-section-head .section-title {
+      margin: 0;
     }
 
     .st-hour-row {
       display: flex;
       flex-wrap: wrap;
-      gap: 7px;
+      gap: 6px;
       align-items: center;
       margin-top: 8px;
     }
@@ -149,8 +189,8 @@
     .st-timeline {
       display: flex;
       flex-direction: column;
-      gap: 8px;
-      max-height: 220px;
+      gap: 7px;
+      max-height: 240px;
       overflow-y: auto;
       padding-right: 2px;
     }
@@ -176,7 +216,7 @@
     }
 
     .st-tl-tag {
-      padding: 1px 6px;
+      padding: 1px 7px;
       border-radius: 999px;
       background: rgba(255, 255, 255, 0.08);
       color: #e6d6c3;
@@ -194,6 +234,25 @@
   let busyTrigger = false;
   let busyHair = false;
 
+  function renderOptionRow({ key, title, sub, active, onLabel = '開啟', offLabel = '關閉', invert = false }) {
+    const firstActive = invert ? !active : Boolean(active);
+    const secondActive = !firstActive;
+    const firstVal = invert ? 'false' : 'true';
+    const secondVal = invert ? 'true' : 'false';
+    return `
+      <div class="st-option-row">
+        <div class="st-option-info">
+          <div class="st-option-title">${escapeHtml(title)}</div>
+          <div class="st-option-sub">${escapeHtml(sub)}</div>
+        </div>
+        <div class="st-btn-pair">
+          <button class="btn st-mini-btn ${firstActive ? 'primary' : ''}" type="button" data-toggle-key="${key}" data-toggle-val="${firstVal}">${escapeHtml(onLabel)}</button>
+          <button class="btn st-mini-btn ${secondActive ? 'primary' : ''}" type="button" data-toggle-key="${key}" data-toggle-val="${secondVal}">${escapeHtml(offLabel)}</button>
+        </div>
+      </div>
+    `;
+  }
+
   function renderStatusPanel(mount) {
     if (!mount) return;
     const brain = window.CabinYanyu;
@@ -203,7 +262,6 @@
     const cfg = st?.settings || {
       proactiveEnabled: true,
       thinkIntervalMin: 180,
-      notifyEnabled: false,
       calendarReminders: true,
       chatLengthMode: 'long',
       autoSchedule: true,
@@ -217,10 +275,12 @@
     const currentMin = Number(cfg.thinkIntervalMin) || 180;
     const presetMins = [60, 180, 300];
     const fmtInterval = (m) => (m % 60 === 0 ? `${m / 60} 小時` : `${Math.round((m / 60) * 10) / 10} 小時`);
-    const notifySupported = typeof Notification !== 'undefined';
-    const notifyPerm = notifySupported ? Notification.permission : 'unsupported';
     const thoughtLog = Array.isArray(st?.thoughtLog) ? st.thoughtLog : [];
     const timeline = Array.isArray(st?.timeline) ? st.timeline : [];
+    const returnHint = y.mode === 'away' && st?.plannedReturnAt && st.plannedReturnAt > Date.now()
+      ? `（預計 ${formatHM(st.plannedReturnAt)} 左右回小木屋）`
+      : '';
+    const fallbackHair = brain?.HAIRSTYLES?.[0] || '隨手束起的黑色中長髮';
 
     mount.innerHTML = `
       <!-- 1. 晏聿即時動態卡片 -->
@@ -235,7 +295,7 @@
           </span>
         </div>
 
-        <div class="st-activity-text">${escapeHtml(y.activity || '安靜地待在小木屋裡。')}</div>
+        <div class="st-activity-text">${escapeHtml(y.activity || '安靜地待在小木屋裡。')}${escapeHtml(returnHint)}</div>
 
         <div class="st-meta-grid">
           <div class="st-meta-box">
@@ -249,10 +309,16 @@
           <div class="st-meta-box" style="grid-column: span 2; display:flex; justify-content:space-between; align-items:center; gap:8px;">
             <div>
               <div class="st-meta-label">今天的髮型</div>
-              <div>${escapeHtml(st?.hairstyle || '側馬尾鬆鬆披在左肩上')}</div>
+              <div>${escapeHtml(st?.hairstyle || fallbackHair)}</div>
             </div>
-            ${brain ? `<button class="btn" type="button" id="stChangeHairBtn" style="padding:5px 10px; font-size:11px; flex-shrink:0;" ${busyHair ? 'disabled' : ''}>${busyHair ? '換綁中...' : '換綁法'}</button>` : ''}
+            ${brain ? `<button class="btn st-mini-btn" type="button" id="stChangeHairBtn" ${busyHair ? 'disabled' : ''}>${busyHair ? '換綁中...' : '換綁法'}</button>` : ''}
           </div>
+          ${st?.readingBook?.title ? `
+            <div class="st-meta-box" style="grid-column: span 2;">
+              <div class="st-meta-label">最近在讀</div>
+              <div>《${escapeHtml(st.readingBook.title)}》</div>
+            </div>
+          ` : ''}
         </div>
 
         <div class="st-thought-box">
@@ -261,11 +327,12 @@
         </div>
 
         <div class="row-actions" style="justify-content:space-between;">
-          <div class="row-actions">
+          <div class="row-actions" style="gap:6px;">
             ${!isOnDate && brain ? `
-              <button class="btn ${y.mode === 'home' ? 'primary' : ''}" type="button" id="stSetHomeBtn" style="padding:6px 11px; font-size:12px;">待在家裡</button>
-              <button class="btn ${y.mode === 'away' ? 'primary' : ''}" type="button" id="stSetAwayBtn" style="padding:6px 11px; font-size:12px;">外出辦事</button>
-            ` : `<span class="hint-text" style="margin:0;">約會中無法分開切換在家狀態</span>`}
+              <button class="btn st-mini-btn ${y.mode === 'home' ? 'primary' : ''}" type="button" id="stSetHomeBtn">待在家裡</button>
+              <button class="btn st-mini-btn ${y.mode === 'away' ? 'primary' : ''}" type="button" id="stSetAwayBtn">外出辦事</button>
+              <button class="btn st-mini-btn ${y.mode === 'sleeping' ? 'primary' : ''}" type="button" id="stSetSleepBtn">睡覺中</button>
+            ` : `<span class="hint-text" style="margin:0;">約會中無法分開切換狀態</span>`}
           </div>
           <span class="hint-text" style="margin:0; font-size:11px;">上次互動：${formatIdleText(st?.lastUserInteractionAt)}</span>
         </div>
@@ -274,117 +341,28 @@
       ${!brain ? `
         <div class="placeholder-box">尚未載入 <code>yanyu.js</code>，上傳後這裡會自動啟用完整大腦控制功能。</div>
       ` : `
-      <!-- 2. 自主互動與大腦中控設定 -->
+      <!-- 2. 最近的想法與手動戳一下 -->
       <div class="section-block">
-        <h3 class="section-title">自主思考與主動聯絡</h3>
-
-        <label class="st-switch-row">
-          <div>
-            <div class="st-switch-title">離線模式（不呼叫 API）</div>
-            <div class="st-switch-sub">開啟後不呼叫任何 API：他不會自己想事情，回話改用內建句庫（依你說的內容分類挑句，不是即時用人設生成）；睡醒、外出回家的作息照常。隨時可切回線上</div>
-          </div>
-          <input type="checkbox" id="stToggleOffline" ${cfg.offlineMode ? 'checked' : ''} />
-        </label>
-
-        <label class="st-switch-row">
-          <div>
-            <div class="st-switch-title">允許晏聿主動聯絡我</div>
-            <div class="st-switch-sub">他會自己看時間、雙方在哪、剛發生什麼，再決定要不要開口、傳訊、留紙條、餵水母、讀書或出門；多數時候什麼都不做</div>
-          </div>
-          <input type="checkbox" id="stToggleProactive" ${cfg.proactiveEnabled ? 'checked' : ''} />
-        </label>
-
-        <label class="st-switch-row">
-          <div>
-            <div class="st-switch-title">留意手機行事曆</div>
-            <div class="st-switch-sub">行程快開始、已過時間還在家、剛結束時，會成為他「知道的事」，要不要說由他決定</div>
-          </div>
-          <input type="checkbox" id="stToggleCalendar" ${cfg.calendarReminders ? 'checked' : ''} />
-        </label>
-
-        <div class="st-meta-box" style="margin-bottom:8px; padding:10px 11px;">
-          <div class="st-switch-title" style="font-size:12.5px;">他多久「想一次」（目前：平均每 ${fmtInterval(currentMin)}）</div>
-          <div class="st-switch-sub">這是他自己停下來想「現在要不要做點什麼」的頻率，也是 API 用量的主要旋鈕；你回家、醒來、行程快到等大事會讓他提早想，不會等這麼久</div>
-          <div class="st-hour-row">
-            ${presetMins.map((m) => `
-              <button class="chip-btn ${currentMin === m ? 'active' : ''}" type="button" data-think-min="${m}" style="padding:6px 12px; font-size:12px;">
-                ${m / 60} 小時
-              </button>
-            `).join('')}
-            <input class="input" id="stCustomMinInput" type="number" min="0.5" max="12" step="0.5" placeholder="自訂(小時)" value="${presetMins.includes(currentMin) ? '' : Math.round((currentMin / 60) * 10) / 10}" style="width:96px; padding:6px 8px; font-size:12px;" />
-            <button class="btn" type="button" id="stApplyCustomMin" style="padding:6px 10px; font-size:12px;">套用</button>
-          </div>
-        </div>
-
-        <label class="st-switch-row">
-          <div>
-            <div class="st-switch-title">允許他自己決定出門與睡覺</div>
-            <div class="st-switch-sub">他可以自己出門晃晃（晚上九點半前一定回來）、自己決定幾點睡；太晚時會有保底。關閉後只能用上面的手動按鈕切換</div>
-          </div>
-          <input type="checkbox" id="stToggleSchedule" ${cfg.autoSchedule ? 'checked' : ''} />
-        </label>
-
-        <label class="st-switch-row" style="margin-bottom:0;">
-          <div>
-            <div class="st-switch-title">深夜免打擾（01:00 – 07:30）</div>
-            <div class="st-switch-sub">半夜不主動傳手機訊息，除非你剛好還醒著在跟他互動；睡前道別不受限</div>
-          </div>
-          <input type="checkbox" id="stToggleQuiet" ${cfg.quietHoursEnabled ? 'checked' : ''} />
-        </label>
-
-        <div class="st-meta-box" style="margin-top:8px; padding:10px 11px;">
-          <div class="st-switch-title" style="font-size:12.5px;">通知橫幅（頁面在背景時）</div>
-          <div class="st-switch-sub">他主動傳訊息、留紙條時，如果小木屋這個頁面不在前景，會跳出系統通知。頁面被手機完全休眠或關掉時，他不會思考，所以也不會有通知。iPhone／iPad 需要先「加入主畫面」，從主畫面圖示打開才收得到。</div>
-          <div class="row-actions" style="margin-top:8px;">
-            ${!notifySupported
-              ? '<span class="hint-text" style="margin:0;">這個瀏覽器不支援通知。</span>'
-              : notifyPerm === 'denied'
-                ? '<span class="hint-text" style="margin:0;">通知被系統封鎖了，請到 設定 → 通知 → 小木屋 重新允許。</span>'
-                : cfg.notifyEnabled && notifyPerm === 'granted'
-                  ? '<button class="btn" type="button" id="stNotifyOffBtn">關閉通知橫幅</button><button class="btn" type="button" id="stNotifyTestBtn">發一則測試通知</button>'
-                  : '<button class="btn primary" type="button" id="stNotifyOnBtn">開啟通知橫幅</button>'}
-          </div>
-        </div>
-      </div>
-
-      <!-- 3. 當面聊天篇幅與立即測試 -->
-      <div class="section-block">
-        <h3 class="section-title">當面聊天篇幅與手動觸發</h3>
-
-        <div class="row-actions" style="margin-bottom:12px;">
-          <button class="chip-btn ${cfg.chatLengthMode === 'long' ? 'active' : ''}" type="button" id="stLenLong" style="flex:1;">
-            細膩長文（800 字+）
-          </button>
-          <button class="chip-btn ${cfg.chatLengthMode === 'medium' ? 'active' : ''}" type="button" id="stLenMedium" style="flex:1;">
-            日常中篇（350～550 字）
+        <div class="st-section-head">
+          <h3 class="section-title">晏聿最近的想法（${thoughtLog.length}）</h3>
+          <button class="btn primary st-mini-btn" type="button" id="stTriggerSmartBtn" ${busyTrigger ? 'disabled' : ''}>
+            ${busyTrigger ? '正在想...' : '讓他現在想一想'}
           </button>
         </div>
-
-        <div class="row-actions">
-          <button class="btn primary" type="button" id="stTriggerSmartBtn" style="flex:1;" ${busyTrigger ? 'disabled' : ''}>
-            ${busyTrigger ? '晏聿正在想...' : '讓他現在想一想'}
-          </button>
-        </div>
-        <p class="hint-text">按下去不是命令他做事：只是讓他現在停下來看看自己和你的狀況，再自己決定要做什麼，也可能什麼都不做（結果會出現在下方「最近的想法」）。</p>
-      </div>
-
-      <!-- 4a. 最近的想法 -->
-      <div class="section-block">
-        <h3 class="section-title">晏聿最近的想法（${thoughtLog.length}）</h3>
         ${thoughtLog.length === 0
-          ? '<div class="hint-text" style="margin:0;">他還沒有停下來想過事情。</div>'
+          ? '<div class="hint-text" style="margin:0;">暫時還沒有新的念頭紀錄。</div>'
           : `<div class="st-timeline">
               ${thoughtLog.map((item) => `
                 <div class="st-tl-item">
                   <span class="st-tl-time">${escapeHtml(item.hm || '')}</span>
-                  <span class="st-tl-tag">${escapeHtml(item.label || '')}</span>
+                  <span class="st-tl-tag">${escapeHtml(item.label || '日常')}</span>
                   <span style="flex:1; color:#eee2d4;">${escapeHtml(item.text || '')}</span>
                 </div>
               `).join('')}
             </div>`}
       </div>
 
-      <!-- 4. 今日動態時間軸 -->
+      <!-- 3. 今日動態時間軸 -->
       <div class="section-block">
         <h3 class="section-title">晏聿今天的動態紀錄（${timeline.length}）</h3>
         ${timeline.length === 0
@@ -398,6 +376,75 @@
                 </div>
               `).join('')}
             </div>`}
+      </div>
+
+      <!-- 4. 互動與作息設定（按鈕式開關） -->
+      <div class="section-block">
+        <h3 class="section-title">互動與作息設定</h3>
+
+        ${renderOptionRow({
+          key: 'offlineMode',
+          title: '連線模式',
+          sub: cfg.offlineMode ? '目前為離線模式：不呼叫 API，改用內建句庫回話，日常作息照常' : '目前為線上模式：即時呼叫 API 互動與回應',
+          active: cfg.offlineMode,
+          onLabel: '線上',
+          offLabel: '離線',
+          invert: true
+        })}
+
+        ${renderOptionRow({
+          key: 'proactiveEnabled',
+          title: '允許主動聯絡',
+          sub: '回家招呼、行程問候、每 1～2 天留紙條，以及久沒互動時偶爾找你說句話',
+          active: cfg.proactiveEnabled
+        })}
+
+        ${renderOptionRow({
+          key: 'calendarReminders',
+          title: '留意手機行事曆',
+          sub: '行程快開始、逾時還沒出門或剛結束時，會成為他知道的事並視情況關心你',
+          active: cfg.calendarReminders
+        })}
+
+        ${renderOptionRow({
+          key: 'autoSchedule',
+          title: '自主作息（睡醒與外出）',
+          sub: '每天自動安排起床與白天外出（21:30 前回家），夜深自己先睡時會留紙條或道別',
+          active: cfg.autoSchedule
+        })}
+
+        ${renderOptionRow({
+          key: 'quietHoursEnabled',
+          title: '深夜免打擾（01:00 – 07:30）',
+          sub: '半夜不主動發日常訊息；你剛回家、醒來補回未接與睡前留紙條不受限',
+          active: cfg.quietHoursEnabled
+        })}
+
+        <div class="st-meta-box" style="margin-top:8px; padding:10px 11px;">
+          <div class="st-option-title" style="font-size:12.5px;">偶爾主動找你的頻率（目前：約每 ${fmtInterval(currentMin)}）</div>
+          <div class="st-option-sub">控制沒特別事件時他隨口找你聊一句的間隔；回家、行程結束與回紙條不受此限</div>
+          <div class="st-hour-row">
+            ${presetMins.map((m) => `
+              <button class="btn st-mini-btn ${currentMin === m ? 'primary' : ''}" type="button" data-think-min="${m}">
+                ${m / 60} 小時
+              </button>
+            `).join('')}
+            <input class="input" id="stCustomMinInput" type="number" min="0.5" max="12" step="0.5" placeholder="自訂(小時)" value="${presetMins.includes(currentMin) ? '' : Math.round((currentMin / 60) * 10) / 10}" style="width:92px; padding:5px 8px; font-size:12px;" />
+            <button class="btn st-mini-btn" type="button" id="stApplyCustomMin">套用</button>
+          </div>
+        </div>
+
+        <div class="st-meta-box" style="margin-top:8px; padding:10px 11px;">
+          <div class="st-option-title" style="font-size:12.5px; margin-bottom:7px;">當面聊天篇幅</div>
+          <div class="row-actions" style="gap:7px;">
+            <button class="btn st-mini-btn ${cfg.chatLengthMode === 'long' ? 'primary' : ''}" type="button" id="stLenLong" style="flex:1; padding:7px 10px;">
+              細膩長文（800 字+）
+            </button>
+            <button class="btn st-mini-btn ${cfg.chatLengthMode === 'medium' ? 'primary' : ''}" type="button" id="stLenMedium" style="flex:1; padding:7px 10px;">
+              日常中篇（350～550 字）
+            </button>
+          </div>
+        </div>
       </div>
       `}
     `;
@@ -434,77 +481,36 @@
       app.showToast('晏聿出門辦事了（目前會改用手機訊息）');
     });
 
-    // 開關綁定
-    mount.querySelector('#stToggleOffline').addEventListener('change', (e) => {
-      brain.updateSettings({ offlineMode: e.target.checked });
-      app.showToast(e.target.checked ? '已切到離線思考模式（不呼叫 API）' : '已切回線上 API 模式');
+    mount.querySelector('#stSetSleepBtn')?.addEventListener('click', () => {
+      brain.setManualPresence('sleeping');
+      app.showToast('晏聿回房間睡覺了');
     });
 
-    mount.querySelector('#stToggleProactive').addEventListener('change', (e) => {
-      brain.updateSettings({ proactiveEnabled: e.target.checked });
-      app.showToast(e.target.checked ? '已開啟自主主動聯絡' : '已暫停主動聯絡');
-    });
-
-    mount.querySelector('#stToggleCalendar').addEventListener('change', (e) => {
-      brain.updateSettings({ calendarReminders: e.target.checked });
-    });
-
-    mount.querySelector('#stToggleSchedule').addEventListener('change', (e) => {
-      brain.updateSettings({ autoSchedule: e.target.checked });
-    });
-
-    mount.querySelector('#stToggleQuiet').addEventListener('change', (e) => {
-      brain.updateSettings({ quietHoursEnabled: e.target.checked });
-    });
-
-    // 通知橫幅
-    const notifyShow = async (body) => {
-      try {
-        const reg = navigator.serviceWorker ? await navigator.serviceWorker.getRegistration() : null;
-        if (reg && reg.showNotification) await reg.showNotification('晏聿', { body, tag: 'yanyu-test' });
-        else new Notification('晏聿', { body, tag: 'yanyu-test' });
-        return true;
-      } catch {
-        return false;
-      }
+    // 五組按鈕式開關綁定
+    const toggleToasts = {
+      offlineMode: (v) => (v ? '已切到離線模式（不呼叫 API）' : '已切回線上 API 模式'),
+      proactiveEnabled: (v) => (v ? '已開啟主動聯絡' : '已暫停主動聯絡'),
+      calendarReminders: (v) => (v ? '會留意你的行事曆' : '已關閉行事曆留意'),
+      autoSchedule: (v) => (v ? '已開啟自主作息' : '已改為手動切換作息'),
+      quietHoursEnabled: (v) => (v ? '已開啟深夜免打擾' : '已關閉深夜免打擾')
     };
 
-    const notifyOn = mount.querySelector('#stNotifyOnBtn');
-    if (notifyOn) {
-      notifyOn.addEventListener('click', async () => {
-        let perm = Notification.permission;
-        if (perm !== 'granted') perm = await Notification.requestPermission();
-        if (perm === 'granted') {
-          brain.updateSettings({ notifyEnabled: true });
-          app.showToast('已開啟通知橫幅');
-        } else {
-          app.showToast('沒有取得通知權限');
-        }
-        if (currentMount) renderStatusPanel(currentMount);
+    mount.querySelectorAll('[data-toggle-key]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.toggleKey;
+        const val = btn.dataset.toggleVal === 'true';
+        if (Boolean(cfg[key]) === val) return;
+        brain.updateSettings({ [key]: val });
+        if (toggleToasts[key]) app.showToast(toggleToasts[key](val));
       });
-    }
-    const notifyOff = mount.querySelector('#stNotifyOffBtn');
-    if (notifyOff) {
-      notifyOff.addEventListener('click', () => {
-        brain.updateSettings({ notifyEnabled: false });
-        app.showToast('已關閉通知橫幅');
-        if (currentMount) renderStatusPanel(currentMount);
-      });
-    }
-    const notifyTest = mount.querySelector('#stNotifyTestBtn');
-    if (notifyTest) {
-      notifyTest.addEventListener('click', async () => {
-        const ok = await notifyShow('這是一則測試通知。');
-        app.showToast(ok ? '已送出，請把頁面切到背景之後再試真正的通知' : '測試通知失敗');
-      });
-    }
+    });
 
-    // 思考頻率
+    // 主動頻率
     mount.querySelectorAll('[data-think-min]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const m = Number(btn.dataset.thinkMin);
         brain.updateSettings({ thinkIntervalMin: m });
-        app.showToast(`已設為平均每 ${fmtInterval(m)}想一次`);
+        app.showToast(`已設為約每 ${fmtInterval(m)} 偶爾找你一次`);
       });
     });
 
@@ -516,7 +522,7 @@
       }
       const val = Math.round(hours * 60);
       brain.updateSettings({ thinkIntervalMin: val });
-      app.showToast(`已設為平均每 ${fmtInterval(val)}想一次`);
+      app.showToast(`已設為約每 ${fmtInterval(val)} 偶爾找你一次`);
     };
 
     mount.querySelector('#stApplyCustomMin').addEventListener('click', applyCustomMin);
@@ -538,9 +544,13 @@
       app.showToast('當面聊天已切為日常中篇（350～550 字）');
     });
 
-    // 讓他現在想一想（不是命令，結果由他自己決定）
+    // 讓他現在想一想
     mount.querySelector('#stTriggerSmartBtn').addEventListener('click', async () => {
       if (busyTrigger) return;
+      if (cfg.offlineMode) {
+        app.showToast('目前在離線模式，切回線上才能讓他想事情');
+        return;
+      }
       busyTrigger = true;
       renderStatusPanel(mount);
       let acted = false;
