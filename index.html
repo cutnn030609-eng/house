@@ -1289,12 +1289,12 @@
           <div class="weather-threshold-row">
             <button class="weather-pill-toggle active" type="button" id="btnToggleSnowThreshold">低溫飄雪：開啟</button>
             <div class="weather-threshold-input-wrap">
-              <span>氣溫 ≤</span>
-              <input type="number" id="snowThresholdInput" min="-10" max="30" step="1" value="18" />
+              <span>體感 ≤</span>
+              <input type="number" id="snowThresholdInput" min="-10" max="30" step="1" value="15" />
               <span>°C 窗外飄雪</span>
             </div>
           </div>
-          <p class="hint-text">低於這個溫度時，自動同步會把小木屋窗外切換成飄雪氛圍；晏聿依然知道你現實地區的真實氣溫與有沒有下雨。</p>
+          <p class="hint-text">自動同步判定順序：① 體感 ≤ 門檻優先飄雪 ② 現實降雨切細雨 ③ 起霧或「陰天＋濕度 ≥ 85%」切微霧 ④ 其餘為晴朗。晏聿依然會看到你現實地區的真實氣溫與降雨狀況。</p>
 
           <div class="weather-live-card" id="realWeatherStatusCard">
             尚未設定固定城市。填寫後會自動抓即時氣溫、體感、濕度與降雨狀態並同步給晏聿。
@@ -1806,7 +1806,7 @@
               weather: 'clear',
               manualWeather: 'clear',
               snowThresholdEnabled: true,
-              snowThreshold: 18
+              snowThreshold: 15
             },
             saved
           );
@@ -1815,7 +1815,7 @@
           if (!['auto', 'manual'].includes(merged.weatherMode)) merged.weatherMode = 'manual';
           merged.snowThresholdEnabled = merged.snowThresholdEnabled !== false;
           const th = Number(merged.snowThreshold);
-          merged.snowThreshold = Number.isFinite(th) ? Math.max(-10, Math.min(30, Math.round(th))) : 18;
+          merged.snowThreshold = Number.isFinite(th) ? Math.max(-10, Math.min(30, Math.round(th))) : 15;
           return merged;
         } catch {
           return {
@@ -1825,7 +1825,7 @@
             weather: 'clear',
             manualWeather: 'clear',
             snowThresholdEnabled: true,
-            snowThreshold: 18
+            snowThreshold: 15
           };
         }
       })();
@@ -1864,12 +1864,14 @@
 
       function resolveAutoWindowWeather(rw) {
         if (!rw) return envState.manualWeather || 'clear';
+        const appTemp = typeof rw.apparentTemp === 'number' ? rw.apparentTemp : rw.temp;
         if (rw.isSnowing) return 'snow';
-        if (envState.snowThresholdEnabled && typeof rw.temp === 'number' && rw.temp <= Number(envState.snowThreshold)) {
+        if (envState.snowThresholdEnabled && typeof appTemp === 'number' && appTemp <= Number(envState.snowThreshold)) {
           return 'snow';
         }
         if (rw.isRaining) return 'rain';
-        if (rw.isFoggy) return 'fog';
+        const isHumidOvercast = Number(rw.weatherCode) === 3 && typeof rw.humidity === 'number' && rw.humidity >= 85;
+        if (rw.isFoggy || isHumidOvercast) return 'fog';
         return 'clear';
       }
 
@@ -1903,8 +1905,9 @@
         if (weatherModeInfo) {
           const rw = getValidRealWeather();
           if (envState.weatherMode === 'auto') {
+            const appVal = rw ? Math.round(typeof rw.apparentTemp === 'number' ? rw.apparentTemp : rw.temp) : null;
             weatherModeInfo.textContent = rw
-              ? `目前為自動同步：依「${rw.city}」即時天氣（${Math.round(rw.temp)}°C · ${rw.desc}）決定窗景，目前窗外為「${WEATHER_NAMES[envState.weather]}」。`
+              ? `目前為自動同步：依「${rw.city}」即時天氣（${Math.round(rw.temp)}°C，體感 ${appVal}°C · ${rw.desc}）自動切換窗景，目前窗外為「${WEATHER_NAMES[envState.weather]}」。`
               : '目前為自動同步（尚未抓到城市天氣，請在下方輸入固定城市並儲存）。';
           } else {
             weatherModeInfo.textContent = `目前為手動預覽：${WEATHER_NAMES[envState.weather]}（點「自動同步」可恢復依真實天氣變化）。`;
@@ -1930,10 +1933,15 @@
         const rangeText = (typeof rw.minTemp === 'number' && typeof rw.maxTemp === 'number')
           ? `今日 ${Math.round(rw.minTemp)}～${Math.round(rw.maxTemp)}°C`
           : '';
-        const snowTriggered = envState.weatherMode === 'auto' && envState.snowThresholdEnabled && rw.temp <= envState.snowThreshold && !rw.isSnowing;
-        const snowNote = snowTriggered
-          ? `<div style="color:var(--accent); margin-top:3px;">已達小屋飄雪門檻（≤ ${envState.snowThreshold}°C），窗外自動切換為飄雪氛圍。</div>`
-          : '';
+        const appTemp = typeof rw.apparentTemp === 'number' ? rw.apparentTemp : rw.temp;
+        const snowTriggered = envState.weatherMode === 'auto' && envState.snowThresholdEnabled && appTemp <= envState.snowThreshold && !rw.isSnowing;
+        const humidFogTriggered = envState.weatherMode === 'auto' && !snowTriggered && !rw.isRaining && !rw.isFoggy && Number(rw.weatherCode) === 3 && rw.humidity >= 85;
+        let snowNote = '';
+        if (snowTriggered) {
+          snowNote = `<div style="color:var(--accent); margin-top:3px;">體感已達飄雪底線（≤ ${envState.snowThreshold}°C），窗外優先切換為飄雪氛圍${rw.isRaining ? '（晏聿仍知道外面正在下雨）' : ''}。</div>`;
+        } else if (humidFogTriggered) {
+          snowNote = `<div style="color:var(--accent); margin-top:3px;">陰天且濕度達 ${Math.round(rw.humidity)}%（≥ 85%），窗外切換為微霧氛圍。</div>`;
+        }
 
         realWeatherStatusCard.innerHTML = `
           <div class="weather-live-head">
@@ -2311,16 +2319,16 @@
       btnToggleSnowThreshold.addEventListener('click', () => {
         envState.snowThresholdEnabled = !envState.snowThresholdEnabled;
         applyEnvironment(true);
-        showToast(envState.snowThresholdEnabled ? `已開啟低溫飄雪（≤ ${envState.snowThreshold}°C）` : '已關閉低溫飄雪');
+        showToast(envState.snowThresholdEnabled ? `已開啟低溫飄雪（體感 ≤ ${envState.snowThreshold}°C）` : '已關閉低溫飄雪');
       });
 
       snowThresholdInput.addEventListener('change', () => {
         const val = Number(snowThresholdInput.value);
-        const clamped = Number.isFinite(val) ? Math.max(-10, Math.min(30, Math.round(val))) : 18;
+        const clamped = Number.isFinite(val) ? Math.max(-10, Math.min(30, Math.round(val))) : 15;
         envState.snowThreshold = clamped;
         snowThresholdInput.value = String(clamped);
         applyEnvironment(true);
-        showToast(`飄雪溫度門檻已設為 ≤ ${clamped}°C`);
+        showToast(`飄雪體感底線已設為 ≤ ${clamped}°C`);
       });
 
       let particles = [];
