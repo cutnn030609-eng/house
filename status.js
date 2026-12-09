@@ -280,7 +280,7 @@
         <label class="st-switch-row">
           <div>
             <div class="st-switch-title">離線模式（不呼叫 API）</div>
-            <div class="st-switch-sub">開啟後他不會自己想事情，也不主動寫字；只保留睡醒、外出回家這些基本作息。隨時可切回線上</div>
+            <div class="st-switch-sub">開啟後不呼叫任何 API：他不會自己想事情，回話改用內建句庫（依你說的內容分類挑句，不是即時用人設生成）；睡醒、外出回家的作息照常。隨時可切回線上</div>
           </div>
           <input type="checkbox" id="stToggleOffline" ${cfg.offlineMode ? 'checked' : ''} />
         </label>
