@@ -192,6 +192,7 @@
      ========================= */
   let currentMount = null;
   let busyTrigger = false;
+  let busyHair = false;
 
   function renderStatusPanel(mount) {
     if (!mount) return;
@@ -250,7 +251,7 @@
               <div class="st-meta-label">今天的髮型</div>
               <div>${escapeHtml(st?.hairstyle || '側馬尾鬆鬆披在左肩上')}</div>
             </div>
-            ${brain ? '<button class="btn" type="button" id="stChangeHairBtn" style="padding:5px 10px; font-size:11px; flex-shrink:0;">換綁法</button>' : ''}
+            ${brain ? `<button class="btn" type="button" id="stChangeHairBtn" style="padding:5px 10px; font-size:11px; flex-shrink:0;" ${busyHair ? 'disabled' : ''}>${busyHair ? '換綁中...' : '換綁法'}</button>` : ''}
           </div>
         </div>
 
@@ -404,9 +405,23 @@
     if (!brain) return;
 
     // 髮型與手動狀態切換
-    mount.querySelector('#stChangeHairBtn')?.addEventListener('click', () => {
-      const next = brain.changeHairstyle();
-      app.showToast(`今天改綁「${next}」`);
+    mount.querySelector('#stChangeHairBtn')?.addEventListener('click', async () => {
+      if (busyHair) return;
+      if (typeof brain.rerollHairstyleWithAI === 'function') {
+        const prev = brain.getState?.()?.dayHairstyle || '';
+        busyHair = true;
+        renderStatusPanel(mount);
+        try {
+          const next = await brain.rerollHairstyleWithAI();
+          app.showToast(next && next !== prev ? `今天改綁「${next}」` : '這次沒換成功，晚點再試試');
+        } finally {
+          busyHair = false;
+          if (currentMount) renderStatusPanel(currentMount);
+        }
+      } else {
+        const next = brain.changeHairstyle();
+        app.showToast(`今天改綁「${next}」`);
+      }
     });
 
     mount.querySelector('#stSetHomeBtn')?.addEventListener('click', () => {
