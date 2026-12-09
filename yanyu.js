@@ -331,6 +331,7 @@
         wokenByCallAt: 0,
         manualHoldUntil: 0,
         lastJichuSleepAt: 0,
+        stayUpUntil: 0,           // 霽初說今晚要熬夜時，他陪到這個時間（隔天凌晨 5 點）
         lastSeenJichuMode: '',
         // 睡覺時錯過的東西
         pendingUnreadPhoneMsg: '',
@@ -782,24 +783,204 @@
      8. 離線備援 & 統一 AI 呼叫層
      ========================= */
   // 離線時只給最中性的短句，不演任何場景（避免每次都是同一套寫死的劇情）
-  function buildOfflineReply({ kind = 'chat', text = '', sceneContext = null } = {}) {
+  /* =========================
+     離線句庫：不呼叫 API 時，他回話用的「內建句子」
+     說明：離線時沒有任何 AI 在理解與生成，所以這裡是依對方說的內容分類，再從該類的句子裡挑一句。
+     每一類有 chat（當面）與 phone（手機訊息）兩組；想改他離線時說的話，直接改下面的句子即可。
+     ========================= */
+  const OFFLINE_LAST = {}; // 記住每一類上次用了第幾句，避免連續重複（只存在記憶體，重新整理就清掉）
+
+  function offlinePick(cat, lines) {
+    if (!lines || !lines.length) return '';
+    if (lines.length === 1) return lines[0];
+    let i = Math.floor(Math.random() * lines.length);
+    if (i === OFFLINE_LAST[cat]) i = (i + 1) % lines.length;
+    OFFLINE_LAST[cat] = i;
+    return lines[i];
+  }
+
+  // 排在前面的優先判斷
+  const OFFLINE_RULES = [
+    {
+      cat: 'crisis',
+      re: /想死|不想活|自殺|結束生命|傷害自己|割腕|活不下去/,
+      chat: ['我在這裡，你不是一個人。先告訴我，你現在安全嗎？如果你覺得可能會傷害自己，請馬上去找身邊信任的人，或撥 1925（安心專線，24 小時）。我陪你說話，不走。'],
+      phone: ['我在。你現在安全嗎？如果覺得可能會傷害自己，請馬上聯絡身邊信任的人，或撥 1925（安心專線，24 小時）。我一直在這裡陪你說話。']
+    },
+    {
+      cat: 'sick',
+      re: /頭痛|頭好痛|發燒|生病|感冒|不舒服|受傷|流血|肚子痛|好痛|咳嗽|過敏|胃痛|想吐/,
+      chat: [
+        '先別說話了，過來坐好。藥吃了沒？我去倒杯溫水，今晚什麼都不用想，我守著你。',
+        '先躺下，其他的等你好一點再說。我在旁邊，哪裡不舒服隨時告訴我。',
+        '乖，先把藥吃了。我不走，就在這裡。'
+      ],
+      phone: ['先躺著，藥吃了沒？哪裡更不舒服隨時告訴我，我在。', '別硬撐，現在先休息。需要什麼跟我說。']
+    },
+    {
+      cat: 'down',
+      re: /心情(很|好|真的|有點|超)?不好|心情差|不開心|難過|想哭|崩潰|好煩|壓力|沮喪|撐不住|委屈|失落|焦慮|害怕|心好累/,
+      chat: [
+        '過來。什麼都不用說也可以，先靠著我一會兒，等你想講了再慢慢講。',
+        '我在。不用急著整理，也不用解釋，先讓我陪你一下。',
+        '嗯，我聽著。想哭就哭，我在這裡。'
+      ],
+      phone: ['我在。想說的時候再說，不想說就先讓我陪著你。', '先深呼吸一下。我在，哪裡都不去。']
+    },
+    {
+      cat: 'angry',
+      re: /生氣|不理你|討厭你|氣死|哼/,
+      chat: [
+        '嗯，生氣可以。想說什麼都行，我聽著，不辯解。',
+        '……我知道了。你把氣說完，我再開口。',
+        '好，我不躲。你說，是我哪裡讓你不高興了？'
+      ],
+      phone: ['嗯，我聽著。你說，是哪裡讓你不高興了？', '先別走，把話說完，我不辯解。']
+    },
+    {
+      cat: 'clingy',
+      re: /抱抱|撒嬌|想被抱|抱我|陪我|不要走|黏著/,
+      chat: [
+        '……過來。這樣好一點了嗎？',
+        '好，抱一下。只抱一下……騙你的，想抱多久都行。',
+        '嗯，我在這裡，哪裡都不去。'
+      ],
+      phone: ['隔著螢幕也算抱一下。晚點回來，讓我真的抱。', '我在，不走。']
+    },
+    {
+      cat: 'miss',
+      re: /想你|喜歡你|愛你|好愛|最喜歡/,
+      chat: [
+        '我也是。你這樣說，我今天什麼事都做不好了。',
+        '嗯，我聽見了。再說一次也可以。',
+        '知道了。……我也一樣。'
+      ],
+      phone: ['我也想你。早點回來。', '聽到了，我很開心。']
+    },
+    {
+      cat: 'good',
+      re: /被誇|開心|成功|拿到|考過|太棒|好消息|升遷|過關|通過了|做到了/,
+      chat: [
+        '真的？……我就知道你可以。從頭說給我聽，我想聽細節。',
+        '很好。今晚想怎麼慶祝，你選。',
+        '說來聽聽。我想知道你當時的表情。'
+      ],
+      phone: ['真的嗎？我就知道你可以。晚點細細說給我聽。', '太好了，我也替你開心。']
+    },
+    {
+      cat: 'tired',
+      re: /好累|累死|加班|忙死|疲憊|下班|很忙|好忙/,
+      chat: [
+        '辛苦了。先坐下，其他的我來。想吃點什麼？',
+        '累了就別逞強，把今天放下吧。我在這裡。',
+        '過來歇一會兒。我去泡杯熱的給你。'
+      ],
+      phone: ['辛苦了。回來路上小心，我等你。', '先休息，別硬撐。需要我做什麼就說。']
+    },
+    {
+      cat: 'food',
+      re: /好餓|餓了|吃什麼|想吃|晚餐|午餐|早餐|宵夜|吃飯/,
+      chat: ['想吃什麼？我來弄，你負責坐著等。', '先吃點東西，餓著腦袋不會好用。'],
+      phone: ['先吃點東西，別餓著。想吃什麼跟我說。']
+    },
+    {
+      cat: 'thanks',
+      re: /謝謝|謝啦|感謝/,
+      chat: ['不用謝。你開心就好。', '嗯，不客氣。'],
+      phone: ['不用謝。', '你開心就好。']
+    },
+    {
+      cat: 'sorry',
+      re: /對不起|抱歉|不好意思/,
+      chat: ['不用道歉，我沒有在怪你。', '沒事。你不用這樣小心翼翼。'],
+      phone: ['不用道歉，我沒怪你。']
+    },
+    {
+      cat: 'arriving',
+      re: /到家|回來了|回家了|快到了|我到了|快到家/,
+      chat: ['回來就好。先把東西放下，休息一下。', '嗯，回來了。今天辛苦了。'],
+      phone: ['好，路上小心。回來先休息。', '我等你。']
+    },
+    {
+      cat: 'leaving',
+      re: /出門|出去|先走|要走了|去上班|去上課|出發/,
+      chat: ['路上慢一點，到了跟我說一聲。', '好，去吧。我在家等你。'],
+      phone: ['路上慢一點，到了跟我說。', '好，我等你回來。']
+    },
+    {
+      cat: 'staying',
+      re: /熬夜|不想睡|睡不著|還不睡|晚點睡|通宵|晚睡/,
+      chat: [
+        '好，那今晚就陪你。不過累了要說，不許硬撐。',
+        '睡不著的話，就陪你坐一會兒，想聊什麼都行。'
+      ],
+      phone: ['好，那我陪你。累了就說。', '睡不著的話就陪你聊一會兒。']
+    },
+    {
+      cat: 'goodnight',
+      re: /晚安|要睡了|去睡|睡覺|好睏|想睡|睏了/,
+      chat: ['晚安。我在旁邊，睡吧。', '好，去睡。明天的事明天再說。'],
+      phone: ['晚安，好好睡。', '睡吧，明天見。']
+    },
+    {
+      cat: 'morning',
+      re: /早安|早啊|剛起床|起床了/,
+      chat: ['早。睡得好嗎？茶剛泡好，來。', '早安。今天不趕的話，再坐一會兒也行。'],
+      phone: ['早安。今天也慢慢來。', '早。睡得好嗎？']
+    },
+    {
+      cat: 'whatdoing',
+      re: /在幹嘛|在做什麼|在忙嗎|你在嗎|在嗎/,
+      chat: ['在，不忙。怎麼了？', '沒忙什麼，隨便翻翻書。你有事嗎？'],
+      phone: ['在，不忙。怎麼了？', '沒什麼事，你說。']
+    },
+    {
+      cat: 'weather',
+      re: /好冷|好熱|下雨|很冷|很熱|冷氣/,
+      chat: ['冷的話就多穿一件，我把茶再煮熱一點。', '外面不舒服就別硬撐，在屋裡待著。'],
+      phone: ['注意保暖（或降溫），別著涼了。']
+    }
+  ];
+
+  const OFFLINE_DEFAULT = {
+    chat: ['嗯，我在聽。', '你說，我聽著。', '然後呢？', '我在這裡，慢慢講。'],
+    phone: ['嗯，我在。', '你說，我聽著。', '收到了。']
+  };
+
+  function buildOfflineReply({ kind = 'chat', text = '', hasImage = false, sceneContext = null } = {}) {
     const p = app.getPresence ? app.getPresence() : null;
     const yMode = p?.yanyu?.mode || 'home';
-    const cleanText = String(text || '');
+    const t = String(text || '');
 
-    if (kind === 'chat' || kind === 'phone') {
-      if (yMode === 'sleeping' && kind === 'chat') {
-        if (/叫醒|起床|醒了|醒醒/.test(cleanText)) return '嗯……醒了，怎麼了？\n\n[STATE:WAKE]';
-        return '……唔，晚點再說……';
-      }
-      if (/去睡覺|要睡了|我們睡吧|回房間睡|晚安/.test(cleanText) && kind === 'chat' && isInsideCabinSpace(sceneContext)) {
-        return '好，那我們一起回房間休息吧。\n\n[MOVE:房間]';
-      }
-      return pickOne(['嗯，我在聽。', '你說，我聽著。', '收到了。']);
+    if (kind === 'earring') return offlinePick('earring', ['很適合你。', '這副襯你，好看。', '嗯，我喜歡這個。']);
+    if (kind === 'expense') return offlinePick('expense', ['帳記得很清楚，辛苦了。', '有在好好記，很好。']);
+    if (kind !== 'chat' && kind !== 'phone') return '';
+
+    if (yMode === 'sleeping' && kind === 'chat') {
+      if (/叫醒|起床|醒了|醒醒/.test(t)) return '嗯……醒了，怎麼了？\n\n[STATE:WAKE]';
+      return '……唔，晚點再說……';
     }
-    if (kind === 'earring') return '很適合你。';
-    if (kind === 'expense') return '帳記得很清楚，辛苦了。';
-    return '';
+
+    if (hasImage && !t.trim()) {
+      return offlinePick('image', ['拍得很好。再給我看看別的。', '嗯，我看見了。你拍的東西，我都想看。']);
+    }
+
+    for (const rule of OFFLINE_RULES) {
+      if (!rule.re.test(t)) continue;
+      // 晚安：兩人在屋裡時，順便一起回房間
+      if (rule.cat === 'goodnight' && kind === 'chat' && isInsideCabinSpace(sceneContext)) {
+        return `${offlinePick('goodnight_cabin', ['好，我們回房間吧。晚安，睡個好覺。', '走吧，我陪你回房間。今天辛苦了。'])}\n\n[MOVE:房間]`;
+      }
+      return offlinePick(rule.cat + '_' + kind, kind === 'phone' ? rule.phone : rule.chat);
+    }
+
+    if (/[?？]|嗎|呢$/.test(t)) {
+      return offlinePick('question_' + kind, kind === 'phone'
+        ? ['讓我想一下。你怎麼想？', '嗯……我想先聽你的。']
+        : ['讓我想一下……你覺得呢？我想先聽你的。', '這個問題，我想聽你怎麼說。']);
+    }
+
+    return offlinePick('default_' + kind, OFFLINE_DEFAULT[kind]);
   }
 
   async function callBrainAI({ systemPrompt, messages, imageDataUrl = '', temperature = 0.86, offlineCtx = null, json = false }) {
@@ -887,6 +1068,7 @@
 
   async function replyToInPersonChat({ text = '', imageDataUrl = '', history = [], sceneContext = null } = {}) {
     touchUserInteraction();
+    noteUserIntent(text);
     if (!settings.offlineMode) {
       await loadProfileMd();
     }
@@ -948,6 +1130,7 @@
 
   async function replyToPhoneMessage({ text = '', hasImage = false, history = [] } = {}) {
     touchUserInteraction();
+    noteUserIntent(text);
     if (!settings.offlineMode) {
       await loadProfileMd();
     }
@@ -1321,9 +1504,9 @@
 
   // 只有在 API 不能用時才會出現的最中性短句（不描寫任何場景）
   const NEUTRAL_LINES = {
-    goodnight: '我先去睡了，晚安。',
-    leaving: '我出去一下，晚點回來。',
-    wake: '怎麼了？'
+    goodnight: ['我先去睡了，晚安。', '差不多該睡了，你也別太晚。', '我先睡了，明天見。'],
+    leaving: ['我出去一下，晚點回來。', '我出門走走，很快回來。'],
+    wake: ['怎麼了？', '嗯……怎麼了？']
   };
 
   function getP() {
@@ -1451,6 +1634,28 @@
   }
 
   // 他對自己現況的「自知」：睡了多久、出門多久、讀到哪、睏不睏、多久沒找她
+  // 偵測霽初說的「今晚要熬夜／晚點睡」與「要去睡了」，影響他今晚會不會自己去睡
+  function noteUserIntent(text) {
+    const t = String(text || '');
+    if (!t) return;
+    const now = Date.now();
+    const negated = /(別|不要|不能|不可以|少|戒)(熬夜|晚睡)|你(別|不要)睡/.test(t);
+    const wantsStayUp = !negated && /熬夜|通宵|晚睡|晚點睡|晚一點睡|還不想睡|不想睡|今天不睡|今晚不睡|睡不著/.test(t);
+    const wantsSleep = /去睡|要睡了|我睡了|睡覺了|睡吧|晚安|好睏|想睡了/.test(t);
+    if (wantsStayUp) {
+      const d = new Date();
+      d.setHours(5, 0, 0, 0);
+      if (d.getTime() <= now) d.setDate(d.getDate() + 1);
+      const wasOn = brainState.stayUpUntil > now;
+      brainState.stayUpUntil = d.getTime();
+      if (!wasOn) logLife('霽初說今晚想晚點睡、要熬夜，希望你陪她');
+      else saveBrainState();
+    } else if (wantsSleep && brainState.stayUpUntil > now) {
+      brainState.stayUpUntil = 0;
+      saveBrainState();
+    }
+  }
+
   function getOwnLifeLines() {
     const lines = [];
     const now = Date.now();
@@ -1469,6 +1674,9 @@
     }
     if (brainState.halfAwakeUntil > now) {
       lines.push(`你剛被吵醒，睡意還沒回來（大約到 ${formatTimeHM(brainState.halfAwakeUntil)}）。`);
+    }
+    if (brainState.stayUpUntil > now && (getP().jichu?.mode || 'home') !== 'sleeping') {
+      lines.push('霽初說今晚想熬夜，要你陪她。你可以陪，也可以用自己的方式表達睏意，但不會丟下她自己去睡；等她說要睡了或睡著了，再跟著去睡。');
     }
     const rb = brainState.readingBook;
     if (rb) {
@@ -1632,6 +1840,8 @@
         extra: forced ? '已經很晚了，你撐不住、準備回房間睡了。' : '你準備回房間睡了。'
       });
     }
+    // 道別寫到一半時，霽初剛好說要熬夜的話，就不去睡了
+    if (forced && brainState.stayUpUntil > Date.now() && (getP().jichu?.mode || 'home') !== 'sleeping') return false;
     setSleeping({ reason: forced ? '很晚了，回房間睡覺了' : '回房間睡覺了' });
     return true;
   }
@@ -1765,10 +1975,11 @@
     }
 
     const inNightWindow = nowMin >= 20 * 60 || nowMin < wake;
+    const stayingUp = brainState.stayUpUntil > now && jMode !== 'sleeping';
     const jichuJustSlept = jMode === 'sleeping' && now - (brainState.lastJichuSleepAt || 0) < 20 * 60000 && (nowMin >= 21 * 60 || nowMin < wake);
     if (
       settings.autoSchedule && now >= (brainState.halfAwakeUntil || 0) &&
-      ((inNightWindow && night >= bed - 60) || jichuJustSlept)
+      ((inNightWindow && night >= bed - 60 && !stayingUp) || jichuJustSlept)
     ) {
       add('go_sleep', '回房間睡覺');
     }
@@ -1820,7 +2031,7 @@
   }
 
   async function composeToJichu(channel, { intent = '', thought = '', extra = '', replyTo = '', kind = 'proactive' } = {}) {
-    const neutral = NEUTRAL_LINES[kind] || '';
+    const neutral = NEUTRAL_LINES[kind] ? pickOne(NEUTRAL_LINES[kind]) : '';
     if (settings.offlineMode || !hasApiKey()) return neutral;
 
     const sceneCtx = channel === 'chat'
@@ -1957,8 +2168,8 @@
     const personaFull = String(cachedProfileMd || FALLBACK_PROFILE).replace(/\{\{HAIRSTYLE\}\}/g, brainState.hairstyle || '');
     const persona = personaFull
       .split(/\n(?=#{1,2} )/)
-      // 去掉純外貌段與「語氣範本」段（範本會讓輕量模型照抄）；標題可帶「一、二、」之類的編號
-      .filter((blk) => !/^#{1,2}\s*(?:[一二三四五六七八九十]+、)?(?:外貌設定|語氣與互動範本)/.test(blk))
+      // 去掉純外貌段、「語氣範本」段（範本會讓輕量模型照抄）與「背景故事」段；標題可帶「一、二、」之類的編號
+      .filter((blk) => !/^#{1,2}\s*(?:[一二三四五六七八九十]+、)?(?:外貌設定|語氣與互動範本|背景故事|成長經歷)/.test(blk))
       .join('\n')
       .slice(0, 3600);
 
@@ -2183,7 +2394,8 @@
     }
 
     const inNightWindow = nowMin >= 20 * 60 || nowMin < wake;
-    if (settings.autoSchedule && inNightWindow && night >= bed + 90 && now >= (brainState.halfAwakeUntil || 0)) {
+    const stayingUp = brainState.stayUpUntil > now && (getP().jichu?.mode || 'home') !== 'sleeping';
+    if (settings.autoSchedule && inNightWindow && !stayingUp && night >= bed + 90 && now >= (brainState.halfAwakeUntil || 0)) {
       await doGoSleep({ intent: '已經很晚了，你撐不住該睡了', tell: '' }, { forced: true });
     }
   }
@@ -2335,6 +2547,7 @@
       brainState.lastUserInteractionAt = Date.now();
       pushEvent('霽初剛醒來了', { prio: 'high', wake: yMode === 'sleeping', delaySec: randomInt(3, 15), life: true });
     } else if (prev === 'home' && cur === 'sleeping') {
+      brainState.stayUpUntil = 0;
       brainState.lastJichuSleepAt = Date.now();
       brainState.lastUserInteractionAt = Date.now();
       pushEvent('霽初剛去睡了', { prio: yMode === 'home' ? 'high' : 'normal', delaySec: randomInt(3, 15), life: true });
