@@ -13,10 +13,6 @@
   const BG_LIST_DB_KEY = 'date_bg_blobs_v2';
   const QUICK_DATE_PLACES = ['咖啡廳', '看電影', '逛書店', '吃晚餐', '海邊散步', '逛街'];
 
-  function pad2(n) {
-    return String(n).padStart(2, '0');
-  }
-
   function uid(prefix = 'dtbg') {
     return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   }
@@ -67,6 +63,7 @@
   const styleEl = document.createElement('style');
   styleEl.id = 'date-module-styles';
   styleEl.textContent = `
+    /* 約會全螢幕畫面：z-index 26（共用頂部精簡列在 30，手機在 45，系統彈窗在 75） */
     .dt-overlay {
       position: fixed;
       inset: 0;
@@ -76,7 +73,7 @@
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang TC", "Noto Sans TC", sans-serif;
       display: none;
       flex-direction: column;
-      justify-content: space-between;
+      justify-content: flex-end;
       overflow: hidden;
     }
 
@@ -114,65 +111,7 @@
       );
     }
 
-    /* 右上角照片管理按鈕 */
-    .dt-bg-switch-btn {
-      position: absolute;
-      top: calc(14px + env(safe-area-inset-top, 0px));
-      right: 14px;
-      z-index: 6;
-      width: 36px;
-      height: 36px;
-      border-radius: 50%;
-      border: 1px solid rgba(255, 255, 255, 0.22);
-      background: rgba(24, 18, 22, 0.52);
-      color: rgba(255, 255, 255, 0.9);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      transition: background 0.2s ease, transform 0.15s ease;
-    }
-
-    .dt-bg-switch-btn:active {
-      transform: scale(0.93);
-      background: rgba(46, 34, 42, 0.74);
-    }
-
-        /* 時間縮成左上角小膠囊，約會地點描述移到底部按鈕正上方不擋圖 */
-    .dt-lock-header {
-      position: static;
-      margin: 0;
-      padding: 0;
-      pointer-events: none;
-      user-select: none;
-      -webkit-user-select: none;
-    }
-
-    .dt-lock-date {
-      display: none;
-    }
-
-    .dt-lock-time {
-      position: absolute;
-      top: calc(14px + env(safe-area-inset-top, 0px));
-      left: 14px;
-      z-index: 6;
-      height: 36px;
-      padding: 0 13px;
-      border-radius: 999px;
-      border: 1px solid rgba(255, 255, 255, 0.22);
-      background: rgba(24, 18, 22, 0.52);
-      color: rgba(255, 255, 255, 0.94);
-      font-size: 13px;
-      font-weight: 500;
-      letter-spacing: 0.06em;
-      font-variant-numeric: tabular-nums;
-      display: inline-flex;
-      align-items: center;
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-    }
-
+    /* 約會地點膠囊：位於底部按鈕正上方不擋圖 */
     .dt-dest-pill {
       position: absolute;
       left: 50%;
@@ -214,9 +153,11 @@
     }
 
     .dt-empty-bg-hint {
-      position: relative;
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
       z-index: 4;
-      align-self: center;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -304,11 +245,11 @@
       flex-shrink: 0;
     }
 
-    /* 地點彈窗 & 照片管理彈窗 */
+    /* 地點彈窗 & 照片管理彈窗（疊在設定彈窗 75 之上） */
     .dt-prompt-backdrop {
       position: fixed;
       inset: 0;
-      z-index: 55;
+      z-index: 80;
       background: rgba(10, 7, 5, 0.74);
       display: none;
       align-items: center;
@@ -402,24 +343,11 @@
     <img id="dtBgImg" class="dt-bg" src="./date.jpg" alt="約會背景" decoding="async" />
     <div class="dt-scrim"></div>
 
-    <!-- 右上角管理約會照片按鈕 -->
-    <button class="dt-bg-switch-btn" id="dtOpenBgMgrBtn" type="button" title="管理約會背景照片（多張隨機）">
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="3" y="3" width="18" height="18" rx="3"/>
-        <circle cx="8.5" cy="8.5" r="1.5"/>
-        <path d="M21 15l-5-5L5 21"/>
-      </svg>
+    <!-- 約會地點膠囊（點擊可換地點） -->
+    <button class="dt-dest-pill" id="dtDestPill" type="button" title="點擊更換約會地點">
+      <span class="dt-pink-dot"></span>
+      <span id="dtDestText">和晏聿約會中</span>
     </button>
-
-    <!-- 上方靠中：iPhone 鎖定畫面風格時間 -->
-    <div class="dt-lock-header">
-      <div class="dt-lock-date" id="dtLockDate">--月--日 星期-</div>
-      <div class="dt-lock-time" id="dtLockTime">--:--</div>
-      <button class="dt-dest-pill" id="dtDestPill" type="button" title="點擊更換約會地點">
-        <span class="dt-pink-dot"></span>
-        <span id="dtDestText">和晏聿約會中</span>
-      </button>
-    </div>
 
     <!-- 未設定背景時的小提示 -->
     <div class="dt-empty-bg-hint hidden" id="dtEmptyBgHint">
@@ -563,7 +491,6 @@
       if (Array.isArray(list) && list.length > 0) {
         savedBgItems = list.filter((x) => x && x.blob instanceof Blob);
       } else {
-        // 相容舊版單張照片：若有存過就自動移轉成第 1 張
         const legacyBlob = await app.db.get('kv', LEGACY_BG_DB_KEY);
         if (legacyBlob instanceof Blob) {
           savedBgItems = [{ id: uid('dtbg'), blob: legacyBlob }];
@@ -672,7 +599,6 @@
     dtEmptyBgHint.classList.remove('hidden');
   });
 
-  document.getElementById('dtOpenBgMgrBtn').addEventListener('click', openBgManagerModal);
   document.getElementById('dtBgMgrClose').addEventListener('click', closeBgManagerModal);
   bgManagerModal.addEventListener('click', (e) => {
     if (e.target === bgManagerModal) closeBgManagerModal();
@@ -706,25 +632,9 @@
   });
 
   /* =========================
-     6. 鎖屏風格時間與地點顯示同步
+     6. 地點顯示與手機角標同步
      ========================= */
-  const dtLockDate = document.getElementById('dtLockDate');
-  const dtLockTime = document.getElementById('dtLockTime');
   const dtDestText = document.getElementById('dtDestText');
-
-  function updateDateClock() {
-    const now = new Date();
-    const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
-    dtLockDate.textContent = `${now.getMonth() + 1}月${now.getDate()}日 ${weekdays[now.getDay()]}`;
-
-    const env = app.getEnvState ? app.getEnvState() : {};
-    if (env.timeMode && env.timeMode !== 'auto' && typeof env.minutes === 'number') {
-      const m = ((Math.round(env.minutes) % 1440) + 1440) % 1440;
-      dtLockTime.textContent = `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}`;
-    } else {
-      dtLockTime.textContent = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
-    }
-  }
 
   function updateDestinationDisplay() {
     dtDestText.textContent = dateState.destination
@@ -772,9 +682,9 @@
   function openDateScreen() {
     isOverlayOpen = true;
     pickRandomDateBg(); // 每次打開約會畫面都隨機抽一張照片
-    updateDateClock();
     updateDestinationDisplay();
     dateOverlay.classList.add('open');
+    app.setHudMode?.('minimal');
     syncPhoneBadgeOnDate();
   }
 
@@ -782,6 +692,9 @@
     isOverlayOpen = false;
     closeBgManagerModal();
     dateOverlay.classList.remove('open');
+    if (!window.CabinOutside?.isOutside?.()) {
+      app.setHudMode?.('default');
+    }
   }
 
   function startOrUpdateDate(destinationText) {
@@ -943,10 +856,6 @@
     openBgManager: openBgManagerModal
   };
 
-  app.on('env:change', () => {
-    if (isOverlayOpen) updateDateClock();
-  });
-
   app.on('phone:unread_change', syncPhoneBadgeOnDate);
 
   app.on('presence:change', (presence) => {
@@ -959,10 +868,6 @@
     }
   });
 
-  setInterval(() => {
-    if (isOverlayOpen) updateDateClock();
-  }, 15000);
-
   /* =========================
      9. 初始化啟動
      ========================= */
@@ -972,11 +877,9 @@
       openDateScreen();
     } else if (dateState.active && currentPresence?.jichu?.mode !== 'together') {
       dateState.active = false;
-      dateState.preferInPersonChat = false;
       saveState();
     }
   });
 
-  updateDateClock();
   syncPhoneBadgeOnDate();
 })();
