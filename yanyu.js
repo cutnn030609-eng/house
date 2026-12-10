@@ -29,18 +29,21 @@
     { where: '附近書店', activity: '在書店隨意翻幾本書，順便看看有沒有適合帶回小屋的。' },
     { where: '市區採買日用品', activity: '去市區補一點屋裡缺的日用品和茶葉。' },
     { where: '巷口咖啡館', activity: '在巷口咖啡館坐著處理一點稿件和雜事。' },
-    { where: '附近雜貨與花店', activity: '順路逛逛附近的小店，買點屋裡用得上的小物。' },
+    { where: '附近雜貨與花店', activity: '順路逛逛附近的小店，買點屋裡用得上的小物和花材。' },
     { where: '市區辦點事', activity: '在外面處理一點雜務，弄完就回小木屋。' },
     { where: '附近散步順路買點心', activity: '出門走走透透氣，順路繞去買點小點心帶回去。' }
   ];
 
-  // 24 小時背景作息（僅供環境桌物與平靜時段顯示，不寫死對話）
+  // 24 小時屋內隨機走動池與書桌環境小物（包含客廳、書桌、閱讀區、廚房、花園、房間）
   const SCHEDULE_SLOTS = [
     {
       id: 'late_night',
       startH: 0.5, endH: 7.0,
-      location: '小木屋 · 房間',
-      activity: '夜深了，在屋裡放輕動作，偶爾聽著窗外動靜。',
+      spots: [
+        { location: '小木屋 · 房間', activity: '夜深了，在房間裡放輕動作，偶爾聽著窗外動靜。' },
+        { location: '小木屋 · 客廳', activity: '還沒完全有睡意，坐在客廳暗黃燈光下喝口溫水。' },
+        { location: '小木屋 · 書桌', activity: '趁著夜深屋裡安靜，在書桌邊隨手翻了幾頁筆記。' }
+      ],
       deskItems: [
         { icon: '🥛', name: '喝了一半的溫水杯', desc: '放在書桌靠內側，杯墊整齊壓著。' },
         { icon: '👓', name: '摺好的黑框眼鏡', desc: '安靜擺在木質托盤裡。' }
@@ -49,8 +52,12 @@
     {
       id: 'morning',
       startH: 7.0, endH: 9.5,
-      location: '小木屋 · 客廳',
-      activity: '剛起床束起頭髮，正在泡早晨的熱茶並看了一眼今天的天氣與行程。',
+      spots: [
+        { location: '小木屋 · 廚房', activity: '剛起床束起頭髮，在廚房燒水泡早晨的熱茶、順手準備簡單早餐。' },
+        { location: '小木屋 · 花園', activity: '趁著早晨空氣微涼，走到花園裡透透氣、順手看看花草的狀況。' },
+        { location: '小木屋 · 客廳', activity: '端著剛泡好的熱紅茶待在客廳，看了一眼今天的天氣與行程。' },
+        { location: '小木屋 · 書桌', activity: '在書桌前攤開方格筆記本，隨手記下今天要處理的幾件瑣事。' }
+      ],
       deskItems: [
         { icon: '🍵', name: '剛泡好的熱紅茶', desc: '杯口還冒著一點淡淡的熱氣。' },
         { icon: '📓', name: '攤開的方格筆記本', desc: '記了幾行今天要處理的瑣事。' }
@@ -59,8 +66,12 @@
     {
       id: 'forenoon_work',
       startH: 9.5, endH: 12.2,
-      location: '小木屋 · 書桌',
-      activity: '坐在書桌前整理資料，偶爾抬頭看看窗外。',
+      spots: [
+        { location: '小木屋 · 書桌', activity: '坐在書桌前整理資料與稿件，偶爾抬頭看看窗外。' },
+        { location: '小木屋 · 廚房', activity: '走到廚房手沖一壺咖啡，順便把早上用過的杯盤沖乾淨。' },
+        { location: '小木屋 · 花園', activity: '處理完一段稿件，到花園裡站一會兒讓眼睛休息一下。' },
+        { location: '小木屋 · 閱讀區', activity: '拿著資料靠在閱讀區窗邊慢慢校對，旁邊放著微溫的咖啡。' }
+      ],
       deskItems: [
         { icon: '✒️', name: '深色鋼筆與資料夾', desc: '紙頁邊角壓著一支慣用的鋼筆。' },
         { icon: '☕', name: '微溫的手沖咖啡', desc: '杯子放在右手邊不礙事的地方。' }
@@ -69,8 +80,12 @@
     {
       id: 'noon',
       startH: 12.2, endH: 14.5,
-      location: '小木屋 · 客廳',
-      activity: '剛吃過簡單的午餐，在屋裡收拾桌面、準備泡壺午後的茶。',
+      spots: [
+        { location: '小木屋 · 廚房', activity: '在廚房準備簡單的午餐，順便燒一壺午後要喝的熱水。' },
+        { location: '小木屋 · 客廳', activity: '剛吃過簡單的午餐，在客廳收拾桌面、準備泡壺午後的茶。' },
+        { location: '小木屋 · 花園', activity: '飯後走到花園裡繞了一圈，趁著中午光線好給植物澆點水。' },
+        { location: '小木屋 · 閱讀區', activity: '午後屋裡安靜，靠在閱讀區沙發上隨手翻幾頁書。' }
+      ],
       deskItems: [
         { icon: '🫖', name: '溫熱的茶壺與杯子', desc: '茶色清亮，還留著餘溫。' },
         { icon: '📖', name: '翻到一半的書', desc: '夾著一張牛皮紙書籤。' }
@@ -79,8 +94,12 @@
     {
       id: 'afternoon',
       startH: 14.5, endH: 17.5,
-      location: '小木屋 · 閱讀區',
-      activity: '靠在窗邊翻書或寫點筆記，午後的光落在桌角。',
+      spots: [
+        { location: '小木屋 · 閱讀區', activity: '靠在窗邊翻書或寫點筆記，午後的光落在桌角。' },
+        { location: '小木屋 · 花園', activity: '走到花園裡吹吹風、修剪掉幾片枯葉，順便活動一下肩頸。' },
+        { location: '小木屋 · 書桌', activity: '回到書桌前把剛才翻到的段落記下來，順手整理桌面。' },
+        { location: '小木屋 · 廚房', activity: '去廚房重新泡了一壺溫茶，順便看看晚點晚餐要煮什麼。' }
+      ],
       deskItems: [
         { icon: '📖', name: '攤開的書與便條紙', desc: '旁邊放著幾張備用的小紙條。' },
         { icon: '👓', name: '擦鏡布與眼鏡盒', desc: '端正收在檯燈旁邊。' }
@@ -89,8 +108,12 @@
     {
       id: 'evening',
       startH: 17.5, endH: 20.5,
-      location: '小木屋 · 客廳',
-      activity: '天色暗下來了，在屋裡點起暖燈、準備晚餐與熱湯。',
+      spots: [
+        { location: '小木屋 · 廚房', activity: '天色暗下來了，在廚房備料、慢慢煮著晚餐與熱湯。' },
+        { location: '小木屋 · 客廳', activity: '在客廳點起暖燈、泡好焙茶，等屋裡慢慢暖起來。' },
+        { location: '小木屋 · 花園', activity: '趁著天色剛暗，去花園把外頭的小東西收一收、吹會兒晚風。' },
+        { location: '小木屋 · 書桌', activity: '坐在書桌邊收尾今天最後一點雜事，杯裡放著剛泡好的焙茶。' }
+      ],
       deskItems: [
         { icon: '🍵', name: '焙茶馬克杯', desc: '帶著一點暖烘烘的茶香。' },
         { icon: '🕯️', name: '未點燃的木質香氛蠟燭', desc: '靜靜立在書桌角落。' }
@@ -99,8 +122,13 @@
     {
       id: 'night',
       startH: 20.5, endH: 24.5,
-      location: '小木屋 · 書桌',
-      activity: '暖黃燈光下安靜看書、偶爾翻翻書櫃或寫張小紙條留給你。',
+      spots: [
+        { location: '小木屋 · 書桌', activity: '暖黃燈光下安靜看書、偶爾翻翻筆記本或寫張小紙條。' },
+        { location: '小木屋 · 客廳', activity: '靠在客廳沙發上喝點溫熱的花草茶，聽著屋裡的動靜。' },
+        { location: '小木屋 · 閱讀區', activity: '坐在閱讀區翻幾頁睡前讀物，屋裡只留著一盞暖燈。' },
+        { location: '小木屋 · 花園', activity: '推門到花園裡吹一下微涼的夜風，看一眼今晚的夜色。' },
+        { location: '小木屋 · 廚房', activity: '去廚房倒杯溫水、順手把晚上的茶壺沖洗收好。' }
+      ],
       deskItems: [
         { icon: '📓', name: '手寫日記與鋼筆', desc: '頁角留著一點墨跡。' },
         { icon: '🍵', name: '溫熱的花草茶', desc: '睡前喝一點比較放鬆。' }
@@ -323,8 +351,10 @@
         mood: '溫柔沉穩',
         thought: '屋裡很安靜，隨時都在留意你這邊的動靜。',
         lastSlotId: '',
+        nextWanderAt: 0,
         lastUserInteractionAt: now,
         lastUserMessageAt: 0,
+        lastInPersonChatAt: 0,
         lastProactiveAt: 0,
         lastDeskNoteAt: 0,
         nextDeskNoteAt: 0,
@@ -407,6 +437,15 @@
     const now = Date.now();
     brainState.lastUserInteractionAt = now;
     brainState.lastUserMessageAt = now;
+    saveBrainState();
+  }
+
+  // 區分「當面聊天」與「手機傳訊／書桌互動」，避免傳訊息誤擋白天的預排外出
+  function touchInPersonChat() {
+    const now = Date.now();
+    brainState.lastUserInteractionAt = now;
+    brainState.lastUserMessageAt = now;
+    brainState.lastInPersonChatAt = now;
     saveBrainState();
   }
 
@@ -583,6 +622,20 @@
     const env = app.getEnvState ? app.getEnvState() : null;
     const min = env && typeof env.minutes === 'number' ? env.minutes : nowMinutes();
     return getSlotForHour(min / 60);
+  }
+
+  // 從該時段的屋內角落池隨機挑一個去處（下雨或飄雪時自動避開花園）
+  function pickSlotSpot(slot, avoidLocation = '') {
+    const spots = Array.isArray(slot?.spots) && slot.spots.length
+      ? slot.spots
+      : [{ location: '小木屋 · 客廳', activity: '安靜地待在小木屋裡。' }];
+    const env = app.getEnvState ? app.getEnvState() : { weather: 'clear' };
+    const rw = getRealWeather();
+    const wetOutside = env.weather === 'rain' || env.weather === 'snow' || Boolean(rw?.isRaining);
+    let pool = wetOutside ? spots.filter((s) => !String(s.location).includes('花園')) : spots;
+    if (!pool.length) pool = spots;
+    const diff = avoidLocation ? pool.filter((s) => s.location !== avoidLocation) : pool;
+    return pickOne(diff.length ? diff : pool);
   }
 
   /* =========================
@@ -1166,14 +1219,16 @@
      9. 被動互動回應（當面聊天、手機、視訊、摘要、耳環、記帳、書櫃、書桌）
      ========================= */
   async function replyToInPersonChat({ text = '', imageDataUrl = '', history = [], sceneContext = null } = {}) {
-    touchUserInteraction();
+    const isVideo = String(sceneContext?.sceneLabel || '').includes('視訊');
+    if (isVideo) touchUserInteraction();
+    else touchInPersonChat();
+
     noteUserIntent(text);
     if (!settings.offlineMode) await loadProfileMd();
 
     const p = getP();
     const yMode = p.yanyu?.mode || 'home';
     const yLoc = p.yanyu?.location || '外面';
-    const isVideo = String(sceneContext?.sceneLabel || '').includes('視訊');
     const onDate = isOnDateNow();
 
     let extraStateRule = '';
@@ -1613,6 +1668,7 @@
     書桌: '小木屋 · 書桌',
     閱讀區: '小木屋 · 閱讀區',
     廚房: '小木屋 · 廚房',
+    花園: '小木屋 · 花園',
     房間: '小木屋 · 房間'
   };
 
@@ -1630,18 +1686,24 @@
     logLife('你回房間睡覺了', ts);
   }
 
-  function setAwake({ location = '小木屋 · 房間', activity = '醒過來了。', reason = '醒來了', halfAwakeMin = null, wokeAt = null, logAt = null } = {}) {
+  function setAwake({ location = '', activity = '', reason = '醒來了', halfAwakeMin = null, wokeAt = null, logAt = null } = {}) {
     const now = Date.now();
     const actualAt = typeof wokeAt === 'number' && wokeAt > 0 ? Math.min(now, wokeAt) : now;
     const displayAt = typeof logAt === 'number' && logAt > 0 ? Math.min(now, logAt) : actualAt;
+    const spot = pickSlotSpot(currentSlot());
     brainState.sleepDepth = '';
     brainState.sleptAt = 0;
     brainState.lastWokeAt = actualAt;
+    brainState.nextWanderAt = now + randomInt(60, 110) * 60000;
     if (halfAwakeMin) brainState.halfAwakeUntil = now + randomInt(halfAwakeMin[0], halfAwakeMin[1]) * 60000;
     brainState.mood = '清醒溫和';
     brainState.thought = '醒過來了，準備開始今天的事。';
     saveBrainState();
-    app.setYanyuPresence({ mode: 'home', location, activity });
+    app.setYanyuPresence({
+      mode: 'home',
+      location: location || spot.location,
+      activity: activity || spot.activity
+    });
     pushTimeline(reason, '起床', displayAt);
     pushThoughtLog(reason === '自然醒來' ? '醒過來了，先去泡杯熱茶順手看眼今天的天氣與行程。' : `因為${reason}醒了過來。`, 'wake_up', '', displayAt);
     logLife('你醒來了', displayAt);
@@ -1674,16 +1736,18 @@
 
   function setHomePresence({ activity = '', location = '', returnedAt = null } = {}) {
     const slot = currentSlot();
+    const spot = pickSlotSpot(slot);
     const now = Date.now();
     brainState.awayDest = '';
     brainState.awaySinceAt = 0;
     brainState.plannedReturnAt = 0;
     brainState.lastReturnedAt = typeof returnedAt === 'number' && returnedAt > 0 ? Math.min(now, returnedAt) : now;
+    brainState.nextWanderAt = now + randomInt(60, 110) * 60000;
     saveBrainState();
     app.setYanyuPresence({
       mode: 'home',
-      location: location || slot.location,
-      activity: activity || slot.activity
+      location: location || spot.location,
+      activity: activity || spot.activity
     });
     if (slot.deskItems && window.CabinDesk?.setYanyuItems) window.CabinDesk.setYanyuItems(slot.deskItems);
   }
@@ -1696,7 +1760,6 @@
       const wanted = String(d.tell || '').toLowerCase();
       channel = (wanted === 'chat' || wanted === 'desk') ? wanted : (Math.random() < 0.5 ? 'chat' : 'desk');
     } else {
-      // 她外出或已睡：固定在書桌留一張紙條，確保回來或醒來一定看得到
       channel = 'desk';
     }
 
@@ -1714,7 +1777,6 @@
       });
     }
 
-    // 道別寫到一半時，如果她剛好說要熬夜，就不去睡了
     if (forced && brainState.stayUpUntil > Date.now() && (getP().jichu?.mode || 'home') !== 'sleeping') return false;
 
     setSleeping({
@@ -1729,7 +1791,7 @@
   async function doGoOut(d = {}) {
     const now = Date.now();
     const where = String(d.where || '').trim().slice(0, 20) || '附近走走';
-    let minutes = clamp(Math.round(Number(d.minutes) || 60), 30, 150);
+    let minutes = clamp(Math.round(Number(d.minutes) || 90), 30, 180);
     const latest = todayAt(21, 30);
     let returnAt = now + minutes * 60000;
     if (returnAt > latest) returnAt = Math.max(now + 25 * 60000, latest);
@@ -1801,6 +1863,7 @@
     app.setYanyuPresence({ location: '小木屋 · 房間', activity: '剛去房間餵了水母。' });
     brainState.thought = '順手把房間的水母餵了。';
     brainState.lastJellyfishAutoAt = Date.now();
+    brainState.activityAt = Date.now();
     saveBrainState();
     pushTimeline('去房間餵了水母', '水母');
     pushThoughtLog('進房間看了一眼，發現水母餓了，順手把牠們餵了。', 'feed_jellyfish');
@@ -1828,6 +1891,7 @@
       finishAt: now + randomInt(18, 60) * 3600000
     };
     brainState.thought = `從書櫃拿了《${book.title}》來看。`;
+    brainState.activityAt = now;
     saveBrainState();
     app.setYanyuPresence({ location: '小木屋 · 閱讀區', activity: `翻開《${book.title}》安靜地讀著。` });
     pushTimeline(`開始讀《${book.title}》`, '書櫃');
@@ -1867,7 +1931,7 @@
 
     brainState.plannedOutingsDate = today;
     const roll = Math.random();
-    const count = roll < 0.20 ? 0 : (roll < 0.85 ? 1 : 2);
+    const count = roll < 0.15 ? 0 : (roll < 0.80 ? 1 : 2);
     const outings = [];
     const usedWhere = new Set();
 
@@ -1879,8 +1943,8 @@
     };
 
     if (count === 1) {
-      const startMin = randomInt(9 * 60 + 20, 18 * 60 + 15);
-      const dur = randomInt(45, 115);
+      const startMin = randomInt(9 * 60 + 20, 18 * 60);
+      const dur = randomInt(90, 160);
       const endMin = Math.min(21 * 60 + 15, startMin + dur);
       const item = pickItem();
       outings.push({
@@ -1894,14 +1958,15 @@
         skipped: false
       });
     } else if (count === 2) {
-      const s1 = randomInt(9 * 60 + 20, 11 * 60 + 30);
-      const e1 = s1 + randomInt(45, 85);
-      const s2 = randomInt(Math.max(e1 + 120, 14 * 60 + 30), 18 * 60 + 20);
-      const e2 = Math.min(21 * 60 + 15, s2 + randomInt(45, 95));
+      const s1 = randomInt(9 * 60 + 20, 11 * 60 + 20);
+      const e1 = s1 + randomInt(80, 125);
+      const s2 = randomInt(Math.max(e1 + 90, 14 * 60 + 30), 18 * 60);
+      const e2 = Math.min(21 * 60 + 15, s2 + randomInt(80, 130));
       [
         [s1, e1, 1],
         [s2, e2, 2]
       ].forEach(([s, e, idx]) => {
+        if (e - s < 45) return;
         const item = pickItem();
         outings.push({
           id: `out_${today}_${idx}`,
@@ -1931,14 +1996,14 @@
     if (yMode === 'sleeping' || yMode === 'together') return;
 
     const list = Array.isArray(brainState.plannedOutings) ? brainState.plannedOutings : [];
+    const lastChat = brainState.lastInPersonChatAt || 0;
     let changed = false;
 
     for (const o of list) {
       if (!o || o.skipped || o.returnLogged) continue;
 
-      // 避免改寫歷史：如果那段時間你們剛聊過天，這趟預排外出直接略過
-      const lastMsg = brainState.lastUserMessageAt || 0;
-      if (!o.departLogged && lastMsg >= o.startAt - 5 * 60000 && lastMsg <= o.endAt) {
+      // 只有「當面聊天」才略過撞期的預排外出；手機傳訊或放書桌小物不擋他出門
+      if (!o.departLogged && lastChat >= o.startAt - 5 * 60000 && lastChat <= o.endAt) {
         o.skipped = true;
         changed = true;
         continue;
@@ -1947,8 +2012,7 @@
       // 情況 A：此刻正好落在他預排的外出時段內
       if (now >= o.startAt && now < o.endAt) {
         if (!o.departLogged) {
-          // 如果你們正在當面聊天（10 分鐘內有對話），不要突然把他拉出門
-          if (now - lastMsg < 10 * 60000 && (p.jichu?.mode || 'home') === 'home') {
+          if (now - lastChat < 10 * 60000 && (p.jichu?.mode || 'home') === 'home') {
             o.skipped = true;
             changed = true;
             continue;
@@ -1965,6 +2029,19 @@
             pushTimeline(`出門去「${o.where}」（預計 ${mins} 分鐘）`, '外出', o.startAt);
             pushThoughtLog(`出門去「${o.where}」晃一趟，大概 ${formatTimeHM(o.endAt)} 回來。`, 'go_out', '', o.startAt);
             logLife(`你出門去「${o.where}」`, o.startAt);
+
+            // 出門時有 45% 機率在書桌壓一張簡短紙條（每天最多一張外出紙條）
+            if (settings.proactiveEnabled && !hasTriggeredToday('outing_desk_note') && Math.random() < 0.45) {
+              queueMoment({
+                type: 'outing_depart_note',
+                channel: 'desk',
+                chance: 1,
+                key: 'outing_desk_note',
+                dueAt: now,
+                situation: `你剛剛在 ${formatTimeHM(o.startAt)} 出門去「${o.where}」（預計 ${formatTimeHM(o.endAt)} 左右回小木屋），出門前順手在書桌上壓了一張簡短小紙條留給霽初。`,
+                logNote: `出門去「${o.where}」前，在書桌壓了張小紙條給她。`
+              });
+            }
             changed = true;
           }
         }
@@ -1987,6 +2064,24 @@
         pushTimeline(`從「${o.where}」回到小木屋`, '回家', o.endAt);
         pushThoughtLog(`剛從「${o.where}」回來，把帶回來的東西收了一下。`, 'come_home', '', o.endAt);
         logLife(`你從「${o.where}」回到小木屋`, o.endAt);
+
+        // 剛回來不久（2 小時內）且出門前沒留過，有 35% 機率順手在書桌留一張分享這趟小事的紙條
+        if (
+          settings.proactiveEnabled &&
+          (now - o.endAt) <= 2 * 3600000 &&
+          !hasTriggeredToday('outing_desk_note') &&
+          Math.random() < 0.35
+        ) {
+          queueMoment({
+            type: 'outing_return_note',
+            channel: 'desk',
+            chance: 1,
+            key: 'outing_desk_note',
+            dueAt: now,
+            situation: `你剛在 ${formatTimeHM(o.endAt)} 從「${o.where}」回到小木屋，隨手在書桌上留了一張簡短小紙條，跟霽初提一下這趟出門的小事。`,
+            logNote: `從「${o.where}」回來後，順手在書桌留了張小紙條。`
+          });
+        }
         changed = true;
       }
     }
@@ -2010,10 +2105,10 @@
       const stale = now - brainState.sleptAt > 14 * 3600000;
       if ((morning || stale) && now > (brainState.manualHoldUntil || 0)) {
         const expectedWakeTs = morning ? todayAtMinutes(wake) : now;
-        const wakeSlot = getSlotForHour(wake / 60);
+        const spot = pickSlotSpot(currentSlot());
         setAwake({
-          location: currentSlot().location || wakeSlot.location,
-          activity: currentSlot().activity || wakeSlot.activity,
+          location: spot.location,
+          activity: spot.activity,
           reason: '自然醒來',
           wokeAt: expectedWakeTs,
           logAt: expectedWakeTs
@@ -2029,7 +2124,6 @@
       const tooLong = brainState.awaySinceAt && now - brainState.awaySinceAt > 4 * 3600000;
       const due = brainState.plannedReturnAt && now >= brainState.plannedReturnAt;
       if (late || tooLong || due) {
-        // 若這趟屬於預排清單，一併標記已完成避免重複補錄
         const matched = (brainState.plannedOutings || []).find((o) => o && o.where === brainState.awayDest && !o.returnLogged);
         if (matched) matched.returnLogged = true;
         await doComeHome({}, { forced: true });
@@ -2219,6 +2313,7 @@
       if (!window.CabinDesk?.addYanyuNote) return false;
       window.CabinDesk.addYanyuNote({ text, markUnread: true });
       brainState.lastDeskNoteAt = now;
+      brainState.nextDeskNoteAt = Math.max(brainState.nextDeskNoteAt || 0, now + 18 * 3600000);
       brainState.thought = logNote || thought || '在書桌角壓了張小紙條給她。';
       pushTimeline('在書桌留了一張紙條', '書桌');
       pushThoughtLog(logNote || thought || '隨手在書桌留了一張小紙條。', 'desk_note');
@@ -2229,14 +2324,26 @@
   }
 
   /* =========================
-     13. 順位 1（原 2：回家、行程、未接／未讀、變天、紀念日）
+     13. 順位 1（回家、行程、未接／未讀、變天、外出紙條、紀念日）
      ========================= */
+  function momentMaxAgeMs(type) {
+    const mins = ({
+      homecoming: 15,
+      cal_start: 30,
+      cal_overdue: 30,
+      desk_note_away: 60,
+      outing_depart_note: 90,
+      outing_return_note: 120
+    })[type] || 180;
+    return mins * 60000;
+  }
+
   function queueMoment({ type, channel = 'auto', chance = 0.8, situation = '', dueAt = Date.now(), key = '', logNote = '' }) {
     if (!situation) return;
     if (key && hasTriggeredToday(key)) return;
     const now = Date.now();
     const list = (Array.isArray(brainState.pendingMoments) ? brainState.pendingMoments : [])
-      .filter((m) => m && now - (m.at || now) < 3 * 3600000);
+      .filter((m) => m && now - (m.at || now) < momentMaxAgeMs(m.type));
     if (key && list.some((m) => m.key === key)) return;
     if (type === 'homecoming' && list.some((m) => m.type === 'homecoming')) return;
 
@@ -2381,6 +2488,7 @@
   }
 
   function resolveChannel(wanted, jMode, yMode) {
+    if (wanted === 'desk') return (yMode === 'home' || yMode === 'away') ? 'desk' : '';
     if (yMode === 'away') return jMode === 'sleeping' ? '' : 'phone';
     if (yMode !== 'home') return '';
     if (wanted === 'phone') return 'phone';
@@ -2402,7 +2510,12 @@
 
     const now = Date.now();
     const valid = (Array.isArray(brainState.pendingMoments) ? brainState.pendingMoments : [])
-      .filter((m) => m && now - (m.at || now) < 3 * 3600000);
+      .filter((m) => {
+        if (!m || now - (m.at || now) >= momentMaxAgeMs(m.type)) return false;
+        // 如果他原本要留「出門前紙條」但人已經回家了，直接移除避免穿幫
+        if (m.type === 'outing_depart_note' && yMode !== 'away') return false;
+        return true;
+      });
     brainState.pendingMoments = valid;
 
     const target = valid.find((m) => (m.dueAt || 0) <= now);
@@ -2413,12 +2526,13 @@
 
     const isUrgentWakeReply = target.type === 'missed_call' || target.type === 'unread_msg';
     const isHomecoming = target.type === 'homecoming';
+    const isDeskNote = target.channel === 'desk';
     const quietBlocked = isQuietHourNow() && (now - (brainState.lastUserInteractionAt || 0) > 30 * 60000);
 
-    if (quietBlocked && !isUrgentWakeReply && !isHomecoming) return false;
+    if (quietBlocked && !isUrgentWakeReply && !isHomecoming && !isDeskNote) return false;
 
     const chattingJustNow = (now - (brainState.lastUserMessageAt || 0)) < 2 * 60000;
-    if (chattingJustNow && !isHomecoming && !isUrgentWakeReply) return false;
+    if (chattingJustNow && !isHomecoming && !isUrgentWakeReply && !isDeskNote) return false;
 
     const channel = resolveChannel(target.channel, jMode, yMode);
     if (!channel) {
@@ -2454,7 +2568,7 @@
   }
 
   /* =========================
-     14. 順位 2（原 1：回覆書桌紙條、書櫃紙條、桌上小物、讀後感）
+     14. 順位 2（回覆書桌紙條、書櫃紙條、桌上小物、讀後感）
      ========================= */
   function settledAtHome() {
     const p = getP();
@@ -2587,7 +2701,7 @@
       if (ok) return true;
     }
 
-    // 2) 依設定的頻率，在安靜一陣子後偶爾隨口找你聊一句（單次 API，不跑兩段式空轉）
+    // 2) 依設定的頻率，在安靜一陣子後偶爾隨口找你聊一句（單次 API）
     if (now >= (brainState.nextCasualAt || 0)) {
       const intervalMin = clamp(Number(settings.thinkIntervalMin) || 180, 30, 720);
       const nextWait = intervalMin * 60000 * (0.85 + Math.random() * 0.5);
@@ -2601,7 +2715,6 @@
 
       if (quiet || userActiveNow || spokeRecently || !channel) return false;
 
-      // 留一點自然隨機性：約 55% 主動開口／傳訊，其餘時間安靜待著（0 API）
       if (Math.random() < 0.55) {
         return await deliverToJichu(channel, {
           situation: `距離上次和霽初互動已經過了一段時間（約 ${fmtAgo(now - (brainState.lastUserInteractionAt || now))}），你此刻想到她，想自然地說點什麼。`,
@@ -2679,7 +2792,8 @@
         persona,
         '',
         '看看現在的時間、天氣、雙方位置與剛發生的事，依你的性格決定此刻要不要從【可選行動】裡選一件事做。有想說的話或想做的事就自然選，不要過度客氣怕打擾。',
-        '只輸出一個 JSON 物件：{"thought":"","mood":"","activity":"","place":"","action":"","tell":"","where":"","minutes":0}'
+        '只輸出一個 JSON 物件：{"thought":"","mood":"","activity":"","place":"","action":"","tell":"","where":"","minutes":0}',
+        '- place：只在人在家時填，可選 客廳／書桌／閱讀區／廚房／花園／房間。'
       ].join('\n');
 
       const userPrompt = [
@@ -2720,6 +2834,7 @@
       if (yMode === 'home' && (PLACE_MAP[d.place] || d.activity)) {
         app.setYanyuPresence({ ...(PLACE_MAP[d.place] ? { location: PLACE_MAP[d.place] } : {}), ...(d.activity ? { activity: d.activity } : {}) });
         brainState.activityAt = Date.now();
+        brainState.nextWanderAt = Date.now() + randomInt(60, 110) * 60000;
       }
       saveBrainState();
 
@@ -2771,7 +2886,7 @@
   }
 
   /* =========================
-     17. 每日 AI 決定髮型、晚間散髮 & 主心跳 tick()
+     17. 每日 AI 決定髮型、晚間散髮、屋內隨機走動 & 主心跳 tick()
      ========================= */
   let generatingHairstyle = false;
 
@@ -2911,15 +3026,31 @@
 
   function maybeRefreshAmbient() {
     if (!settings.autoSchedule) return;
-    if ((getP().yanyu?.mode || 'home') !== 'home' || isOnDateNow() || isReadingTogetherNow()) return;
+    const p = getP();
+    if ((p.yanyu?.mode || 'home') !== 'home' || isOnDateNow() || isReadingTogetherNow()) return;
+
+    const now = Date.now();
     const slot = currentSlot();
-    if (brainState.lastSlotId === slot.id) return;
-    brainState.lastSlotId = slot.id;
-    saveBrainState();
-    if (slot.deskItems && window.CabinDesk?.setYanyuItems) window.CabinDesk.setYanyuItems(slot.deskItems);
-    if (Date.now() - (brainState.activityAt || 0) > 45 * 60000) {
-      app.setYanyuPresence({ location: slot.location, activity: slot.activity });
+    const slotChanged = brainState.lastSlotId !== slot.id;
+    if (slotChanged) {
+      brainState.lastSlotId = slot.id;
+      if (slot.deskItems && window.CabinDesk?.setYanyuItems) window.CabinDesk.setYanyuItems(slot.deskItems);
     }
+
+    const wanderDue = now >= (brainState.nextWanderAt || 0);
+    const notBusy = (now - (brainState.activityAt || 0) > 35 * 60000) && (now - (brainState.lastInPersonChatAt || 0) > 20 * 60000);
+
+    if ((slotChanged || wanderDue) && notBusy) {
+      const curLoc = p.yanyu?.location || '';
+      const spot = pickSlotSpot(slot, curLoc);
+      brainState.activityAt = now;
+      brainState.nextWanderAt = now + randomInt(60, 110) * 60000;
+      saveBrainState();
+      app.setYanyuPresence({ location: spot.location, activity: spot.activity });
+      return;
+    }
+
+    if (slotChanged) saveBrainState();
   }
 
   async function tick() {
@@ -2947,7 +3078,7 @@
   /* =========================
      18. 監聽全屋動靜
      ========================= */
-  app.on('chat:user_spoke', touchUserInteraction);
+  app.on('chat:user_spoke', touchInPersonChat);
   app.on('phone:message_sent', touchUserInteraction);
   app.on('desk:item_placed', touchUserInteraction);
 
