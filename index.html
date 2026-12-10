@@ -667,6 +667,58 @@
       margin: 6px 0 0 0;
     }
 
+    /* 常用模型快捷切換按鈕 */
+    .model-preset-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 9px;
+    }
+
+    .model-preset-chip {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 999px;
+      border: 1px solid rgba(250, 226, 196, 0.18);
+      background: rgba(255, 255, 255, 0.05);
+      overflow: hidden;
+      transition: background 0.16s ease, border-color 0.16s ease;
+    }
+
+    .model-preset-chip.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+    }
+
+    .model-preset-select {
+      border: none;
+      background: transparent;
+      color: var(--warm-text);
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      padding: 6px 8px 6px 11px;
+      cursor: pointer;
+      line-height: 1.2;
+    }
+
+    .model-preset-chip.active .model-preset-select {
+      color: #fff4e4;
+    }
+
+    .model-preset-del {
+      border: none;
+      background: transparent;
+      color: var(--warm-muted);
+      font-size: 13px;
+      line-height: 1;
+      padding: 6px 9px 6px 4px;
+      cursor: pointer;
+    }
+
+    .model-preset-del:hover {
+      color: var(--danger);
+    }
+
     .status-choice-list {
       display: flex;
       flex-direction: column;
@@ -1237,8 +1289,12 @@
           </div>
 
           <div class="field">
-            <label for="apiModel">模型名稱</label>
-            <input class="input" id="apiModel" type="text" placeholder="例如：gemini-2.5-flash" />
+            <label for="apiModel">模型名稱（可加入常用按鈕一鍵切換）</label>
+            <div class="row-actions">
+              <input class="input" id="apiModel" type="text" placeholder="例如：gemini-2.5-flash" style="flex:1;" autocomplete="off" />
+              <button class="btn" type="button" id="btnAddModelPreset">＋ 加入</button>
+            </div>
+            <div class="model-preset-list" id="modelPresetList"></div>
           </div>
 
           <div class="field" id="baseUrlField" style="display:none;">
@@ -2762,7 +2818,7 @@
       });
 
       /* =========================
-         8. API 設定與共用呼叫接口
+         8. API 設定、常用模型快捷按鈕與共用呼叫接口
          ========================= */
       const apiProviderEl = document.getElementById('apiProvider');
       const apiKeyEl = document.getElementById('apiKey');
@@ -2770,6 +2826,9 @@
       const apiBaseUrlEl = document.getElementById('apiBaseUrl');
       const baseUrlField = document.getElementById('baseUrlField');
       const apiStatusText = document.getElementById('apiStatusText');
+      const btnAddModelPreset = document.getElementById('btnAddModelPreset');
+      const modelPresetListEl = document.getElementById('modelPresetList');
+      const MODEL_PRESETS_KEY = 'cabin_api_model_presets';
 
       function getApiConfig() {
         try {
@@ -2787,6 +2846,115 @@
         }
       }
 
+      function saveApiConfigFromForm(silent = false) {
+        const cfg = {
+          provider: apiProviderEl.value,
+          apiKey: apiKeyEl.value.trim(),
+          model: apiModelEl.value.trim() || (apiProviderEl.value === 'gemini' ? 'gemini-2.5-flash' : 'gpt-4o-mini'),
+          baseUrl: apiBaseUrlEl.value.trim() || 'https://api.openai.com/v1'
+        };
+        localStorage.setItem('cabin_api_config', JSON.stringify(cfg));
+        if (!silent) {
+          apiStatusText.textContent = `API 設定已儲存（目前模型：${cfg.model}）。`;
+          showToast('API 設定已儲存');
+        }
+        return cfg;
+      }
+
+      function loadModelPresets() {
+        const cfg = getApiConfig();
+        try {
+          const parsed = JSON.parse(localStorage.getItem(MODEL_PRESETS_KEY) || 'null');
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            return {
+              gemini: Array.isArray(parsed.gemini) ? parsed.gemini.filter(Boolean) : ['gemini-2.5-flash'],
+              openai: Array.isArray(parsed.openai) ? parsed.openai.filter(Boolean) : ['gpt-4o-mini']
+            };
+          }
+        } catch {}
+        const initGemini = ['gemini-2.5-flash'];
+        const initOpenAI = ['gpt-4o-mini'];
+        if (cfg.model) {
+          if (cfg.provider === 'openai' && !initOpenAI.includes(cfg.model)) initOpenAI.unshift(cfg.model);
+          if (cfg.provider !== 'openai' && !initGemini.includes(cfg.model)) initGemini.unshift(cfg.model);
+        }
+        return { gemini: initGemini, openai: initOpenAI };
+      }
+
+      let modelPresets = loadModelPresets();
+
+      function saveModelPresets() {
+        localStorage.setItem(MODEL_PRESETS_KEY, JSON.stringify(modelPresets));
+      }
+
+      function renderModelPresets() {
+        if (!modelPresetListEl) return;
+        const provider = apiProviderEl.value === 'openai' ? 'openai' : 'gemini';
+        const list = Array.isArray(modelPresets[provider]) ? modelPresets[provider] : [];
+        const currentModel = apiModelEl.value.trim();
+
+        modelPresetListEl.innerHTML = '';
+        if (!list.length) return;
+
+        list.forEach((modelName) => {
+          const chip = document.createElement('div');
+          chip.className = `model-preset-chip${modelName === currentModel ? ' active' : ''}`;
+
+          const pickBtn = document.createElement('button');
+          pickBtn.type = 'button';
+          pickBtn.className = 'model-preset-select';
+          pickBtn.textContent = modelName;
+          pickBtn.title = `點擊切換為 ${modelName}`;
+          pickBtn.addEventListener('click', () => {
+            apiModelEl.value = modelName;
+            saveApiConfigFromForm(true);
+            renderModelPresets();
+            apiStatusText.textContent = `已切換並儲存模型：${modelName}`;
+            showToast(`已切換模型：${modelName}`);
+          });
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'model-preset-del';
+          delBtn.textContent = '×';
+          delBtn.title = `移除 ${modelName}`;
+          delBtn.setAttribute('aria-label', `移除 ${modelName}`);
+          delBtn.addEventListener('click', () => {
+            modelPresets[provider] = list.filter((m) => m !== modelName);
+            saveModelPresets();
+            renderModelPresets();
+            showToast(`已移除常用模型：${modelName}`);
+          });
+
+          chip.appendChild(pickBtn);
+          chip.appendChild(delBtn);
+          modelPresetListEl.appendChild(chip);
+        });
+      }
+
+      function addCurrentModelPreset() {
+        const name = apiModelEl.value.trim();
+        if (!name) {
+          showToast('請先輸入模型名稱');
+          apiModelEl.focus();
+          return;
+        }
+        const provider = apiProviderEl.value === 'openai' ? 'openai' : 'gemini';
+        const list = Array.isArray(modelPresets[provider]) ? modelPresets[provider] : [];
+        if (!list.includes(name)) {
+          modelPresets[provider] = [...list, name];
+          saveModelPresets();
+          saveApiConfigFromForm(true);
+          renderModelPresets();
+          apiStatusText.textContent = `已加入並切換為模型：${name}`;
+          showToast(`已加入常用模型：${name}`);
+        } else {
+          saveApiConfigFromForm(true);
+          renderModelPresets();
+          showToast(`「${name}」已在清單中，已為你切換`);
+        }
+      }
+
       function syncApiForm() {
         const cfg = getApiConfig();
         apiProviderEl.value = cfg.provider;
@@ -2794,15 +2962,28 @@
         apiModelEl.value = cfg.model;
         apiBaseUrlEl.value = cfg.baseUrl;
         baseUrlField.style.display = cfg.provider === 'openai' ? 'block' : 'none';
+        renderModelPresets();
       }
 
       apiProviderEl.addEventListener('change', () => {
         const isOpenAI = apiProviderEl.value === 'openai';
         baseUrlField.style.display = isOpenAI ? 'block' : 'none';
-        if (!apiModelEl.value.trim()) {
-          apiModelEl.value = isOpenAI ? 'gpt-4o-mini' : 'gemini-2.5-flash';
+        const provider = isOpenAI ? 'openai' : 'gemini';
+        const list = Array.isArray(modelPresets[provider]) ? modelPresets[provider] : [];
+        if (!apiModelEl.value.trim() || (list.length && !list.includes(apiModelEl.value.trim()))) {
+          apiModelEl.value = list[0] || (isOpenAI ? 'gpt-4o-mini' : 'gemini-2.5-flash');
+        }
+        renderModelPresets();
+      });
+
+      apiModelEl.addEventListener('input', renderModelPresets);
+      apiModelEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          addCurrentModelPreset();
         }
       });
+      btnAddModelPreset.addEventListener('click', addCurrentModelPreset);
 
       document.getElementById('btnToggleKey').addEventListener('click', (e) => {
         const hidden = apiKeyEl.type === 'password';
@@ -2811,15 +2992,8 @@
       });
 
       document.getElementById('btnSaveApi').addEventListener('click', () => {
-        const cfg = {
-          provider: apiProviderEl.value,
-          apiKey: apiKeyEl.value.trim(),
-          model: apiModelEl.value.trim() || (apiProviderEl.value === 'gemini' ? 'gemini-2.5-flash' : 'gpt-4o-mini'),
-          baseUrl: apiBaseUrlEl.value.trim() || 'https://api.openai.com/v1'
-        };
-        localStorage.setItem('cabin_api_config', JSON.stringify(cfg));
-        apiStatusText.textContent = 'API 設定已儲存。';
-        showToast('API 設定已儲存');
+        saveApiConfigFromForm(false);
+        renderModelPresets();
       });
 
       async function callAI({ systemPrompt = '', messages = [], temperature = 0.85 } = {}) {
@@ -2866,7 +3040,8 @@
       }
 
       document.getElementById('btnTestApi').addEventListener('click', async () => {
-        document.getElementById('btnSaveApi').click();
+        saveApiConfigFromForm(true);
+        renderModelPresets();
         apiStatusText.textContent = '連線測試中...';
         try {
           const reply = await callAI({
