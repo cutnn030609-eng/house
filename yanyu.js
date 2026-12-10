@@ -1554,11 +1554,9 @@
       buildCoreIdentityPrompt(),
       '',
       '【書頁小紙條規則】',
-      '請寫一張夾在書頁裡給霽初的簡短手寫小紙條（1～2 句、30～65 字）。',
+      '請只針對這本書寫一張夾在書頁裡給霽初的簡短手寫小紙條（1～2 句、30～65 字），不要離題去聊現實天氣、吃飯或其他日常對話。',
       NO_SCRIPT_RULE,
-      PURE_SPEECH_RULE,
-      '',
-      collectWorldSnapshot()
+      PURE_SPEECH_RULE
     ].join('\n');
 
     const notesText = (book.notes || []).slice(-4).map((n) => `${n.author === 'yanyu' ? '我' : '霽初'}：${n.text}`).join('\n');
@@ -1566,7 +1564,7 @@
     try {
       const reply = await callBrainAI({
         systemPrompt,
-        messages: [{ role: 'user', content: `書名：《${book.title}》${book.author ? `（${book.author}）` : ''}，進度：${book.progress || book.status}。${summaryText}\n原本夾著的紙條：\n${notesText || '無'}` }],
+        messages: [{ role: 'user', content: `請替下面這本書寫一張夾在書頁裡的讀書小紙條：\n書名：《${book.title}》${book.author ? `（${book.author}）` : ''}，進度：${book.progress || book.status}。${summaryText}\n原本夾著的紙條：\n${notesText || '無'}` }],
         temperature: 0.88,
         offlineCtx: { kind: 'none' }
       });
@@ -1587,10 +1585,8 @@
       buildCoreIdentityPrompt(),
       '',
       '【書本讀後感規則】',
-      '你讀完了書櫃上的這本書，請寫一段 90～160 字的真實細膩讀後感留在書末紀錄裡，可以自然回應霽初留過的紙條。若有提供簡介／摘要請依內容寫；若無且不確定劇情，請圍繞書名氛圍與閱讀感受書寫，不要杜撰情節。',
-      PURE_SPEECH_RULE,
-      '',
-      collectWorldSnapshot()
+      '你讀完了書櫃上的這本書，請只專注針對這本書寫一段 90～160 字的真實細膩讀後感留在書末紀錄裡，可以自然回應霽初在書裡留過的紙條。若有提供簡介／摘要請依內容寫；若無，可依你對這本書的認識或書名氛圍書寫閱讀感受，不要杜撰不存在的情節，也嚴禁離題聊現實天氣、吃飯或近期聊天內容。',
+      PURE_SPEECH_RULE
     ].join('\n');
 
     const notesText = (book.notes || []).slice(-5).map((n) => `${n.author === 'yanyu' ? '我' : '霽初'}：${n.text}`).join('\n');
@@ -1598,7 +1594,7 @@
     try {
       const reply = await callBrainAI({
         systemPrompt,
-        messages: [{ role: 'user', content: `書名：《${book.title}》${book.author ? `，作者：${book.author}` : ''}，分類：${book.category || '其他'}。${summaryText}\n書裡紙條：\n${notesText || '無'}` }],
+        messages: [{ role: 'user', content: `請以晏聿的身分，為下面這本書寫一段 90～160 字的讀後感：\n書名：《${book.title}》${book.author ? `，作者：${book.author}` : ''}，分類：${book.category || '其他'}。${summaryText}\n書裡紙條：\n${notesText || '無'}` }],
         temperature: 0.85,
         offlineCtx: { kind: 'none' }
       });
@@ -1671,11 +1667,9 @@
       buildCoreIdentityPrompt(),
       '',
       '【回書頁小紙條規則】',
-      '霽初在書裡夾了一張小紙條，你現在看到了。請寫一張夾回書頁的簡短手寫小紙條回應她（1～2 句、30～65 字），自然承接她寫的內容。',
+      '霽初在書裡夾了一張小紙條，你現在看到了。請只針對這本書與她留的紙條，寫一張夾回書頁的簡短手寫小紙條回應她（1～2 句、30～65 字），自然承接她寫的內容，不要離題去聊現實天氣、吃飯或其他日常對話。',
       NO_SCRIPT_RULE,
-      PURE_SPEECH_RULE,
-      '',
-      collectWorldSnapshot()
+      PURE_SPEECH_RULE
     ].join('\n');
     const notesText = (book.notes || []).slice(-4).map((n) => `${n.author === 'yanyu' ? '我' : '霽初'}：${n.text}`).join('\n');
     try {
@@ -1683,7 +1677,7 @@
         systemPrompt,
         messages: [{
           role: 'user',
-          content: `書名：《${book.title}》${book.author ? `（${book.author}）` : ''}。${summary ? `\n書本簡介：${String(summary).slice(0, 1200)}` : ''}\n這本書裡的紙條：\n${notesText || '無'}\n她留的那張：「${jichuNote?.text || ''}」`
+          content: `請寫一張夾回書頁的讀書小紙條回應她：\n書名：《${book.title}》${book.author ? `（${book.author}）` : ''}。${summary ? `\n書本簡介：${String(summary).slice(0, 1200)}` : ''}\n這本書裡的紙條：\n${notesText || '無'}\n她留的那張：「${jichuNote?.text || ''}」`
         }],
         temperature: 0.88,
         offlineCtx: { kind: 'none' }
