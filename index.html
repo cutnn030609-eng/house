@@ -316,6 +316,22 @@
       z-index: 65;
     }
 
+    /* 單獨出門／一起出門精簡共用頂部列：只留 時間、晏聿、設定（層級 30：蓋過出門背景 26，低於手機 45 與聊天／彈窗） */
+    body.hud-minimal-scene .top-hud {
+      z-index: 30;
+    }
+
+    body.hud-minimal-scene #btnJichuStatus,
+    body.hud-minimal-scene #btnChat,
+    body.hud-minimal-scene #btnAudio {
+      display: none;
+    }
+
+    body.hud-minimal-scene.chat-open .top-hud {
+      opacity: 0;
+      pointer-events: none;
+    }
+
     .hud-group {
       display: flex;
       align-items: center;
@@ -481,6 +497,11 @@
       align-items: center;
       justify-content: center;
       padding: 16px;
+    }
+
+    /* 系統浮層（設定、天氣、環境音、霽初／晏聿狀態）：蓋在所有場景與頂部列之上，關閉即回原場景 */
+    .modal-backdrop.system-modal {
+      z-index: 75;
     }
 
     .modal-backdrop.open {
@@ -1103,7 +1124,7 @@
   <div class="scroll-hint" id="scrollHint">← 左右滑動看看屋內 →</div>
 
   <!-- 霽初狀態與出門選擇彈窗 -->
-  <div class="modal-backdrop" id="jichuModal">
+  <div class="modal-backdrop system-modal" id="jichuModal">
     <div class="modal-card">
       <div class="modal-header">
         <h2 class="modal-title">霽初的狀態</h2>
@@ -1170,7 +1191,7 @@
   </div>
 
   <!-- 設定彈窗 -->
-  <div class="modal-backdrop" id="settingsModal">
+  <div class="modal-backdrop system-modal" id="settingsModal">
     <div class="modal-card">
       <div class="modal-header">
         <h2 class="modal-title">設定</h2>
@@ -1236,7 +1257,7 @@
   </div>
 
   <!-- 窗戶時間與天氣彈窗 -->
-  <div class="modal-backdrop" id="weatherModal">
+  <div class="modal-backdrop system-modal" id="weatherModal">
     <div class="modal-card">
       <div class="modal-header">
         <h2 class="modal-title">天色光影與天氣</h2>
@@ -1305,7 +1326,7 @@
   </div>
 
   <!-- 環境音彈窗 -->
-  <div class="modal-backdrop" id="audioModal">
+  <div class="modal-backdrop system-modal" id="audioModal">
     <div class="modal-card">
       <div class="modal-header">
         <h2 class="modal-title">環境音</h2>
@@ -1340,6 +1361,17 @@
           可同時疊播多條環境音。播放時已啟用鎖屏控制，切換頁面或鎖定螢幕都會繼續播放。
         </p>
       </div>
+    </div>
+  </div>
+
+  <!-- 晏聿動態與大腦獨立疊層彈窗（不關閉底下的房間／閱讀區／出門／約會） -->
+  <div class="modal-backdrop system-modal" id="statusModal">
+    <div class="modal-card wide">
+      <div class="modal-header">
+        <h2 class="modal-title" id="statusModalTitle">晏聿的狀態</h2>
+        <button class="close-btn" type="button" id="btnCloseStatusModal">×</button>
+      </div>
+      <div class="modal-body" id="statusModalMount"></div>
     </div>
   </div>
 
@@ -1965,7 +1997,6 @@
         pushUnique(clean);
         const norm = clean.replace(/臺/g, '台');
         pushUnique(norm);
-        // 處理「新北市汐止區」之類組合：同時嘗試只取區名、去尾字
         const districtMatch = norm.match(/(?:[市縣])(.+?[區鎮鄉])$/);
         if (districtMatch) {
           pushUnique(districtMatch[1]);
@@ -1994,7 +2025,7 @@
           } catch {}
         }
 
-        // 2) OpenStreetMap Nominatim 備援（對台灣區名／中文完整地址支援佳）
+        // 2) OpenStreetMap Nominatim 備援
         try {
           const url = `https://nominatim.openstreetmap.org/search?format=json&accept-language=zh-TW&limit=1&q=${encodeURIComponent(clean)}`;
           const res = await fetch(url);
@@ -2401,6 +2432,7 @@
         const slot = getSlotFromMinutes(getCurrentMinutes());
         if (w === 'clear' && slot !== 'night') return false;
         if (document.body.classList.contains('chat-open')) return false;
+        if (document.body.classList.contains('hud-minimal-scene')) return false;
         if (document.querySelector('.modal-backdrop.open')) return false;
         return true;
       }
@@ -2876,6 +2908,47 @@
       const moduleTitle = document.getElementById('moduleTitle');
       const moduleMount = document.getElementById('moduleMount');
 
+      const statusModal = document.getElementById('statusModal');
+      const statusModalTitle = document.getElementById('statusModalTitle');
+      const statusModalMount = document.getElementById('statusModalMount');
+      let isStatusModalOpen = false;
+
+      function closeStatusModal() {
+        if (isStatusModalOpen) {
+          const mod = registeredModules.get('status');
+          if (mod && typeof mod.close === 'function') {
+            try { mod.close(); } catch (e) { console.error(e); }
+          }
+          isStatusModalOpen = false;
+        }
+        statusModalMount.innerHTML = '';
+        statusModal.classList.remove('open');
+        syncWeatherLoopState();
+      }
+
+      function openStatusModal(params = {}) {
+        closeStatusModal();
+        const mod = registeredModules.get('status');
+        statusModalTitle.textContent = mod?.title || '晏聿的狀態';
+        statusModal.classList.add('open');
+        isStatusModalOpen = true;
+        if (mod && typeof mod.open === 'function') {
+          try {
+            mod.open(statusModalMount, { params, close: closeStatusModal, app: window.CabinApp });
+          } catch (err) {
+            statusModalMount.innerHTML = `<div class="placeholder-box">載入 <code>status.js</code> 時發生錯誤：<br>${err.message}</div>`;
+          }
+        } else {
+          renderDefaultYanyuStatus(statusModalMount);
+        }
+        syncWeatherLoopState();
+      }
+
+      document.getElementById('btnCloseStatusModal').addEventListener('click', closeStatusModal);
+      statusModal.addEventListener('click', (e) => {
+        if (e.target === statusModal) closeStatusModal();
+      });
+
       function closeCurrentModule() {
         const prevName = activeModuleName;
         if (activeModuleName) {
@@ -2919,6 +2992,10 @@
       }
 
       function openModule(name, params = {}) {
+        if (name === 'status') {
+          openStatusModal(params);
+          return;
+        }
         closeCurrentModule();
         const fallback = MODULE_META[name] || { title: name, file: `${name}.js` };
         const mod = registeredModules.get(name);
@@ -2946,16 +3023,12 @@
           }
         } else {
           moduleModal.classList.add('open');
-          if (name === 'status') {
-            renderDefaultYanyuStatus(moduleMount);
-          } else {
-            moduleMount.innerHTML = `
-              <div class="placeholder-box">
-                這裡之後會連接 <code>${fallback.file}</code>。<br>
-                等這個檔案放進 GitHub 同一個資料夾後，點這裡就會自動打開。
-              </div>
-            `;
-          }
+          moduleMount.innerHTML = `
+            <div class="placeholder-box">
+              這裡之後會連接 <code>${fallback.file}</code>。<br>
+              等這個檔案放進 GitHub 同一個資料夾後，點這裡就會自動打開。
+            </div>
+          `;
         }
         syncWeatherLoopState();
       }
@@ -2970,7 +3043,7 @@
       document.querySelectorAll('[data-module]').forEach((el) => {
         el.addEventListener('click', () => openModule(el.dataset.module));
       });
-      document.getElementById('btnYanyuStatus').addEventListener('click', () => openModule('status'));
+      document.getElementById('btnYanyuStatus').addEventListener('click', () => openStatusModal());
       document.getElementById('btnChat').addEventListener('click', () => openModule('chat'));
 
       window.CabinApp = {
@@ -2982,6 +3055,10 @@
         getActiveModule: () => activeModuleName,
         setKeepTopHud(keep) {
           document.body.classList.toggle('keep-top-hud', Boolean(keep));
+        },
+        setHudMode(mode = 'default') {
+          document.body.classList.toggle('hud-minimal-scene', mode === 'minimal');
+          syncWeatherLoopState();
         },
         getApiConfig,
         callAI,
