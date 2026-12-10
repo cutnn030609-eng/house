@@ -3040,13 +3040,14 @@
     const wanderDue = now >= (brainState.nextWanderAt || 0);
     const notBusy = (now - (brainState.activityAt || 0) > 35 * 60000) && (now - (brainState.lastInPersonChatAt || 0) > 20 * 60000);
 
-    if ((slotChanged || wanderDue) && notBusy) {
+        if ((slotChanged || wanderDue) && notBusy) {
       const curLoc = p.yanyu?.location || '';
       const spot = pickSlotSpot(slot, curLoc);
       brainState.activityAt = now;
       brainState.nextWanderAt = now + randomInt(60, 110) * 60000;
       saveBrainState();
       app.setYanyuPresence({ location: spot.location, activity: spot.activity });
+      pushTimeline(`${spot.location.replace('小木屋 · ', '')}：${spot.activity}`, '屋內'); // ← 新增這行
       return;
     }
 
