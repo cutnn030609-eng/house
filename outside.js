@@ -6,21 +6,11 @@
   }
 
   /* =========================
-     1. 共用小工具（防複製轉碼）
+     1. 共用小工具與狀態儲存
      ========================= */
   const STORAGE_KEY = 'cabin_outside_state';
   const BG_DB_KEY = 'outside_bg_blob';
   const QUICK_PLACES = ['上課', '打工', '買東西', '咖啡廳', '散步', '吃飯'];
-
-  function escapeHtml(str) {
-    const div = document.createElement('div');
-    div.textContent = String(str ?? '');
-    return div.innerHTML;
-  }
-
-  function pad2(n) {
-    return String(n).padStart(2, '0');
-  }
 
   function loadState() {
     try {
@@ -66,7 +56,7 @@
   const styleEl = document.createElement('style');
   styleEl.id = 'outside-module-styles';
   styleEl.textContent = `
-    /* 出門全螢幕畫面：z-index 26（蓋過主畫面與頂部HUD，讓手機45與系統彈窗50疊在上方） */
+    /* 出門全螢幕畫面：z-index 26（共用頂部精簡列在 30，手機在 45，系統彈窗在 75） */
     .out-overlay {
       position: fixed;
       inset: 0;
@@ -76,7 +66,7 @@
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang TC", "Noto Sans TC", sans-serif;
       display: none;
       flex-direction: column;
-      justify-content: space-between;
+      justify-content: flex-end;
       overflow: hidden;
     }
 
@@ -114,67 +104,7 @@
       );
     }
 
-    /* 右上角低調換背景按鈕 */
-    .out-bg-switch-btn {
-      position: absolute;
-      top: calc(14px + env(safe-area-inset-top, 0px));
-      right: 14px;
-      z-index: 6;
-      width: 36px;
-      height: 36px;
-      border-radius: 50%;
-      border: 1px solid rgba(255, 255, 255, 0.22);
-      background: rgba(18, 18, 24, 0.42);
-      color: rgba(255, 255, 255, 0.86);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      transition: background 0.2s ease, transform 0.15s ease;
-    }
-
-    .out-bg-switch-btn:active {
-      transform: scale(0.93);
-      background: rgba(36, 36, 46, 0.65);
-    }
-
-        /* 時間縮成左上角小膠囊，地點描述移到底部按鈕正上方不擋圖 */
-    .out-lock-header {
-      position: static;
-      margin: 0;
-      padding: 0;
-      pointer-events: none;
-      user-select: none;
-      -webkit-user-select: none;
-    }
-
-    .out-lock-date {
-      display: none;
-    }
-
-    .out-lock-time {
-      position: absolute;
-      top: calc(14px + env(safe-area-inset-top, 0px));
-      left: 14px;
-      z-index: 6;
-      height: 36px;
-      padding: 0 13px;
-      border-radius: 999px;
-      border: 1px solid rgba(255, 255, 255, 0.22);
-      background: rgba(18, 18, 24, 0.48);
-      color: rgba(255, 255, 255, 0.94);
-      font-size: 13px;
-      font-weight: 500;
-      letter-spacing: 0.06em;
-      font-variant-numeric: tabular-nums;
-      display: inline-flex;
-      align-items: center;
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-    }
-
+    /* 地點描述膠囊：位於底部按鈕正上方不擋圖 */
     .out-dest-pill {
       position: absolute;
       left: 50%;
@@ -209,9 +139,11 @@
     }
 
     .out-empty-bg-hint {
-      position: relative;
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
       z-index: 4;
-      align-self: center;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -294,11 +226,11 @@
       stroke-linejoin: round;
     }
 
-    /* 詢問「現在要去哪？」彈窗（疊在所有畫面之上） */
+    /* 詢問「現在要去哪？」彈窗（疊在系統彈窗 75 之上） */
     .out-prompt-backdrop {
       position: fixed;
       inset: 0;
-      z-index: 55;
+      z-index: 80;
       background: rgba(10, 7, 5, 0.68);
       backdrop-filter: blur(8px);
       -webkit-backdrop-filter: blur(8px);
@@ -351,24 +283,10 @@
     <img id="outBgImg" class="out-bg" src="./outside.jpg" alt="出門背景" />
     <div class="out-scrim"></div>
 
-    <!-- 右上角換照片小按鈕 -->
-    <label class="out-bg-switch-btn" title="更換出門畫面背景">
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="3" y="3" width="18" height="18" rx="3"/>
-        <circle cx="8.5" cy="8.5" r="1.5"/>
-        <path d="M21 15l-5-5L5 21"/>
-      </svg>
-      <input type="file" id="outQuickBgInput" accept="image/*" hidden />
-    </label>
-
-    <!-- 上方靠中：iPhone 鎖定畫面風格時間 -->
-    <div class="out-lock-header">
-      <div class="out-lock-date" id="outLockDate">--月--日 星期-</div>
-      <div class="out-lock-time" id="outLockTime">--:--</div>
-      <button class="out-dest-pill" id="outDestPill" type="button" title="點擊更改現在的位置">
-        <span id="outDestText">正在外面</span>
-      </button>
-    </div>
+    <!-- 地點膠囊（點擊可更改位置） -->
+    <button class="out-dest-pill" id="outDestPill" type="button" title="點擊更改現在的位置">
+      <span id="outDestText">正在外面</span>
+    </button>
 
     <!-- 尚未設定背景時的小提示 -->
     <div class="out-empty-bg-hint hidden" id="outEmptyBgHint">
@@ -499,7 +417,7 @@
     outEmptyBgHint.classList.remove('hidden');
   });
 
-  ['outQuickBgInput', 'outEmptyBgInput', 'outSettingsBgInput'].forEach((id) => {
+  ['outEmptyBgInput', 'outSettingsBgInput'].forEach((id) => {
     document.getElementById(id)?.addEventListener('change', async (e) => {
       await saveOutsideBgFile(e.target.files?.[0]);
       e.target.value = '';
@@ -517,25 +435,9 @@
   });
 
   /* =========================
-     6. 鎖屏風格時間與地點顯示同步
+     6. 地點顯示與手機角標同步
      ========================= */
-  const outLockDate = document.getElementById('outLockDate');
-  const outLockTime = document.getElementById('outLockTime');
   const outDestText = document.getElementById('outDestText');
-
-  function updateOutsideClock() {
-    const now = new Date();
-    const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
-    outLockDate.textContent = `${now.getMonth() + 1}月${now.getDate()}日 ${weekdays[now.getDay()]}`;
-
-    const env = app.getEnvState ? app.getEnvState() : {};
-    if (env.timeMode && env.timeMode !== 'auto' && typeof env.minutes === 'number') {
-      const m = ((Math.round(env.minutes) % 1440) + 1440) % 1440;
-      outLockTime.textContent = `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}`;
-    } else {
-      outLockTime.textContent = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
-    }
-  }
 
   function updateDestinationDisplay() {
     outDestText.textContent = outState.destination ? `在外面 · ${outState.destination}` : '正在外面';
@@ -580,15 +482,18 @@
 
   function openOutsideScreen() {
     isOverlayOpen = true;
-    updateOutsideClock();
     updateDestinationDisplay();
     outsideOverlay.classList.add('open');
+    app.setHudMode?.('minimal');
     syncPhoneBadgeOnOutside();
   }
 
   function closeOutsideScreen() {
     isOverlayOpen = false;
     outsideOverlay.classList.remove('open');
+    if (!window.CabinDate?.isOnDate?.()) {
+      app.setHudMode?.('default');
+    }
   }
 
   function departSolo(destinationText) {
@@ -613,7 +518,6 @@
 
     saveState();
 
-    // 同步通知晏聿（與其他模組）：霽初出門了以及去了哪裡
     const payload = {
       active: true,
       mode: 'away',
@@ -648,12 +552,10 @@
 
     closeOutsideScreen();
 
-    // 如果剛才是從房間切出門的，回家就回到客廳大門
     if (window.CabinBedroom && typeof window.CabinBedroom.close === 'function') {
       try { window.CabinBedroom.close(); } catch {}
     }
 
-    // 把霽初的燈號切回綠燈（在家），並通知晏聿已經到家
     app.setJichuPresence('home', false);
     app.emit('outside:return', {
       destination: prevDest,
@@ -712,14 +614,13 @@
   document.getElementById('outHomeBtn').addEventListener('click', returnHome);
 
   /* =========================
-     8. 註冊模組與對外接口（給 index.html / yanyu.js / phone.js 使用）
+     8. 註冊模組與對外接口
      ========================= */
   app.registerModule('outside', {
     title: '出門',
     open(mount, { params, close }) {
       const mode = params?.mode || app.getPresence()?.jichu?.mode || 'away';
 
-      // 若是「跟晏聿一起出門」，之後會交給 date.js
       if (mode === 'together') {
         if (window.CabinDate && typeof window.CabinDate.open === 'function') {
           close();
@@ -742,7 +643,6 @@
         return;
       }
 
-      // 一個人出門流程
       close();
       if (outState.active) {
         openOutsideScreen();
@@ -752,26 +652,18 @@
     }
   });
 
-  app.on('env:change', () => {
-    if (isOverlayOpen) updateOutsideClock();
-  });
-
   app.on('phone:unread_change', syncPhoneBadgeOnOutside);
 
-  // 如果外部直接把霽初切回 home，自動收起出門畫面
+  // 如果外部把霽初切離 away，自動收起出門畫面
   app.on('presence:change', (presence) => {
-    if (presence?.jichu?.mode === 'home' && outState.active) {
+    if (presence?.jichu?.mode !== 'away' && outState.active) {
       outState.active = false;
-      outState.mode = 'home';
+      outState.mode = presence?.jichu?.mode || 'home';
       outState.returnedAt = Date.now();
       saveState();
       closeOutsideScreen();
     }
   });
-
-  setInterval(() => {
-    if (isOverlayOpen) updateOutsideClock();
-  }, 15000);
 
   window.CabinOutside = {
     getState: () => ({
@@ -789,10 +681,8 @@
      9. 初始化啟動
      ========================= */
   loadSavedOutsideBg();
-  updateOutsideClock();
   syncPhoneBadgeOnOutside();
 
-  // 如果上次出門還沒按回家，重整後自動維持在出門畫面（隨時點下方「回家」即可回屋）
   const currentPresence = app.getPresence ? app.getPresence() : null;
   if (outState.active && currentPresence?.jichu?.mode === 'away') {
     openOutsideScreen();
