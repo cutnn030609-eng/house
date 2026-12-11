@@ -697,7 +697,7 @@
   /* =========================
      5. 組合系統提示詞（讀取 yanyu_profile.md，避免塞入固定台詞或情緒）
      ========================= */
-  const PURE_SPEECH_RULE = '【純文字說話規則】只輸出你直接說的話或寫在紙條上的字，嚴禁任何括號動作、旁白、環境或情境描寫，也不要加外層引號或署名落款。';
+  const PURE_SPEECH_RULE = '【純文字說話規則】只輸出你直接說的話或寫在紙條上的繁體中文內容，嚴禁輸出任何思考過程、英文草稿、人設分析、括號動作、旁白、環境或情境描寫，也不要加外層引號或署名落款。';
   const NO_SCRIPT_RULE = '【自由發揮原則】以下只提供客觀時間、位置、天氣與發生的事實，沒有預寫台詞也沒有必問問題。請完全依人設檔中的性格與當下語境自行判斷怎麼說、說什麼；每次切入角度與語氣可自然變化，避免重複近期說過的句型或天氣開頭。';
 
   function buildCoreIdentityPrompt(sceneContext = null) {
@@ -1283,6 +1283,18 @@
     return offlinePick(`default_${kind}`, OFFLINE_DEFAULT[kind]);
   }
 
+  function cleanBrainReply(raw) {
+    let text = typeof raw === 'string'
+      ? raw
+      : (Array.isArray(raw) ? raw.map((p) => (typeof p === 'string' ? p : (p?.text || ''))).join('') : '');
+    text = text.replace(/<(think|thought|thinking|reasoning)>[\s\S]*?<\/\1>/gi, '');
+    if (/<\/(think|thought|thinking|reasoning)>/i.test(text)) {
+      text = text.replace(/^[\s\S]*?<\/(think|thought|thinking|reasoning)>/i, '');
+    }
+    text = text.replace(/<(think|thought|thinking|reasoning)>[\s\S]*$/gi, '');
+    return text.trim();
+  }
+
   async function callBrainAI({ systemPrompt, messages, imageDataUrl = '', temperature = 0.88, offlineCtx = null, json = false }) {
     if (settings.offlineMode) {
       return buildOfflineReply(offlineCtx || { kind: 'chat' });
@@ -1324,7 +1336,11 @@
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
-      return (data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '').trim();
+      const rawText = data?.candidates?.[0]?.content?.parts
+        ?.filter((p) => !p.thought)
+        .map((p) => p.text || '')
+        .join('') || '';
+      return cleanBrainReply(rawText);
     }
 
     const endpoint = `${(cfg.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '')}/chat/completions`;
@@ -1344,17 +1360,22 @@
       }
     });
 
+    const payload = { model: cfg.model, messages: fullMessages, temperature };
+    if (/openrouter\.ai/i.test(endpoint)) {
+      payload.reasoning = { exclude: true };
+    }
+
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${cfg.apiKey}`
       },
-      body: JSON.stringify({ model: cfg.model, messages: fullMessages, temperature })
+      body: JSON.stringify(payload)
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
-    return (data?.choices?.[0]?.message?.content || '').trim();
+    return cleanBrainReply(data?.choices?.[0]?.message?.content || '');
   }
 
   /* =========================
