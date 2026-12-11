@@ -2996,6 +2996,21 @@
         renderModelPresets();
       });
 
+            function cleanAIReply(raw) {
+        let text = typeof raw === 'string'
+          ? raw
+          : (Array.isArray(raw) ? raw.map((p) => (typeof p === 'string' ? p : (p?.text || ''))).join('') : '');
+        // 1. 移除成對的思考標籤
+        text = text.replace(/<(think|thought|thinking|reasoning)>[\s\S]*?<\/\1>/gi, '');
+        // 2. 移除「無開頭標籤、只有結尾 </think>」的草稿（Qwen／DeepSeek 常見）
+        if (/<\/(think|thought|thinking|reasoning)>/i.test(text)) {
+          text = text.replace(/^[\s\S]*?<\/(think|thought|thinking|reasoning)>/i, '');
+        }
+        // 3. 移除未閉合的思考標籤與後續草稿
+        text = text.replace(/<(think|thought|thinking|reasoning)>[\s\S]*$/gi, '');
+        return text.trim();
+      }
+
       async function callAI({ systemPrompt = '', messages = [], temperature = 0.85 } = {}) {
         const cfg = getApiConfig();
         if (!cfg.apiKey) throw new Error('尚未填寫 API Key，請先到右上角設定裡填寫。');
@@ -3018,12 +3033,21 @@
           });
           const data = await res.json();
           if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
-          return (data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '').trim();
+          const rawText = data?.candidates?.[0]?.content?.parts
+            ?.filter((p) => !p.thought)
+            .map((p) => p.text || '')
+            .join('') || '';
+          return cleanAIReply(rawText);
         } else {
           const endpoint = `${cfg.baseUrl.replace(/\/+$/, '')}/chat/completions`;
           const fullMessages = systemPrompt
             ? [{ role: 'system', content: systemPrompt }, ...messages]
             : messages;
+
+          const payload = { model: cfg.model, messages: fullMessages, temperature };
+          if (/openrouter\.ai/i.test(endpoint)) {
+            payload.reasoning = { exclude: true };
+          }
 
           const res = await fetch(endpoint, {
             method: 'POST',
@@ -3031,11 +3055,11 @@
               'Content-Type': 'application/json',
               'Authorization': `Bearer ${cfg.apiKey}`
             },
-            body: JSON.stringify({ model: cfg.model, messages: fullMessages, temperature })
+            body: JSON.stringify(payload)
           });
           const data = await res.json();
           if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
-          return (data?.choices?.[0]?.message?.content || '').trim();
+          return cleanAIReply(data?.choices?.[0]?.message?.content || '');
         }
       }
 
