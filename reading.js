@@ -48,6 +48,7 @@
   let bgObjectUrl = null;
   let isOverlayOpen = false;
   let isPromptChangingMidSession = false;
+  let isPromptWakingYanyu = false;
 
   /* =========================
      2. 注入閱讀室專屬樣式
@@ -316,6 +317,20 @@
       border-color: #e5a967;
       box-shadow: 0 0 8px rgba(229, 169, 103, 0.8);
     }
+
+    .rd-status-msg {
+      margin: 4px 0 18px;
+      line-height: 1.7;
+      font-size: 14.5px;
+      color: var(--warm-text, #f6ece0);
+    }
+
+    .rd-status-sub {
+      margin: -10px 0 18px;
+      line-height: 1.6;
+      font-size: 12.5px;
+      color: rgba(246, 236, 224, 0.68);
+    }
   `;
   document.head.appendChild(styleEl);
 
@@ -324,6 +339,7 @@
      ========================= */
   document.getElementById('readingSceneOverlay')?.remove();
   document.getElementById('readingPromptModal')?.remove();
+  document.getElementById('readingStatusModal')?.remove();
 
   const readingOverlay = document.createElement('div');
   readingOverlay.id = 'readingSceneOverlay';
@@ -412,8 +428,29 @@
     </div>
   `;
 
+  const statusModal = document.createElement('div');
+  statusModal.id = 'readingStatusModal';
+  statusModal.className = 'rd-prompt-backdrop';
+  statusModal.innerHTML = `
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title" id="rdStatusTitle">閱讀區</h2>
+        <button class="close-btn" type="button" id="rdStatusClose">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="rd-status-msg" id="rdStatusMsg"></p>
+        <p class="rd-status-sub" id="rdStatusSub" style="display:none;"></p>
+        <div class="row-actions" style="justify-content:flex-end; margin-top:8px;">
+          <button class="btn" type="button" id="rdStatusCancel">取消</button>
+          <button class="btn primary" type="button" id="rdStatusConfirm">確認</button>
+        </div>
+      </div>
+    </div>
+  `;
+
   document.body.appendChild(readingOverlay);
   document.body.appendChild(promptModal);
+  document.body.appendChild(statusModal);
 
   /* =========================
      4. 在主畫面「⚙ 設定」中加入閱讀區照片設定
@@ -540,6 +577,103 @@
   const rdCustomInput = document.getElementById('rdCustomInput');
   const rdActOtherBtn = document.getElementById('rdActOtherBtn');
 
+  const rdStatusTitle = document.getElementById('rdStatusTitle');
+  const rdStatusMsg = document.getElementById('rdStatusMsg');
+  const rdStatusSub = document.getElementById('rdStatusSub');
+  const rdStatusCancel = document.getElementById('rdStatusCancel');
+  const rdStatusConfirm = document.getElementById('rdStatusConfirm');
+
+  let statusModalMode = '';
+
+  function getReadingAvailability() {
+    if (window.CabinYanyu?.canEnterReading) {
+      try {
+        const res = window.CabinYanyu.canEnterReading();
+        if (res && typeof res === 'object') return res;
+      } catch {}
+    }
+    const presence = app.getPresence ? app.getPresence() : null;
+    const yMode = presence?.yanyu?.mode || 'home';
+    if (yMode === 'away') {
+      const where = presence?.yanyu?.location || '外面';
+      return {
+        allowed: false,
+        needsWakeConfirm: false,
+        reason: 'away',
+        yanyuMode: yMode,
+        location: where,
+        message: `晏聿現在不在屋裡，去「${where}」了，等他回來再一起看書吧。`
+      };
+    }
+    if (yMode === 'sleeping') {
+      return {
+        allowed: true,
+        needsWakeConfirm: true,
+        reason: 'sleeping',
+        yanyuMode: yMode,
+        location: presence?.yanyu?.location || '小木屋 · 房間',
+        message: '晏聿現在還在房間睡覺，要把他叫醒一起到閱讀區陪讀嗎？'
+      };
+    }
+    return { allowed: true, needsWakeConfirm: false, reason: 'ok', yanyuMode: yMode, message: '' };
+  }
+
+  function openStatusModal(mode, info = {}) {
+    statusModalMode = mode;
+    if (mode === 'away') {
+      rdStatusTitle.textContent = '晏聿人不在屋裡';
+      rdStatusMsg.textContent = info.message || '晏聿現在不在小木屋，等他回來再一起到閱讀區吧。';
+      rdStatusSub.style.display = 'none';
+      rdStatusCancel.style.display = 'none';
+      rdStatusConfirm.textContent = '好，等他回來';
+    } else if (mode === 'sleeping') {
+      rdStatusTitle.textContent = '晏聿還在睡覺';
+      rdStatusMsg.textContent = info.message || '晏聿現在還在房間睡覺，要把他叫醒一起到閱讀區陪讀嗎？';
+      rdStatusSub.textContent = '叫醒後他會帶著剛醒的睡意到閱讀區陪你。';
+      rdStatusSub.style.display = 'block';
+      rdStatusCancel.style.display = '';
+      rdStatusCancel.textContent = '先讓他睡';
+      rdStatusConfirm.textContent = '叫醒他一起讀書';
+    }
+    statusModal.classList.add('open');
+  }
+
+  function closeStatusModal() {
+    statusModalMode = '';
+    statusModal.classList.remove('open');
+  }
+
+  function forceResetReadingState() {
+    if (!readingState.active) return;
+    readingState.active = false;
+    readingState.endedAt = Date.now();
+    if (Array.isArray(readingState.history) && readingState.history[0] && !readingState.history[0].endedAt) {
+      readingState.history[0].endedAt = readingState.endedAt;
+    }
+    saveState();
+    closeReadingScreen();
+  }
+
+  function requestEnterReading() {
+    const avail = getReadingAvailability();
+    if (!avail.allowed) {
+      forceResetReadingState();
+      openStatusModal('away', avail);
+      return false;
+    }
+    if (avail.needsWakeConfirm) {
+      forceResetReadingState();
+      openStatusModal('sleeping', avail);
+      return false;
+    }
+    if (readingState.active) {
+      openReadingScreen();
+    } else {
+      openActivityPrompt(false);
+    }
+    return true;
+  }
+
   let chosenAct = readingState.activity || '一起讀書';
   let isOtherMode = !PRESET_ACTIVITIES.includes(chosenAct);
 
@@ -551,13 +685,18 @@
     rdCustomBox.style.display = isOtherMode ? 'block' : 'none';
   }
 
-  function openActivityPrompt(changingMidSession = false) {
+  function openActivityPrompt(changingMidSession = false, { wakingUp = false } = {}) {
     isPromptChangingMidSession = changingMidSession;
+    isPromptWakingYanyu = Boolean(wakingUp);
     chosenAct = readingState.activity || '一起讀書';
     isOtherMode = !PRESET_ACTIVITIES.includes(chosenAct);
 
-    rdPromptTitle.textContent = changingMidSession ? '要換成做什麼？' : '現在要一起做什麼？';
-    rdPromptConfirm.textContent = changingMidSession ? '套用' : '開始';
+    rdPromptTitle.textContent = changingMidSession
+      ? '要換成做什麼？'
+      : (isPromptWakingYanyu ? '要叫醒他一起做什麼？' : '現在要一起做什麼？');
+    rdPromptConfirm.textContent = changingMidSession
+      ? '套用'
+      : (isPromptWakingYanyu ? '叫醒並開始' : '開始');
     rdCustomInput.value = isOtherMode ? chosenAct : '';
     syncPromptSelectionUI();
 
@@ -568,6 +707,7 @@
   }
 
   function closeActivityPrompt() {
+    isPromptWakingYanyu = false;
     promptModal.classList.remove('open');
   }
 
@@ -586,9 +726,17 @@
   }
 
   function startOrUpdateReading(activityText) {
+    const avail = getReadingAvailability();
+    if (!avail.allowed) {
+      forceResetReadingState();
+      openStatusModal('away', avail);
+      return;
+    }
+
     const act = String(activityText || '').trim() || '安靜陪著彼此';
     const now = Date.now();
     const wasActive = readingState.active;
+    const wasSleeping = avail.reason === 'sleeping';
 
     readingState.active = true;
     readingState.activity = act;
@@ -604,10 +752,10 @@
     }
     saveState();
 
-    // 若晏聿在家，同步更新他在閱讀區陪你做的事
+    // 若晏聿本來就醒著在家，直接同步他在閱讀區陪你；若在睡覺，交由 reading:start / forceWakeForReading 喚醒
     const presence = app.getPresence ? app.getPresence() : null;
     const yanyuAtHome = !presence || presence.yanyu?.mode === 'home';
-    if (yanyuAtHome) {
+    if (!wasSleeping && yanyuAtHome) {
       app.setYanyuPresence({
         location: '小木屋 · 閱讀區',
         activity: `正陪著霽初在沙發閱讀區「${act}」。`
@@ -618,15 +766,37 @@
       active: true,
       activity: act,
       startedAt: readingState.startedAt,
-      yanyuPresent: yanyuAtHome
+      yanyuPresent: true,
+      wokeYanyu: wasSleeping
     };
 
     if (wasActive) {
+      if (wasSleeping) {
+        if (window.CabinYanyu?.forceWakeForReading) {
+          window.CabinYanyu.forceWakeForReading(act);
+        } else {
+          app.setYanyuPresence({
+            mode: 'home',
+            location: '小木屋 · 閱讀區',
+            activity: `剛被霽初叫醒，陪她在閱讀區「${act}」。`
+          });
+        }
+      }
       app.emit('reading:activity_change', payload);
       app.showToast(`已切換為：${act}`);
     } else {
       app.emit('reading:start', payload);
-      app.showToast(`開始在閱讀區「${act}」，晏聿知道了`);
+      // 備援：若未載入 yanyu.js，確保仍能將狀態從 sleeping 切回閱讀區
+      if (wasSleeping && (app.getPresence?.()?.yanyu?.mode === 'sleeping')) {
+        app.setYanyuPresence({
+          mode: 'home',
+          location: '小木屋 · 閱讀區',
+          activity: `剛被霽初叫醒，陪她在閱讀區「${act}」。`
+        });
+      }
+      app.showToast(wasSleeping
+        ? `把晏聿叫醒了，開始在閱讀區「${act}」`
+        : `開始在閱讀區「${act}」，晏聿知道了`);
     }
 
     openReadingScreen();
@@ -650,7 +820,7 @@
     const presence = app.getPresence ? app.getPresence() : null;
     if (presence && presence.yanyu?.mode === 'home') {
       app.setYanyuPresence({
-        location: '小木屋',
+        location: '小木屋 · 客廳',
         activity: `剛陪著霽初一起「${prevAct}」完，正待在客廳裡。`
       });
     }
@@ -699,6 +869,20 @@
     if (e.target === promptModal) closeActivityPrompt();
   });
 
+  // 狀態提示／叫醒確認彈窗事件
+  document.getElementById('rdStatusClose').addEventListener('click', closeStatusModal);
+  rdStatusCancel.addEventListener('click', closeStatusModal);
+  statusModal.addEventListener('click', (e) => {
+    if (e.target === statusModal) closeStatusModal();
+  });
+  rdStatusConfirm.addEventListener('click', () => {
+    const mode = statusModalMode;
+    closeStatusModal();
+    if (mode === 'sleeping') {
+      openActivityPrompt(false, { wakingUp: true });
+    }
+  });
+
   // 閱讀室畫面互動按鈕
   document.getElementById('rdActivityPill').addEventListener('click', () => {
     openActivityPrompt(true);
@@ -723,11 +907,7 @@
     title: '閱讀區',
     open(_mount, { close }) {
       close();
-      if (readingState.active) {
-        openReadingScreen();
-      } else {
-        openActivityPrompt(false);
-      }
+      requestEnterReading();
     }
   });
 
@@ -735,13 +915,16 @@
     if (isOverlayOpen) updateReadingClock();
   });
 
-  // 如果在閱讀室裡點頂部「霽初」切去出門或約會，自動結束並收起閱讀室
+  // 如果霽初切去出門／約會，或晏聿切為外出，自動結束並收起閱讀室
   app.on('presence:change', (presence) => {
-    if (presence?.jichu?.mode !== 'home' && readingState.active) {
-      readingState.active = false;
-      readingState.endedAt = Date.now();
-      saveState();
-      closeReadingScreen();
+    if (!readingState.active) return;
+    const jMode = presence?.jichu?.mode || 'home';
+    const yMode = presence?.yanyu?.mode || 'home';
+    if (jMode !== 'home' || yMode === 'away') {
+      forceResetReadingState();
+      if (yMode === 'away' && jMode === 'home') {
+        app.showToast('晏聿出門了，先結束閱讀區陪伴');
+      }
     }
   });
 
@@ -756,8 +939,9 @@
       ...readingState,
       history: Array.isArray(readingState.history) ? readingState.history.slice(0, 10) : []
     }),
-    openPrompt: () => openActivityPrompt(false),
-    open: openReadingScreen,
+    canEnter: getReadingAvailability,
+    openPrompt: () => requestEnterReading(),
+    open: () => requestEnterReading(),
     end: endReadingSession
   };
 
@@ -768,7 +952,9 @@
   updateReadingClock();
 
   const currentPresence = app.getPresence ? app.getPresence() : null;
-  if (readingState.active && (!currentPresence || currentPresence.jichu?.mode === 'home')) {
+  const jichuHome = !currentPresence || currentPresence.jichu?.mode === 'home';
+  const yanyuHome = !currentPresence || currentPresence.yanyu?.mode === 'home';
+  if (readingState.active && jichuHome && yanyuHome) {
     openReadingScreen();
   } else if (readingState.active) {
     readingState.active = false;
