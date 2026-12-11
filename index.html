@@ -1331,7 +1331,7 @@
             <button class="btn" type="button" id="btnGistPush">立即上傳</button>
             <button class="btn" type="button" id="btnGistPull">從雲端下載</button>
           </div>
-          <p class="hint-text" id="gistStatusText">尚未設定。貼上 Token 後會自動建立私人隱私 Gist 同步對話、訊息、記帳、行事曆、紙條與記憶（不會上傳 API Key 與本機照片）。</p>
+          <p class="hint-text" id="gistStatusText">尚未設定。貼上 Token 後會自動建立私人隱私 Gist 同步對話、訊息、記帳、行事曆、紙條與記憶（不會上傳 API Key、本機照片與各裝置獨立的視訊／耳環清單）。</p>
         </div>
       </div>
     </div>
@@ -3119,7 +3119,8 @@
       const GIST_EXCLUDED_KEYS = new Set([
         'cabin_api_config',
         GIST_CFG_KEY,
-        GIST_META_KEY
+        GIST_META_KEY,
+        'cabin_phone_earring_last'
       ]);
 
       const gistTokenEl = document.getElementById('gistToken');
@@ -3177,6 +3178,10 @@
         if (!key) return true;
         if (GIST_EXCLUDED_KEYS.has(key)) return true;
         if (key.startsWith('cabin_gist_sync_')) return true;
+        if (window.CabinPhone?.KEYS) {
+          if (key === window.CabinPhone.KEYS.video || key === window.CabinPhone.KEYS.earrings) return true;
+        }
+        if (/earring|video/i.test(key)) return true;
         return false;
       }
 
