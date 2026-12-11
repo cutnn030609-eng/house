@@ -2996,7 +2996,7 @@
         renderModelPresets();
       });
 
-            function cleanAIReply(raw) {
+      function cleanAIReply(raw) {
         let text = typeof raw === 'string'
           ? raw
           : (Array.isArray(raw) ? raw.map((p) => (typeof p === 'string' ? p : (p?.text || ''))).join('') : '');
