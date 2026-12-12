@@ -343,6 +343,7 @@
       st.outingsToday = 0;
       st.plannedOutings = [];
       st.plannedOutingsDate = '';
+      st.lastOutingToday = null;
       st.sleepPromptedAt = 0;
     }
     const anchor = sleepAnchorKey();
@@ -393,6 +394,7 @@
         // 每日預排外出與 routine 追蹤
         plannedOutings: [],
         plannedOutingsDate: '',
+        lastOutingToday: null,
         lastJellyfishAutoAt: 0,
         lastBookCheckAt: 0,
         lastBookFinishedAt: 0,
@@ -2022,9 +2024,11 @@
   async function doComeHome(d = {}, { forced = false, atTs = null } = {}) {
     const now = Date.now();
     const dest = brainState.awayDest || '外面';
+    const prevAct = String(getP().yanyu?.activity || '').trim();
     const planned = brainState.plannedReturnAt || now;
     const returnTs = typeof atTs === 'number' && atTs > 0 ? Math.min(now, atTs) : (forced && planned < now ? planned : now);
     const mins = brainState.awaySinceAt ? Math.round((returnTs - brainState.awaySinceAt) / 60000) : 0;
+    brainState.lastOutingToday = { where: dest, activity: prevAct, returnedAt: returnTs };
 
     setHomePresence({
       activity: String(d.activity || '').trim().slice(0, 36) || '剛從外面回到小木屋。',
@@ -2403,6 +2407,7 @@
           logLife(`你出門去「${o.where}」（${o.activity}）`, o.startAt);
         }
         o.returnLogged = true;
+        brainState.lastOutingToday = { where: o.where, activity: o.activity || '', returnedAt: o.endAt };
         if (yMode === 'away' && brainState.awayDest === o.where) {
           setHomePresence({ activity: '剛從外面回到小木屋。', returnedAt: o.endAt });
         }
@@ -2667,7 +2672,6 @@
       if (!window.CabinDesk?.addYanyuNote) return false;
       window.CabinDesk.addYanyuNote({ text, markUnread: true });
       brainState.lastDeskNoteAt = now;
-      brainState.nextDeskNoteAt = Math.max(brainState.nextDeskNoteAt || 0, now + 18 * 3600000);
       brainState.thought = logNote || thought || '在書桌留了張小紙條。';
       pushTimeline('在書桌留了一張紙條', '書桌');
       pushThoughtLog(logNote || thought || '隨手在書桌留了一張小紙條。', 'desk_note');
@@ -3029,15 +3033,41 @@
 
     const now = Date.now();
 
-    // 1) 每 1～2 天偶爾主動留一張書桌紙條（獨立排程，單次 API）
-    if (yMode === 'home' && settledAtHome() && !isQuietHourNow() && now >= (brainState.nextDeskNoteAt || 0)) {
+    // 1) 穩定每 1～2 天主動留一張日常書桌紙條（不與睡前通知共用冷卻，且避開深夜睡前時段）
+    const curMin = nowMinutes();
+    const curNight = nightMinutes(curMin);
+    const bedMin = Number(brainState.bedtimePref) || 1455;
+    const nearSleepWindow = curMin >= 23 * 60 || curMin < 7 * 60 + 30 || curNight >= bedMin - 45;
+    if (yMode === 'home' && !isQuietHourNow() && !nearSleepWindow && now >= (brainState.nextDeskNoteAt || 0)) {
+      const doneOutings = (Array.isArray(brainState.plannedOutings) ? brainState.plannedOutings : [])
+        .filter((o) => o && o.returnLogged && !o.skipped && o.where);
+      const lastOuting = doneOutings.length
+        ? doneOutings[doneOutings.length - 1]
+        : (brainState.lastOutingToday && brainState.lastOutingToday.where ? brainState.lastOutingToday : null);
+
+      let situation = '';
+      let logNote = '隨手在書桌留了一張日常紙條給她。';
+
+      if (lastOuting) {
+        situation = `你今天稍早去了一趟「${lastOuting.where}」（${lastOuting.activity || '散步逛逛'}），現在已經回到小木屋了。請順手在書桌上留一張鮮活有趣、有畫面感的手寫小紙條給霽初，分享剛才在外面晃晃遇到的小插曲、看到的可愛或奇妙細節，或是順手帶回屋裡的小東西（如點心、書籤、茶葉等），語氣自然帶點偏愛或小玩笑，不要寫成報備行程，也不要寫睡前通知。`;
+        logNote = `剛從「${lastOuting.where}」回來，在書桌留了張見聞小紙條給她。`;
+      } else {
+        const themes = [
+          '聊聊剛才在屋裡看書或看稿時碰到的某個有趣句子或小靈感，順口帶一句給她的偏愛或小玩笑。',
+          '分享剛才在屋裡、花園或窗外發現的小細節，或房間水母剛才的可愛動靜。',
+          '說說你剛才在廚房或書桌忙的一件生活小事，順手替她留了什麼在桌角或廚房，語氣輕鬆鮮活。',
+          '想起你們最近的某個小互動或她的小習慣，隨手寫幾句帶點溫柔腹黑或逗她的話留在桌上。'
+        ];
+        situation = `你現在待在小木屋裡，想順手在書桌上留一張生動有趣的手寫生活紙條給霽初。切入方向參考：${pickOne(themes)} 避免老套的倒水蓋毯子，也不要寫成睡前或出門通知。`;
+      }
+
       const ok = await deliverToJichu('desk', {
-        situation: '你現在待在小木屋裡，想順手在書桌上留一張簡短的手寫紙條給霽初。',
-        logNote: '隨手在書桌留了一張紙條給她。'
+        situation,
+        logNote
       });
       brainState.nextDeskNoteAt = ok
         ? now + randomInt(24, 48) * 3600000
-        : now + 20 * 60000;
+        : now + 15 * 60000;
       saveBrainState();
       if (ok) return true;
     }
