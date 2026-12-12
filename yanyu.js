@@ -14,6 +14,8 @@
   const LEGACY_EVENTS_KEY = 'cabin_events';
   const CALENDAR_KEY = 'cabin_phone_calendar';
   const CABIN_MOVE_IN_DATE = '2026-12-07';
+  const DAILY_START_MIN = 5 * 60 + 30; // 每日髮型、外出與日常規劃的統一啟動時間（05:30）
+  const LEGACY_MOMENT_TYPES = new Set(['outing_depart_note', 'outing_return_note', 'desk_note_away']);
 
     // 離線備援與每日造型靈感池（線上模式會從中隨機抽方向交給 AI 自由變化）
   const HAIRSTYLES = [
@@ -217,6 +219,14 @@
 
   function saveJSON(key, val) {
     localStorage.setItem(key, JSON.stringify(val));
+  }
+
+  function parseLooseJson(raw) {
+    const s = String(raw || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
+    const a = s.indexOf('{');
+    const b = s.lastIndexOf('}');
+    if (a === -1 || b <= a) return {};
+    return JSON.parse(s.slice(a, b + 1));
   }
 
   function randomInt(min, max) {
@@ -445,7 +455,12 @@
     if (!st.nextCasualAt) {
       st.nextCasualAt = now + randomInt(45, 120) * 60000;
     }
-    return applyRollovers(st);
+    applyRollovers(st);
+    // 啟動時一次清掉舊版殘留的外出紙條佇列，避免每次心跳重複檢查
+    if (st.pendingMoments.length) {
+      st.pendingMoments = st.pendingMoments.filter((m) => m && !LEGACY_MOMENT_TYPES.has(m.type));
+    }
+    return st;
   }
 
   ensureMilestoneMemory();
@@ -487,7 +502,7 @@
   }
 
   // 支援帶入實際發生時間（補算起床／出門／回家時按時間先後自然排列）
-  function pushTimeline(text, tag = '日常', ts = Date.now()) {
+  function pushTimeline(text, tag = '日常', ts = Date.now(), { save = true } = {}) {
     if (!text) return;
     const at = typeof ts === 'number' && ts > 0 ? ts : Date.now();
     const list = Array.isArray(brainState.timeline) ? brainState.timeline : [];
@@ -501,7 +516,7 @@
     brainState.timeline = [entry, ...list]
       .sort((a, b) => (b.time || 0) - (a.time || 0))
       .slice(0, 30);
-    saveBrainState();
+    if (save) saveBrainState();
   }
 
   const ACTION_LABEL = {
@@ -521,7 +536,7 @@
     book: '書櫃'
   };
 
-  function pushThoughtLog(text, action = 'none', label = '', ts = Date.now()) {
+  function pushThoughtLog(text, action = 'none', label = '', ts = Date.now(), { save = true } = {}) {
     if (!text) return;
     const at = typeof ts === 'number' && ts > 0 ? ts : Date.now();
     const list = Array.isArray(brainState.thoughtLog) ? brainState.thoughtLog : [];
@@ -535,10 +550,10 @@
     brainState.thoughtLog = [entry, ...list]
       .sort((a, b) => (b.t || 0) - (a.t || 0))
       .slice(0, 15);
-    saveBrainState();
+    if (save) saveBrainState();
   }
 
-  function recordRecentFact(text, { life = false, ts = Date.now() } = {}) {
+  function recordRecentFact(text, { life = false, ts = Date.now(), save = true } = {}) {
     if (!text) return;
     const at = typeof ts === 'number' && ts > 0 ? ts : Date.now();
     brainState.recentEvents = [
@@ -547,8 +562,8 @@
     ]
       .sort((a, b) => (b.at || 0) - (a.at || 0))
       .slice(0, 12);
-    if (life) logLife(text, at);
-    else saveBrainState();
+    if (life) logLife(text, at, { save });
+    else if (save) saveBrainState();
   }
 
   function getPublicState() {
@@ -625,14 +640,14 @@
     return (Date.now() - (brainState.lastInPersonChatAt || 0)) < 12 * 60000;
   }
 
-  function clearPendingDeskMoments() {
+  function clearPendingDeskMoments({ save = true } = {}) {
     if (!Array.isArray(brainState.pendingMoments) || !brainState.pendingMoments.length) return;
     const next = brainState.pendingMoments.filter(
-      (m) => m && m.channel !== 'desk' && m.type !== 'outing_depart_note' && m.type !== 'outing_return_note'
+      (m) => m && m.channel !== 'desk' && !LEGACY_MOMENT_TYPES.has(m.type)
     );
     if (next.length !== brainState.pendingMoments.length) {
       brainState.pendingMoments = next;
-      saveBrainState();
+      if (save) saveBrainState();
     }
   }
 
@@ -868,7 +883,7 @@
     return lines;
   }
 
-  function logLife(text, ts = Date.now()) {
+  function logLife(text, ts = Date.now(), { save = true } = {}) {
     if (!text) return;
     const now = Date.now();
     const at = typeof ts === 'number' && ts > 0 ? ts : now;
@@ -877,7 +892,7 @@
       .filter((e) => e.at >= now - 48 * 3600000)
       .sort((a, b) => a.at - b.at)
       .slice(-14);
-    saveBrainState();
+    if (save) saveBrainState();
   }
 
   function getLifeLogLines(limit = 8) {
@@ -903,7 +918,19 @@
       .sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')));
   }
 
+  let cachedCalendarCatMap = null;
+  let cachedCalendarCatAt = 0;
+
+  function invalidateCalendarCatCache() {
+    cachedCalendarCatMap = null;
+    cachedCalendarCatAt = 0;
+  }
+
   function getCalendarCategoryMap() {
+    const now = Date.now();
+    if (cachedCalendarCatMap && (now - cachedCalendarCatAt) < 5 * 60000) {
+      return cachedCalendarCatMap;
+    }
     const map = {};
     try {
       for (let i = 0; i < localStorage.length; i++) {
@@ -925,6 +952,8 @@
         }
       }
     } catch {}
+    cachedCalendarCatMap = map;
+    cachedCalendarCatAt = now;
     return map;
   }
 
@@ -1394,7 +1423,7 @@
   /* =========================
      9. 被動互動回應（當面聊天、手機、視訊、摘要、耳環、記帳、書櫃、書桌）
      ========================= */
-  async function replyToInPersonChat({ text = '', imageDataUrl = '', history = [], sceneContext = null } = {}) {
+  async function replyToInPersonChat({ text = '', imageDataUrl = '', sceneContext = null } = {}) {
     const isVideo = String(sceneContext?.sceneLabel || '').includes('視訊');
     if (isVideo) touchUserInteraction();
     else touchInPersonChat();
@@ -1716,8 +1745,8 @@
       });
       if (reply) {
         brainState.thought = `在《${book.title}》裡夾了張小紙條。`;
-        pushTimeline(`在《${book.title}》書頁裡夾了一張小紙條`, '書櫃');
-        pushThoughtLog(`翻過《${book.title}》，在書頁裡夾了張小紙條。`, 'book');
+        pushTimeline(`在《${book.title}》書頁裡夾了一張小紙條`, '書櫃', Date.now(), { save: false });
+        pushThoughtLog(`翻過《${book.title}》，在書頁裡夾了張小紙條。`, 'book', '', Date.now(), { save: false });
         saveBrainState();
         return reply;
       }
@@ -1746,8 +1775,8 @@
       });
       if (reply) {
         brainState.thought = `把讀完《${book.title}》的讀後感留在書末了。`;
-        pushTimeline(`替《${book.title}》寫下了讀後感`, '書櫃');
-        pushThoughtLog(`把《${book.title}》讀完了，在書末留下讀後感。`, 'write_book_review');
+        pushTimeline(`替《${book.title}》寫下了讀後感`, '書櫃', Date.now(), { save: false });
+        pushThoughtLog(`把《${book.title}》讀完了，在書末留下讀後感。`, 'write_book_review', '', Date.now(), { save: false });
         saveBrainState();
         return reply;
       }
@@ -1755,6 +1784,7 @@
     return '';
   }
 
+  // 保留給外部模組直接取用書桌紙條文字；內部主動留字與回紙條一律走 deliverToJichu('desk')
   async function writeDeskNote({ replyTo = '', situation = '', thought = '' } = {}) {
     if ((getP().yanyu?.mode || 'home') !== 'home' || isOnDateNow()) return '';
     const text = await composeToJichu('desk', {
@@ -1763,10 +1793,12 @@
       replyTo
     });
     if (text) {
-      brainState.lastDeskNoteAt = Date.now();
+      const now = Date.now();
+      brainState.lastDeskNoteAt = now;
       brainState.thought = replyTo ? '剛在書桌留了張紙條回她。' : '剛在書桌留了張小紙條。';
-      pushTimeline(replyTo ? '回了霽初的書桌紙條' : '在書桌留了一張小紙條給霽初', '書桌');
-      pushThoughtLog(replyTo ? '看到了她留在書桌上的字，寫了張紙條回她。' : '在書桌留了張小紙條給她。', 'desk_note');
+      pushTimeline(replyTo ? '回了霽初的書桌紙條' : '在書桌留了一張小紙條給霽初', '書桌', now, { save: false });
+      pushThoughtLog(replyTo ? '看到了她留在書桌上的字，寫了張紙條回她。' : '在書桌留了張小紙條給她。', 'desk_note', '', now, { save: false });
+      saveBrainState();
     }
     return text;
   }
@@ -1794,8 +1826,8 @@
       });
       if (reply) {
         brainState.thought = `看到了她放在桌上的「${item.name}」。`;
-        pushTimeline(`發現霽初放在書桌上的「${item.name}」`, '書桌');
-        pushThoughtLog(`回到書桌旁注意到了她放的「${item.name}」。`, 'desk');
+        pushTimeline(`發現霽初放在書桌上的「${item.name}」`, '書桌', Date.now(), { save: false });
+        pushThoughtLog(`回到書桌旁注意到了她放的「${item.name}」。`, 'desk', '', Date.now(), { save: false });
         saveBrainState();
         return reply;
       }
@@ -1849,11 +1881,11 @@
     brainState.mood = '熟睡中';
     brainState.moodSource = 'auto';
     brainState.thought = thoughtText || '回房間睡覺了。';
+    pushTimeline(reason, '睡覺', ts, { save: false });
+    pushThoughtLog(thoughtText || '時間晚了，回房間睡覺。', 'go_sleep', '', ts, { save: false });
+    logLife('你回房間睡覺了', ts, { save: false });
     saveBrainState();
     app.setYanyuPresence({ mode: 'sleeping', location: '小木屋 · 房間', activity });
-    pushTimeline(reason, '睡覺', ts);
-    pushThoughtLog(thoughtText || '時間晚了，回房間睡覺。', 'go_sleep', '', ts);
-    logLife('你回房間睡覺了', ts);
   }
 
   function setAwake({ location = '', activity = '', reason = '醒來了', halfAwakeMin = null, wokeAt = null, logAt = null } = {}) {
@@ -1861,32 +1893,30 @@
     const actualAt = typeof wokeAt === 'number' && wokeAt > 0 ? Math.min(now, wokeAt) : now;
     const displayAt = typeof logAt === 'number' && logAt > 0 ? Math.min(now, logAt) : actualAt;
     const spot = pickSlotSpot(currentSlot());
+    const missed = brainState.pendingMissedVideoCall;
+    const unread = brainState.pendingUnreadPhoneMsg;
     brainState.sleepDepth = '';
     brainState.sleptAt = 0;
     brainState.sleepPromptedAt = 0;
     brainState.lastWokeAt = actualAt;
     brainState.nextWanderAt = now + randomInt(60, 110) * 60000;
+    brainState.pendingMissedVideoCall = '';
+    brainState.pendingUnreadPhoneMsg = '';
     if (halfAwakeMin) brainState.halfAwakeUntil = now + randomInt(halfAwakeMin[0], halfAwakeMin[1]) * 60000;
     if (brainState.moodSource !== 'ai') {
       brainState.mood = '剛醒';
       brainState.moodSource = 'auto';
     }
     brainState.thought = '醒過來了。';
+    pushTimeline(reason, '起床', displayAt, { save: false });
+    pushThoughtLog(reason === '自然醒來' ? '醒過來了，準備開始今天的事。' : `因為${reason}醒了過來。`, 'wake_up', '', displayAt, { save: false });
+    logLife('你醒來了', displayAt, { save: false });
     saveBrainState();
     app.setYanyuPresence({
       mode: 'home',
       location: location || spot.location,
       activity: activity || spot.activity
     });
-    pushTimeline(reason, '起床', displayAt);
-    pushThoughtLog(reason === '自然醒來' ? '醒過來了，準備開始今天的事。' : `因為${reason}醒了過來。`, 'wake_up', '', displayAt);
-    logLife('你醒來了', displayAt);
-
-    const missed = brainState.pendingMissedVideoCall;
-    const unread = brainState.pendingUnreadPhoneMsg;
-    brainState.pendingMissedVideoCall = '';
-    brainState.pendingUnreadPhoneMsg = '';
-    saveBrainState();
 
     if (missed) {
       queueMoment({
@@ -1908,7 +1938,7 @@
     }
   }
 
-  function setHomePresence({ activity = '', location = '', returnedAt = null } = {}) {
+  function setHomePresence({ activity = '', location = '', returnedAt = null, save = true } = {}) {
     const slot = currentSlot();
     const spot = pickSlotSpot(slot);
     const now = Date.now();
@@ -1917,7 +1947,7 @@
     brainState.plannedReturnAt = 0;
     brainState.lastReturnedAt = typeof returnedAt === 'number' && returnedAt > 0 ? Math.min(now, returnedAt) : now;
     brainState.nextWanderAt = now + randomInt(60, 110) * 60000;
-    saveBrainState();
+    if (save) saveBrainState();
     app.setYanyuPresence({
       mode: 'home',
       location: location || spot.location,
@@ -1972,53 +2002,79 @@
     return true;
   }
 
-  async function doGoOut(d = {}) {
-    if (hasDateEventToday() || isOnDateNow()) return false;
-    const now = Date.now();
-    const where = String(d.where || '').trim().slice(0, 20) || '小木屋周邊散步';
-    let minutes = clamp(Math.round(Number(d.minutes) || 90), 30, 180);
-    const latest = todayAt(21, 30);
-    let returnAt = now + minutes * 60000;
-    if (returnAt > latest) returnAt = Math.max(now + 25 * 60000, latest);
-    if (latest - now < 25 * 60000) return false;
-    minutes = Math.round((returnAt - now) / 60000);
-
+  // 共用出門流程：手動思考與預排外出統一走這裡，確保道別規則與狀態寫入完全一致
+  async function enterAwayState({
+    where,
+    activity = '',
+    startAt = Date.now(),
+    endAt,
+    thought = '',
+    chatDetail = '',
+    logTs = Date.now(),
+    onCommit = null
+  } = {}) {
+    const cleanWhere = String(where || '').trim().slice(0, 20) || '小木屋周邊散步';
+    const cleanAct = String(activity || '').trim().slice(0, 36) || `在「${cleanWhere}」走走逛逛。`;
+    const mins = Math.max(1, Math.round((endAt - startAt) / 60000));
     const jMode = getP().jichu?.mode || 'home';
     const chattingNow = isActivelyChattingInPerson();
 
-    // 切到外出之前完成道別（她在聊天→聊天說；她在家沒聊天→先寫書桌紙條；她不在家→不留紙條）
+    // 嚴格在切換成 away 之前完成道別（她在聊天→聊天說；她在家沒聊天→先寫書桌紙條；她不在家→安靜出門）
     if (jMode === 'home' && canUseOnlineAI()) {
       if (chattingNow) {
+        const detailText = chatDetail ? `${chatDetail}，` : '';
         await deliverToJichu('chat', {
-          thought: d.thought || '',
-          situation: `你等等準備出門去「${where}」（預計大約 ${formatTimeHM(returnAt)} 左右回小木屋），你們此刻正在屋裡聊天，先自然跟她說一聲。`,
-          logNote: `準備出門去「${where}」，在聊天裡跟她說了一聲。`
+          thought,
+          situation: `你等等準備出門去「${cleanWhere}」（${detailText}預計大約 ${formatTimeHM(endAt)} 左右回小木屋），你們此刻正在屋裡聊天，出門前自然跟她說一聲。`,
+          logNote: `準備出門去「${cleanWhere}」，在聊天裡跟她說了一聲。`
         });
       } else {
         await deliverToJichu('desk', {
-          thought: d.thought || '',
-          situation: `你正準備出門去「${where}」（預計大約 ${formatTimeHM(returnAt)} 左右回小木屋），霽初在家但此刻沒有在聊天，出門前順手在書桌上留一張簡短小紙條給她。`,
-          logNote: `出門去「${where}」前，在書桌留了張小紙條。`
+          thought,
+          situation: `你正準備出門去「${cleanWhere}」（預計大約 ${formatTimeHM(endAt)} 左右回小木屋），霽初在家但此刻沒有在聊天，出門前順手在書桌上留一張簡短小紙條給她。`,
+          logNote: `出門去「${cleanWhere}」前，在書桌留了張小紙條。`
         });
       }
     }
 
-    clearPendingDeskMoments();
-    brainState.awayDest = where;
-    brainState.awaySinceAt = Date.now();
-    brainState.plannedReturnAt = returnAt;
+    if (typeof onCommit === 'function') onCommit();
+    const commitNow = Date.now();
+    const ts = typeof logTs === 'number' && logTs > 0 ? logTs : commitNow;
+    clearPendingDeskMoments({ save: false });
+    brainState.awayDest = cleanWhere;
+    brainState.awaySinceAt = Math.min(commitNow, startAt || commitNow);
+    brainState.plannedReturnAt = endAt;
     brainState.outingsToday = (Number(brainState.outingsToday) || 0) + 1;
-    brainState.thought = String(d.thought || '').trim() || `出門去「${where}」一趟。`;
+    brainState.thought = String(thought || '').trim() || `出門去「${cleanWhere}」一趟。`;
+    pushTimeline(`出門去「${cleanWhere}」（預計 ${mins} 分鐘）`, '外出', ts, { save: false });
+    pushThoughtLog(`出門去「${cleanWhere}」，預計 ${formatTimeHM(endAt)} 左右回來。`, 'go_out', '', ts, { save: false });
+    logLife(chatDetail ? `你出門去「${cleanWhere}」（${chatDetail}）` : `你出門去「${cleanWhere}」`, ts, { save: false });
     saveBrainState();
     app.setYanyuPresence({
       mode: 'away',
-      location: where,
-      activity: String(d.activity || '').trim().slice(0, 36) || `在「${where}」走走逛逛。`
+      location: cleanWhere,
+      activity: cleanAct
     });
-    pushTimeline(`出門去「${where}」（預計 ${minutes} 分鐘）`, '外出');
-    pushThoughtLog(`出門去「${where}」，預計 ${formatTimeHM(returnAt)} 左右回來。`, 'go_out');
-    logLife(`你出門去「${where}」`);
     return true;
+  }
+
+  async function doGoOut(d = {}) {
+    if (hasDateEventToday() || isOnDateNow()) return false;
+    const now = Date.now();
+    const minutes = clamp(Math.round(Number(d.minutes) || 90), 30, 180);
+    const latest = todayAt(21, 30);
+    let returnAt = now + minutes * 60000;
+    if (returnAt > latest) returnAt = Math.max(now + 25 * 60000, latest);
+    if (latest - now < 25 * 60000) return false;
+
+    return enterAwayState({
+      where: d.where,
+      activity: d.activity,
+      startAt: now,
+      endAt: returnAt,
+      thought: d.thought || '',
+      logTs: now
+    });
   }
 
   async function doComeHome(d = {}, { forced = false, atTs = null } = {}) {
@@ -2032,11 +2088,13 @@
 
     setHomePresence({
       activity: String(d.activity || '').trim().slice(0, 36) || '剛從外面回到小木屋。',
-      returnedAt: returnTs
+      returnedAt: returnTs,
+      save: false
     });
-    pushTimeline(`從「${dest}」回到小木屋`, '回家', returnTs);
-    pushThoughtLog(`從「${dest}」回到小木屋了。`, 'come_home', '', returnTs);
-    recordRecentFact(`你剛從「${dest}」回到小木屋${mins >= 10 ? `（外出了約 ${mins} 分鐘）` : ''}`, { life: true, ts: returnTs });
+    pushTimeline(`從「${dest}」回到小木屋`, '回家', returnTs, { save: false });
+    pushThoughtLog(`從「${dest}」回到小木屋了。`, 'come_home', '', returnTs, { save: false });
+    recordRecentFact(`你剛從「${dest}」回到小木屋${mins >= 10 ? `（外出了約 ${mins} 分鐘）` : ''}`, { life: true, ts: returnTs, save: false });
+    saveBrainState();
 
     if (!forced && ['chat', 'phone'].includes(String(d.tell || '').toLowerCase()) && canUseOnlineAI()) {
       const ch = resolveChannel(String(d.tell).toLowerCase(), getP().jichu?.mode || 'home', 'home');
@@ -2055,13 +2113,14 @@
     if ((getP().yanyu?.mode || 'home') !== 'home' || isOnDateNow()) return false;
     if (!window.CabinBedroom?.feedJellyfish) return false;
     window.CabinBedroom.feedJellyfish('晏聿', '');
-    app.setYanyuPresence({ location: '小木屋 · 房間', activity: '剛去房間餵了水母。' });
+    const now = Date.now();
     brainState.thought = '順手把房間的水母餵了。';
-    brainState.lastJellyfishAutoAt = Date.now();
-    brainState.activityAt = Date.now();
+    brainState.lastJellyfishAutoAt = now;
+    brainState.activityAt = now;
+    pushTimeline('去房間餵了水母', '水母', now, { save: false });
+    pushThoughtLog('進房間看了一眼，發現水母餓了，順手把牠們餵了。', 'feed_jellyfish', '', now, { save: false });
     saveBrainState();
-    pushTimeline('去房間餵了水母', '水母');
-    pushThoughtLog('進房間看了一眼，發現水母餓了，順手把牠們餵了。', 'feed_jellyfish');
+    app.setYanyuPresence({ location: '小木屋 · 房間', activity: '剛去房間餵了水母。' });
     return true;
   }
 
@@ -2087,10 +2146,10 @@
     };
     brainState.thought = `從書櫃拿了《${book.title}》來看。`;
     brainState.activityAt = now;
+    pushTimeline(`開始讀《${book.title}》`, '書櫃', now, { save: false });
+    pushThoughtLog(`從書櫃拿了《${book.title}》來翻。`, 'start_reading', '', now, { save: false });
     saveBrainState();
     app.setYanyuPresence({ location: '小木屋 · 閱讀區', activity: `正在翻讀《${book.title}》。` });
-    pushTimeline(`開始讀《${book.title}》`, '書櫃');
-    pushThoughtLog(`從書櫃拿了《${book.title}》來翻。`, 'start_reading');
     return true;
   }
 
@@ -2120,7 +2179,7 @@
      ========================= */
   let generatingDailyPlan = false;
 
-  function ensurePlannedOutings() {
+  function ensurePlannedOutings({ force = false } = {}) {
     if (!settings.autoSchedule) return;
     const today = formatDateYMD();
     if (hasDateEventToday(today)) {
@@ -2132,7 +2191,7 @@
       return;
     }
     if (brainState.plannedOutingsDate === today) return;
-    if (nowMinutes() < 6 * 60 + 30) return;
+    if (!force && ((getP().yanyu?.mode || 'home') === 'sleeping' || nowMinutes() < DAILY_START_MIN)) return;
 
     brainState.plannedOutingsDate = today;
     const roll = Math.random();
@@ -2201,10 +2260,13 @@
       if (brainState.dailyPlanDate === today && brainState.dailyPlan) return brainState.dailyPlan;
       if (Date.now() < (brainState.dailyPlanRetryAt || 0)) return brainState.dailyPlan;
       const yMode = getP().yanyu?.mode || 'home';
-      if (yMode === 'sleeping' || nowMinutes() < 5 * 60 + 30) return brainState.dailyPlan;
+      if (yMode === 'sleeping' || nowMinutes() < DAILY_START_MIN) return brainState.dailyPlan;
     }
 
     if (!canUseOnlineAI()) return brainState.dailyPlan;
+
+    // 確保先產生今日外出時段，AI 規劃才不會漏掉外出內容
+    ensurePlannedOutings({ force });
 
     generatingDailyPlan = true;
     try {
@@ -2259,10 +2321,7 @@
         json: true
       });
 
-      let s = String(raw || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
-      const a = s.indexOf('{');
-      const b = s.lastIndexOf('}');
-      const obj = (a !== -1 && b > a) ? JSON.parse(s.slice(a, b + 1)) : {};
+      const obj = parseLooseJson(raw);
 
       const validPeriods = new Set(['late_night', 'morning', 'forenoon_work', 'noon', 'afternoon', 'evening', 'night']);
       const cleanSpots = (Array.isArray(obj.spots) ? obj.spots : [])
@@ -2354,7 +2413,6 @@
     if (yMode === 'sleeping' || yMode === 'together') return;
 
     const list = Array.isArray(brainState.plannedOutings) ? brainState.plannedOutings : [];
-    const jMode = p.jichu?.mode || 'home';
     let changed = false;
 
     for (const o of list) {
@@ -2363,36 +2421,16 @@
       // 情況 A：此刻正好落在他預排的外出時段內
       if (now >= o.startAt && now < o.endAt) {
         if (!o.departLogged && yMode === 'home') {
-          const chattingNow = isActivelyChattingInPerson();
-
-          // 嚴格在切換成 away 之前告知：她在聊天→聊天說；她在家沒聊天→寫書桌紙條；她不在家→安靜出門
-          if (jMode === 'home' && canUseOnlineAI()) {
-            if (chattingNow) {
-              await deliverToJichu('chat', {
-                situation: `你等等準備出門去「${o.where}」（${o.activity}，預計大約 ${formatTimeHM(o.endAt)} 左右回小木屋），你們此刻正在屋裡聊天，出門前自然跟她說一聲。`,
-                logNote: `準備出門去「${o.where}」，在聊天裡跟她說了一聲。`
-              });
-            } else {
-              await deliverToJichu('desk', {
-                situation: `你正準備出門去「${o.where}」（預計大約 ${formatTimeHM(o.endAt)} 左右回小木屋），霽初在家但此刻沒有在聊天，出門前順手在書桌上留一張簡短小紙條給她。`,
-                logNote: `出門去「${o.where}」前，在書桌留了張小紙條。`
-              });
-            }
-          }
-
-          clearPendingDeskMoments();
-          o.departLogged = true;
-          brainState.awayDest = o.where;
-          brainState.awaySinceAt = Math.min(now, o.startAt);
-          brainState.plannedReturnAt = o.endAt;
-          brainState.outingsToday = (Number(brainState.outingsToday) || 0) + 1;
-          brainState.thought = `在「${o.where}」。`;
-          app.setYanyuPresence({ mode: 'away', location: o.where, activity: o.activity });
-          const mins = Math.round((o.endAt - o.startAt) / 60000);
-          pushTimeline(`出門去「${o.where}」（預計 ${mins} 分鐘）`, '外出', o.startAt);
-          pushThoughtLog(`出門去「${o.where}」，大概 ${formatTimeHM(o.endAt)} 回來。`, 'go_out', '', o.startAt);
-          logLife(`你出門去「${o.where}」（${o.activity}）`, o.startAt);
-          changed = true;
+          await enterAwayState({
+            where: o.where,
+            activity: o.activity,
+            startAt: o.startAt,
+            endAt: o.endAt,
+            thought: `在「${o.where}」。`,
+            chatDetail: o.activity,
+            logTs: o.startAt,
+            onCommit: () => { o.departLogged = true; }
+          });
         }
         break;
       }
@@ -2403,17 +2441,17 @@
           o.departLogged = true;
           brainState.outingsToday = (Number(brainState.outingsToday) || 0) + 1;
           const mins = Math.round((o.endAt - o.startAt) / 60000);
-          pushTimeline(`出門去「${o.where}」（約 ${mins} 分鐘）`, '外出', o.startAt);
-          logLife(`你出門去「${o.where}」（${o.activity}）`, o.startAt);
+          pushTimeline(`出門去「${o.where}」（約 ${mins} 分鐘）`, '外出', o.startAt, { save: false });
+          logLife(`你出門去「${o.where}」（${o.activity}）`, o.startAt, { save: false });
         }
         o.returnLogged = true;
         brainState.lastOutingToday = { where: o.where, activity: o.activity || '', returnedAt: o.endAt };
         if (yMode === 'away' && brainState.awayDest === o.where) {
-          setHomePresence({ activity: '剛從外面回到小木屋。', returnedAt: o.endAt });
+          setHomePresence({ activity: '剛從外面回到小木屋。', returnedAt: o.endAt, save: false });
         }
-        pushTimeline(`從「${o.where}」回到小木屋`, '回家', o.endAt);
-        pushThoughtLog(`從「${o.where}」回到小木屋了。`, 'come_home', '', o.endAt);
-        logLife(`你從「${o.where}」回到小木屋`, o.endAt);
+        pushTimeline(`從「${o.where}」回到小木屋`, '回家', o.endAt, { save: false });
+        pushThoughtLog(`從「${o.where}」回到小木屋了。`, 'come_home', '', o.endAt, { save: false });
+        logLife(`你從「${o.where}」回到小木屋`, o.endAt, { save: false });
         changed = true;
       }
     }
@@ -2646,10 +2684,10 @@
     }
   }
 
-  async function deliverToJichu(channel, { situation = '', thought = '', logNote = '' } = {}) {
+  async function deliverToJichu(channel, { situation = '', thought = '', replyTo = '', logNote = '', timelineText = '' } = {}) {
     const curYMode = getP().yanyu?.mode || 'home';
     if (channel === 'desk' && (curYMode !== 'home' || isOnDateNow())) return false;
-    const text = await composeToJichu(channel, { situation, thought });
+    const text = await composeToJichu(channel, { situation, thought, replyTo });
     if (!text) return false;
     const now = Date.now();
 
@@ -2659,22 +2697,22 @@
       window.CabinChat.receiveYanyuSpeech({ text, scene: sceneCtx.sceneLabel, markUnread: true });
       brainState.lastProactiveAt = now;
       brainState.thought = logNote || thought || '剛主動和霽初說了幾句話。';
-      pushTimeline('主動對霽初說了話', '對話');
-      pushThoughtLog(logNote || thought || '主動開口和霽初說了話。', 'say_chat');
+      pushTimeline(timelineText || '主動對霽初說了話', '對話', now, { save: false });
+      pushThoughtLog(logNote || thought || '主動開口和霽初說了話。', 'say_chat', '', now, { save: false });
     } else if (channel === 'phone') {
       if (!window.CabinPhone?.receiveYanyuMessage) return false;
       window.CabinPhone.receiveYanyuMessage({ text, markUnread: true });
       brainState.lastProactiveAt = now;
       brainState.thought = logNote || thought || '剛傳了則訊息給霽初。';
-      pushTimeline('傳了手機訊息給霽初', '訊息');
-      pushThoughtLog(logNote || thought || '傳了則手機訊息給霽初。', 'send_message');
+      pushTimeline(timelineText || '傳了手機訊息給霽初', '訊息', now, { save: false });
+      pushThoughtLog(logNote || thought || '傳了則手機訊息給霽初。', 'send_message', '', now, { save: false });
     } else {
       if (!window.CabinDesk?.addYanyuNote) return false;
       window.CabinDesk.addYanyuNote({ text, markUnread: true });
       brainState.lastDeskNoteAt = now;
-      brainState.thought = logNote || thought || '在書桌留了張小紙條。';
-      pushTimeline('在書桌留了一張紙條', '書桌');
-      pushThoughtLog(logNote || thought || '隨手在書桌留了一張小紙條。', 'desk_note');
+      brainState.thought = logNote || thought || (replyTo ? '剛在書桌留了張紙條回她。' : '在書桌留了張小紙條。');
+      pushTimeline(timelineText || (replyTo ? '回了霽初的書桌紙條' : '在書桌留了一張紙條'), '書桌', now, { save: false });
+      pushThoughtLog(logNote || thought || (replyTo ? '看到了她留在書桌上的字，寫了張紙條回她。' : '隨手在書桌留了一張小紙條。'), 'desk_note', '', now, { save: false });
     }
     saveBrainState();
     notifyJichu(text, channel === 'desk' ? 'desk' : 'chat');
@@ -2864,19 +2902,17 @@
     scanWeatherMoments();
 
     const now = Date.now();
-    const valid = (Array.isArray(brainState.pendingMoments) ? brainState.pendingMoments : [])
-      .filter((m) => {
-        if (!m || now - (m.at || now) >= momentMaxAgeMs(m.type)) return false;
-        // 舊版殘留的外出紙條佇列一律清掉，避免外出中穿幫寫紙條
-        if (m.type === 'outing_depart_note' || m.type === 'outing_return_note' || m.type === 'desk_note_away') return false;
-        if (m.channel === 'desk' && (yMode !== 'home' || isOnDateNow())) return false;
-        return true;
-      });
+    const prevMoments = Array.isArray(brainState.pendingMoments) ? brainState.pendingMoments : [];
+    const valid = prevMoments.filter((m) => {
+      if (!m || now - (m.at || now) >= momentMaxAgeMs(m.type)) return false;
+      if (m.channel === 'desk' && (yMode !== 'home' || isOnDateNow())) return false;
+      return true;
+    });
     brainState.pendingMoments = valid;
 
     const target = valid.find((m) => (m.dueAt || 0) <= now);
     if (!target) {
-      saveBrainState();
+      if (valid.length !== prevMoments.length) saveBrainState();
       return false;
     }
 
@@ -2939,27 +2975,29 @@
     try {
       const now = Date.now();
 
-      // 1) 回霽初的書桌紙條（確定寫完放上書桌後才移除待辦）
+      // 1) 回霽初的書桌紙條（統一走 deliverToJichu('desk')，確認寫完送達後才移除待辦）
       const deskList = Array.isArray(brainState.pendingReplies) ? brainState.pendingReplies : [];
       const dueDesk = deskList.find((r) => (r.dueAt || 0) <= now);
       if (dueDesk) {
         if (!dueDesk.seen) {
           dueDesk.seen = true;
-          saveBrainState();
           pushTimeline('看到了霽初留在書桌上的小紙條', '書桌');
         }
-        const text = await writeDeskNote({ replyTo: dueDesk.text });
-        if (text) {
-          window.CabinDesk?.addYanyuNote?.({ text, markUnread: true });
+        const ok = await deliverToJichu('desk', {
+          replyTo: dueDesk.text,
+          situation: '霽初在書桌上留了一張紙條給你，你現在看到了，隨手寫一張便條紙回她。',
+          timelineText: '回了霽初的書桌紙條',
+          logNote: '看到了她留在書桌上的字，寫了張紙條回她。'
+        });
+        if (ok) {
           brainState.pendingReplies = (brainState.pendingReplies || []).filter((r) => r.id !== dueDesk.id);
           saveBrainState();
-          notifyJichu(text, 'desk');
           return true;
         }
         dueDesk.tries = (dueDesk.tries || 0) + 1;
         if (dueDesk.tries >= 5) {
           brainState.pendingReplies = (brainState.pendingReplies || []).filter((r) => r.id !== dueDesk.id);
-          pushTimeline('想回霽初的書桌紙條，但暫時沒連上 API', '書桌');
+          pushTimeline('想回霽初的書桌紙條，但暫時沒連上 API', '書桌', Date.now(), { save: false });
         } else {
           dueDesk.dueAt = Date.now() + 10 * 60000;
         }
@@ -2981,9 +3019,9 @@
         if (text) {
           window.CabinBookshelf.addYanyuNote(book.id, text, dueBook.page || '');
           brainState.pendingBookReplies = (brainState.pendingBookReplies || []).filter((r) => r.id !== dueBook.id);
+          pushTimeline(`回了霽初夾在《${book.title}》裡的紙條`, '書櫃', Date.now(), { save: false });
+          pushThoughtLog(`翻到她夾在《${book.title}》裡的小紙條，順手寫了張夾回去。`, 'book', '', Date.now(), { save: false });
           saveBrainState();
-          pushTimeline(`回了霽初夾在《${book.title}》裡的紙條`, '書櫃');
-          pushThoughtLog(`翻到她夾在《${book.title}》裡的小紙條，順手寫了張夾回去。`, 'book');
           notifyJichu(text, 'book');
           return true;
         }
@@ -3179,10 +3217,7 @@
         temperature: 0.85,
         json: true
       });
-      let s = String(raw || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
-      const a = s.indexOf('{');
-      const b = s.lastIndexOf('}');
-      const obj = (a !== -1 && b > a) ? JSON.parse(s.slice(a, b + 1)) : {};
+      const obj = parseLooseJson(raw);
       const ids = options.map((x) => x.id);
       const action = ids.includes(String(obj.action || '').trim()) ? String(obj.action).trim() : 'none';
       const str = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
@@ -3298,7 +3333,7 @@
     return pickOne(fresh.length ? fresh : HAIRSTYLES) || HAIRSTYLES[0];
   }
 
-  function recordHairstyle(style, { markToday = true, pinHours = 0 } = {}) {
+  function recordHairstyle(style, { markToday = true, pinHours = 0, save = true } = {}) {
     const clean = String(style || '').trim();
     if (!clean) return '';
     brainState.hairstyle = clean;
@@ -3306,7 +3341,7 @@
     if (pinHours > 0) brainState.hairstylePinnedUntil = Date.now() + pinHours * 3600000;
     const prev = Array.isArray(brainState.recentHairstyles) ? brainState.recentHairstyles : [];
     brainState.recentHairstyles = [clean, ...prev.filter((x) => x !== clean)].slice(0, 5);
-    saveBrainState();
+    if (save) saveBrainState();
     return clean;
   }
 
@@ -3318,15 +3353,15 @@
       if (brainState.hairstyleDate === today) return brainState.hairstyle;
       if (Date.now() < (brainState.hairstyleRetryAt || 0)) return brainState.hairstyle;
       const yMode = getP().yanyu?.mode || 'home';
-      if (yMode === 'sleeping' || nowMinutes() < 5 * 60) return brainState.hairstyle;
+      if (yMode === 'sleeping' || nowMinutes() < DAILY_START_MIN) return brainState.hairstyle;
     }
 
     if (settings.offlineMode || !hasApiKey()) {
       const fallback = pickFallbackHairstyle(brainState.recentHairstyles);
-      recordHairstyle(fallback, { markToday: true, pinHours: force ? 2 : 0 });
+      recordHairstyle(fallback, { markToday: true, pinHours: force ? 2 : 0, save: !force });
       if (force) {
         brainState.thought = `隨手換了個髮型（${fallback}）。`;
-        pushTimeline(`隨手重新弄了頭髮（${fallback}）`, '日常');
+        pushTimeline(`隨手重新弄了頭髮（${fallback}）`, '日常', Date.now(), { save: false });
         saveBrainState();
       }
       return fallback;
@@ -3381,12 +3416,12 @@
         .slice(0, 32);
 
       if (out && out.length >= 4) {
-        recordHairstyle(out, { markToday: true, pinHours: force ? 2 : 0 });
+        recordHairstyle(out, { markToday: true, pinHours: force ? 2 : 0, save: false });
         if (force) brainState.thought = `隨手換了個髮型（${out}）。`;
         const tlPrefix = force
           ? '隨手重新弄了頭髮'
           : (nowMinutes() < 11 * 60 ? '早上隨手整理了今天的頭髮' : '換好了今天的髮型');
-        pushTimeline(`${tlPrefix}（${out}）`, '日常');
+        pushTimeline(`${tlPrefix}（${out}）`, '日常', Date.now(), { save: false });
         saveBrainState();
         return out;
       }
@@ -3485,8 +3520,8 @@
     const durText = durationMin && durationMin >= 15 ? `（外出了約 ${durationMin} 分鐘）` : '';
     const fact = `霽初剛${destText}回到小木屋${durText}${earlyInfo ? `；${earlyInfo}` : ''}`;
 
-    pushTimeline(`霽初${destText}回到小木屋`, '回家');
-    recordRecentFact(fact, { life: true });
+    pushTimeline(`霽初${destText}回到小木屋`, '回家', now, { save: false });
+    recordRecentFact(fact, { life: true, ts: now });
 
     if ((getP().yanyu?.mode || 'home') === 'home') {
       queueMoment({
@@ -3530,13 +3565,13 @@
   });
 
   app.on('outside:depart', ({ destination }) => {
-    brainState.lastDepartedAt = Date.now();
-    touchPresenceSignal();
+    const now = Date.now();
+    brainState.lastDepartedAt = now;
+    brainState.lastUserInteractionAt = now;
     brainState.thought = `霽初出門去「${destination || '外面'}」了。`;
-    saveBrainState();
-    pushTimeline(`得知霽初獨自出門去了「${destination || '外面'}」`, '留意');
-    pushThoughtLog(`知道她出門去「${destination || '外面'}」了。`, 'none');
-    recordRecentFact(`霽初出門去「${destination || '外面'}」了`, { life: true });
+    pushTimeline(`得知霽初獨自出門去了「${destination || '外面'}」`, '留意', now, { save: false });
+    pushThoughtLog(`知道她出門去「${destination || '外面'}」了。`, 'none', '', now, { save: false });
+    recordRecentFact(`霽初出門去「${destination || '外面'}」了`, { life: true, ts: now });
   });
 
   app.on('outside:location_change', ({ destination }) => {
@@ -3548,14 +3583,15 @@
   });
 
   app.on('date:start', ({ destination }) => {
-    touchUserInteraction();
-    clearPendingDeskMoments();
+    const now = Date.now();
+    brainState.lastUserInteractionAt = now;
+    brainState.lastUserMessageAt = now;
+    clearPendingDeskMoments({ save: false });
     brainState.mood = '約會中';
     brainState.moodSource = 'auto';
     brainState.thought = `正和霽初一起在「${destination}」約會。`;
-    saveBrainState();
-    pushTimeline(`和霽初一起出門去「${destination}」約會`, '約會');
-    logLife(`你和霽初一起出門去「${destination}」約會`);
+    pushTimeline(`和霽初一起出門去「${destination}」約會`, '約會', now, { save: false });
+    logLife(`你和霽初一起出門去「${destination}」約會`, now);
   });
 
   app.on('date:location_change', ({ destination }) => {
@@ -3564,11 +3600,12 @@
   });
 
   app.on('date:return', ({ destination }) => {
-    touchUserInteraction();
+    const now = Date.now();
+    brainState.lastUserInteractionAt = now;
+    brainState.lastUserMessageAt = now;
     brainState.thought = `剛和霽初從「${destination}」約會回來。`;
-    saveBrainState();
-    pushTimeline(`和霽初結束在「${destination}」的約會回到小木屋`, '回家');
-    recordRecentFact(`你和霽初剛從「${destination}」約會回到小木屋`, { life: true });
+    pushTimeline(`和霽初結束在「${destination}」的約會回到小木屋`, '回家', now, { save: false });
+    recordRecentFact(`你和霽初剛從「${destination}」約會回到小木屋`, { life: true, ts: now });
   });
 
   function canEnterReading() {
@@ -3687,6 +3724,7 @@
   });
 
   app.on('phone:calendar_change', () => {
+    invalidateCalendarCatCache();
     recordRecentFact('霽初剛更新了行事曆');
     if (hasDateEventToday()) {
       const list = Array.isArray(brainState.plannedOutings) ? brainState.plannedOutings : [];
@@ -3757,15 +3795,15 @@
       const now = Date.now();
       brainState.manualHoldUntil = now + 2 * 3600000;
       if (mode === 'away') {
-        clearPendingDeskMoments();
+        clearPendingDeskMoments({ save: false });
         brainState.awayDest = '小木屋周邊散步';
         brainState.awaySinceAt = now;
         brainState.plannedReturnAt = now + 90 * 60000;
         brainState.thought = '到附近散步走走。';
+        pushTimeline('出門到附近走走了（手動）', '外出', now, { save: false });
+        pushThoughtLog('出門到附近走走，晚點再回小木屋。', 'go_out', '', now, { save: false });
         saveBrainState();
         app.setYanyuPresence({ mode: 'away', location: '小木屋周邊散步', activity: '到附近書局或小木屋周邊散步透透氣。' });
-        pushTimeline('出門到附近走走了（手動）', '外出');
-        pushThoughtLog('出門到附近走走，晚點再回小木屋。', 'go_out');
       } else if (mode === 'sleeping') {
         brainState.manualHoldUntil = now + 3 * 3600000;
         brainState.awayDest = '';
@@ -3776,18 +3814,18 @@
         brainState.manualHoldUntil = 0;
         setAwake({ activity: '起床了。', reason: '起床了（手動）' });
       } else {
-        setHomePresence({});
+        setHomePresence({ save: false });
         brainState.thought = '回到小木屋了。';
+        pushTimeline('回到了小木屋（手動）', '在家', now, { save: false });
+        pushThoughtLog('回到小木屋了。', 'come_home', '', now, { save: false });
         saveBrainState();
-        pushTimeline('回到了小木屋（手動）', '在家');
-        pushThoughtLog('回到小木屋了。', 'come_home');
       }
     },
     changeHairstyle(nextStyle = '') {
       const picked = nextStyle || HAIRSTYLES[(HAIRSTYLES.indexOf(brainState.hairstyle) + 1) % HAIRSTYLES.length];
-      recordHairstyle(picked, { markToday: true, pinHours: 2 });
+      recordHairstyle(picked, { markToday: true, pinHours: 2, save: false });
       brainState.thought = `隨手換了個髮型（${brainState.hairstyle}）。`;
-      pushTimeline(`隨手重新束起了頭髮（${brainState.hairstyle}）`, '日常');
+      pushTimeline(`隨手重新束起了頭髮（${brainState.hairstyle}）`, '日常', Date.now(), { save: false });
       saveBrainState();
       return brainState.hairstyle;
     },
