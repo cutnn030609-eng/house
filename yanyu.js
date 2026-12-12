@@ -3236,7 +3236,7 @@
      ========================= */
   let generatingHairstyle = false;
 
-  function getEffectiveHairstyle() {
+    function getEffectiveHairstyle() {
     const p = getP();
     const yMode = p.yanyu?.mode || 'home';
     const yLoc = p.yanyu?.location || '';
@@ -3252,8 +3252,8 @@
       return '剛睡醒還沒重新束起，黑色中長髮鬆散披在肩前';
     }
     if (yMode === 'home' && !isOnDateNow() && !(brainState.hairstylePinnedUntil > now)) {
-      const lateWindow = nowMin >= 21 * 60 || nowMin < 5 * 60;
-      const nearBedtime = lateWindow && night >= bed - 90;
+      const lateWindow = nowMin >= 22 * 60 + 30 || nowMin < 5 * 60;
+      const nearBedtime = lateWindow && night >= bed - 45;
       const inBedroomAtNight = lateWindow && yLoc.includes('房間');
       if (nearBedtime || inBedroomAtNight) {
         return '晚間在家準備休息，已拆開白天綁好的頭髮，中長髮自然散落在肩胸前';
@@ -3264,7 +3264,7 @@
 
   function pickFallbackHairstyle(recent = []) {
     const used = Array.isArray(recent) ? recent : [];
-    const fresh = HAIRSTYLES.filter((h) => !used.slice(0, 2).includes(h));
+    const fresh = HAIRSTYLES.filter((h) => !used.slice(0, 3).includes(h));
     return pickOne(fresh.length ? fresh : HAIRSTYLES) || HAIRSTYLES[0];
   }
 
@@ -3296,7 +3296,7 @@
       recordHairstyle(fallback, { markToday: true, pinHours: force ? 2 : 0 });
       if (force) {
         brainState.thought = `隨手換了個髮型（${fallback}）。`;
-        pushTimeline(`隨手重新束起了頭髮（${fallback}）`, '日常');
+        pushTimeline(`隨手重新弄了頭髮（${fallback}）`, '日常');
         saveBrainState();
       }
       return fallback;
@@ -3313,19 +3313,24 @@
         : (weatherMap[env.weather] || '晴朗');
       const recent = (Array.isArray(brainState.recentHairstyles) ? brainState.recentHairstyles : []).slice(0, 5);
 
+      // 每次隨機從造型池挑 4 種不同輪廓當今日靈感，避免模型永遠只選低馬尾或低丸子
+      const shuffled = [...HAIRSTYLES].sort(() => Math.random() - 0.5);
+      const candidates = shuffled.slice(0, 4);
+
       const systemPrompt = [
         '你是晏聿，35歲，留著長度到胸口上方的黑色中長髮。',
-        '每天會隨手換一種綁頭髮的方式，請決定今天的造型並只輸出一句簡短描述（10～26 字）。',
+        '請決定今天的造型並只輸出一句簡短描述（10～26 字）。',
         '規則：',
-        '1. 符合胸口上方長度的成熟男性自然隨性風格，以素色髮圈或霧面髮夾做變化；偶爾居家時也可隨手用細長筆挽起（不要每天用筆）。',
-        '2. 避免古風詞彙、女性化髮型名稱，也不要全散著不綁。',
-        '3. 不要和最近幾天用過的髮型重複。',
+        '1. 風格自然隨性、符合成熟男性居家與日常感，可運用素色髮圈、霧面抓夾、霧面細黑夾、極簡細髮箍、隨手拿起的鉛筆／鋼筆，或把眼鏡推到頭頂架起前髮、全散僅單側勾耳後。',
+        '2. 優先從本次提供的【今日靈感方向】裡挑一種最貼合今天天氣與心情的來發揮，可微調細節或工具，避免古風詞彙與女性化髮型名稱。',
+        '3. 隔幾天重複習慣的款式沒關係，但盡量不要和昨天一模一樣。',
         '4. 只輸出造型描述本身，不要加引號、句號、前綴或獨白。'
       ].join('\n');
 
       const userPrompt = [
         `今天日期：${today}，天氣：${weatherDesc}。`,
-        recent.length ? `最近幾天用過的髮型（請換別種）：${recent.join('；')}` : '最近還沒紀錄過髮型。',
+        `今日靈感方向（擇一發揮）：\n- ${candidates.join('\n- ')}`,
+        recent[0] ? `昨天用的是：${recent[0]}（今天盡量換個感覺）` : '昨天還沒紀錄髮型。',
         '請直接輸出今天的髮型描述。'
       ].join('\n');
 
@@ -3349,8 +3354,8 @@
         recordHairstyle(out, { markToday: true, pinHours: force ? 2 : 0 });
         if (force) brainState.thought = `隨手換了個髮型（${out}）。`;
         const tlPrefix = force
-          ? '隨手重新束起了頭髮'
-          : (nowMinutes() < 11 * 60 ? '早上隨手束了今天的頭髮' : '換好了今天的髮型');
+          ? '隨手重新弄了頭髮'
+          : (nowMinutes() < 11 * 60 ? '早上隨手整理了今天的頭髮' : '換好了今天的髮型');
         pushTimeline(`${tlPrefix}（${out}）`, '日常');
         saveBrainState();
         return out;
