@@ -55,12 +55,12 @@
 
   const ALIGN_LABELS = { left: '靠左', center: '中間', right: '靠右' };
 
-  // 10 款純 CSS 光影小擺件（含可放照片的木質相框）
+  // 10 款純 CSS 光影小擺件（含可放照片的木質相框，比例放大 1.32 倍）
   const DECOR_CATALOG = [
     {
       type: 'photo_frame',
       name: '木質相框',
-      width: 78,
+      width: 102,
       allowMultiple: true,
       supportsPhoto: true,
       desc: '胡桃木小相框，可以放一張喜歡的照片與簡短註記，點開能放大看。'
@@ -68,72 +68,148 @@
     {
       type: 'candle',
       name: '琥珀香氛蠟燭',
-      width: 48,
+      width: 64,
       allowMultiple: true,
       desc: '琥珀玻璃杯裡微微晃動的暖光燭火，替木質層板添一點暖意。'
     },
     {
       type: 'ivy',
       name: '垂蔓常春藤盆栽',
-      width: 62,
+      width: 80,
       allowMultiple: true,
       desc: '素燒小陶盆裡的常春藤，細長藤葉輕輕垂過木板邊緣。'
     },
     {
       type: 'eucalyptus',
       name: '尤加利松果玻璃瓶',
-      width: 52,
+      width: 68,
       allowMultiple: false,
       desc: '細頸透明玻璃瓶插著乾燥尤加利葉，旁邊躺著一顆小松果。'
     },
     {
       type: 'hourglass',
       name: '黃銅沙漏',
-      width: 48,
+      width: 62,
       allowMultiple: false,
       desc: '復古黃銅支架裡的細沙靜靜滑落，很適合擺在書堆旁邊。'
     },
     {
       type: 'bookstack',
       name: '橫疊舊書與鎮紙',
-      width: 84,
+      width: 112,
       allowMultiple: true,
       desc: '三本平放的精裝舊書疊在一起，上面壓著一顆透明玻璃鎮紙。'
     },
     {
       type: 'globe',
       name: '復古黃銅地球儀',
-      width: 64,
+      width: 84,
       allowMultiple: false,
       desc: '羊皮紙色調的小地球儀嵌在黃銅弧架上，書房氣息十足。'
     },
     {
       type: 'jellyfish_jar',
       name: '迷你發光水母瓶',
-      width: 56,
+      width: 74,
       allowMultiple: false,
       desc: '透著淡淡冷青微光的小型生態瓶，裡頭有隻慢慢浮動的小水母。'
     },
     {
       type: 'key_plaque',
       name: '12/07 鑰匙紀念牌',
-      width: 66,
+      width: 86,
       allowMultiple: false,
       desc: '刻著 12·07 入住日的小木座銅牌，旁側掛著一把復古黃銅鑰匙。'
     },
     {
       type: 'glasses_stand',
       name: '黑框眼鏡木架',
-      width: 62,
+      width: 80,
       allowMultiple: false,
       desc: '晏聿臨時摘眼鏡時順手放的小木架；他睡覺或剛醒時眼鏡會真的掛在上面。'
+    },
+    {
+      type: 'custom_decor',
+      name: '自訂去背擺件',
+      width: 108,
+      allowMultiple: true,
+      supportsPhoto: true,
+      isCutout: true,
+      desc: '直接上傳任意透明去背 PNG／WebP（像石膏像、帆船模型、亮燈書立或古董花瓶），直接擺上層板。'
     }
   ];
 
   const DECOR_MAP = Object.fromEntries(DECOR_CATALOG.map((d) => [d.type, d]));
 
-  // 相框圖片的記憶體快取（避免每次重繪反覆非同步讀取閃爍）
+  // 實木貼圖與 ./decor/*.png 真實擺件小圖自動偵測快取（沒放圖時自動退回原本繪製樣式）
+  const WOOD_TEXTURE_CANDIDATES = ['./bookshelf_wood.jpg', './bookshelf_wood.png', './bookshelf_wood.webp'];
+  const DECOR_IMG_EXTS = ['png', 'webp'];
+  let resolvedWoodUrl = '';
+  let woodProbeStarted = false;
+  const decorImgCache = new Map(); // key -> { status: 'loading'|'ok'|'none', url: '' }
+
+  // 相框／自訂去背擺件圖片的記憶體快取（避免每次重繪反覆非同步讀取閃爍）
   const photoCache = new Map();
+
+  function probeImageUrl(url) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(true);
+      img.onerror = () => resolve(false);
+      img.src = url;
+    });
+  }
+
+  async function ensureWoodTexture() {
+    if (woodProbeStarted) return resolvedWoodUrl;
+    woodProbeStarted = true;
+    for (const candidate of WOOD_TEXTURE_CANDIDATES) {
+      const ok = await probeImageUrl(candidate);
+      if (ok) {
+        resolvedWoodUrl = candidate;
+        if (typeof bsOverlay !== 'undefined' && bsOverlay) {
+          bsOverlay.style.setProperty('--bs-wood-img', `url("${candidate}")`);
+          bsOverlay.classList.add('has-wood-tex');
+        }
+        return candidate;
+      }
+    }
+    return '';
+  }
+
+  function getDecorAssetKey(type) {
+    if (type === 'glasses_stand' && isYanyuGlassesOnStand()) return 'glasses_stand_on';
+    return type;
+  }
+
+  function ensureDecorImage(assetKey) {
+    if (!assetKey || assetKey === 'photo_frame' || assetKey === 'custom_decor') return null;
+    const existing = decorImgCache.get(assetKey);
+    if (existing) return existing;
+
+    const entry = { status: 'loading', url: '' };
+    decorImgCache.set(assetKey, entry);
+
+    (async () => {
+      const candidates = [];
+      DECOR_IMG_EXTS.forEach((ext) => candidates.push(`./decor/${assetKey}.${ext}`));
+      if (assetKey === 'glasses_stand_on') {
+        DECOR_IMG_EXTS.forEach((ext) => candidates.push(`./decor/glasses_stand.${ext}`));
+      }
+      for (const url of candidates) {
+        const ok = await probeImageUrl(url);
+        if (ok) {
+          entry.status = 'ok';
+          entry.url = url;
+          if (isBookshelfOpen) renderBookshelf();
+          return;
+        }
+      }
+      entry.status = 'none';
+    })();
+
+    return entry;
+  }
 
   /* =========================
      2. 安全工具與 IndexedDB 讀寫（簡介檔＋相框照片）
@@ -237,7 +313,7 @@
     return '';
   }
 
-  function compressImageFile(file, maxEdge = 640, quality = 0.84) {
+  function compressImageFile(file, maxEdge = 640, quality = 0.84, { keepAlpha = false } = {}) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = () => reject(new Error('讀取圖片失敗'));
@@ -263,7 +339,13 @@
           const ctx = canvas.getContext('2d');
           ctx.drawImage(img, 0, 0, w, h);
           try {
-            resolve(canvas.toDataURL('image/jpeg', quality));
+            if (keepAlpha) {
+              // 優先轉成支援透明通道的 WebP，不支援則退回 PNG
+              const webp = canvas.toDataURL('image/webp', 0.9);
+              resolve(webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/png'));
+            } else {
+              resolve(canvas.toDataURL('image/jpeg', quality));
+            }
           } catch {
             resolve(String(reader.result || ''));
           }
@@ -693,16 +775,31 @@
       width: 100%;
       max-width: 780px;
       margin: 0 auto;
-      border-radius: 16px;
-      padding: 14px 12px 22px;
-      background: linear-gradient(180deg, #2b1b12 0%, #23150e 100%);
-      border: 6px solid #4a3020;
+      border-radius: 14px;
+      padding: 15px 13px 22px;
+      background:
+        linear-gradient(180deg, rgba(46, 29, 19, 0.96) 0%, rgba(33, 20, 13, 0.98) 100%);
+      border: 8px solid #472e1e;
       box-shadow:
-        inset 0 0 28px rgba(0, 0, 0, 0.7),
-        0 18px 46px rgba(0, 0, 0, 0.55);
+        inset 0 2px 3px rgba(255, 224, 184, 0.14),
+        inset 0 0 32px rgba(0, 0, 0, 0.78),
+        0 20px 52px rgba(0, 0, 0, 0.62);
       display: flex;
       flex-direction: column;
-      gap: 22px;
+      gap: 20px;
+    }
+
+    .bs-overlay.has-wood-tex .bs-cabinet {
+      background-image:
+        linear-gradient(180deg, rgba(24, 14, 9, 0.44) 0%, rgba(18, 10, 6, 0.56) 100%),
+        var(--bs-wood-img);
+      background-size: auto, 360px auto;
+      background-repeat: no-repeat, repeat;
+      border-color: #3d2618;
+      box-shadow:
+        inset 0 0 0 2px rgba(255, 220, 178, 0.08),
+        inset 0 0 34px rgba(0, 0, 0, 0.8),
+        0 20px 54px rgba(0, 0, 0, 0.68);
     }
 
     .bs-shelf-unit {
@@ -711,7 +808,7 @@
 
     .bs-shelf-recess {
       position: relative;
-      min-height: 214px;
+      min-height: 218px;
       padding: 20px 14px 0;
       display: flex;
       align-items: flex-end;
@@ -719,9 +816,22 @@
       overflow-x: auto;
       overflow-y: visible;
       scrollbar-width: none;
-      background: linear-gradient(180deg, rgba(12, 7, 4, 0.68) 0%, rgba(28, 17, 11, 0.25) 48%, rgba(18, 11, 7, 0.48) 100%);
-      border-radius: 6px 6px 0 0;
-      box-shadow: inset 0 12px 24px rgba(0, 0, 0, 0.52);
+      background:
+        linear-gradient(180deg, rgba(8, 4, 2, 0.78) 0%, rgba(22, 13, 8, 0.32) 34%, rgba(16, 10, 6, 0.42) 84%, rgba(6, 3, 2, 0.76) 100%);
+      border-radius: 5px 5px 0 0;
+      box-shadow:
+        inset 0 18px 28px rgba(0, 0, 0, 0.68),
+        inset 14px 0 22px -10px rgba(0, 0, 0, 0.62),
+        inset -14px 0 22px -10px rgba(0, 0, 0, 0.62);
+    }
+
+    .bs-overlay.has-wood-tex .bs-shelf-recess {
+      background-image:
+        linear-gradient(180deg, rgba(6, 3, 2, 0.72) 0%, rgba(16, 9, 5, 0.36) 36%, rgba(12, 7, 4, 0.44) 84%, rgba(4, 2, 1, 0.78) 100%),
+        var(--bs-wood-img);
+      background-size: auto, 320px auto;
+      background-repeat: no-repeat, repeat;
+      background-position: 0 0, center top;
     }
 
     .bs-shelf-recess::-webkit-scrollbar {
@@ -731,11 +841,23 @@
     .bs-shelf-plank {
       position: relative;
       z-index: 2;
-      height: 16px;
-      border-radius: 3px;
-      background: linear-gradient(180deg, #6b462d 0%, #523420 55%, #3a2315 100%);
-      border-top: 1px solid rgba(255, 224, 184, 0.24);
-      box-shadow: 0 7px 14px rgba(0, 0, 0, 0.54);
+      height: 18px;
+      border-radius: 2px 2px 3px 3px;
+      background: linear-gradient(180deg, #6b462d 0%, #523420 55%, #372113 100%);
+      border-top: 1px solid rgba(255, 224, 184, 0.28);
+      border-bottom: 1px solid rgba(0, 0, 0, 0.55);
+      box-shadow:
+        0 10px 18px rgba(0, 0, 0, 0.66),
+        0 3px 6px rgba(0, 0, 0, 0.52);
+    }
+
+    .bs-overlay.has-wood-tex .bs-shelf-plank {
+      background-image:
+        linear-gradient(180deg, rgba(255, 220, 175, 0.16) 0%, rgba(20, 10, 5, 0.18) 52%, rgba(8, 4, 2, 0.58) 100%),
+        var(--bs-wood-img);
+      background-size: auto, 420px auto;
+      background-repeat: no-repeat, repeat;
+      background-position: 0 0, left center;
     }
 
     .bs-shelf-tag {
@@ -764,9 +886,10 @@
       transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), filter 0.2s ease, box-shadow 0.22s ease;
       box-shadow:
         inset 4px 0 6px rgba(255, 255, 255, 0.14),
-        inset -5px 0 8px rgba(0, 0, 0, 0.38),
+        inset -5px 0 8px rgba(0, 0, 0, 0.42),
         inset 0 2px 3px rgba(255, 255, 255, 0.16),
-        3px 0 8px rgba(0, 0, 0, 0.44);
+        inset 0 -4px 6px rgba(0, 0, 0, 0.32),
+        4px 2px 10px rgba(0, 0, 0, 0.56);
       overflow: visible;
     }
 
@@ -965,14 +1088,15 @@
       z-index: 3;
     }
 
-    /* ---- 層板自訂擺件系統（10 款純 CSS 光影小物件） ---- */
+    /* ---- 層板自訂擺件系統（10 款純 CSS 光影小物件，整體放大 1.32 倍） ---- */
     .bs-decor-slot {
+      --dec-scale: 1.32;
       position: relative;
       flex: 0 0 auto;
       display: flex;
       align-items: flex-end;
       justify-content: center;
-      padding: 0 3px;
+      padding: 0 4px;
       background: none;
       border: none;
       cursor: pointer;
@@ -980,14 +1104,79 @@
       transition: transform 0.2s ease, filter 0.2s ease;
     }
 
+    .bs-decor-slot > * {
+      transform: scale(var(--dec-scale));
+      transform-origin: bottom center;
+    }
+
+    /* 真實去背 PNG／WebP 擺件不使用 CSS 縮放，改以原圖高清比例＋真實接觸陰影呈現 */
+    .bs-decor-slot.is-real-img > * {
+      transform: none;
+    }
+
+    .bs-d-real-wrap {
+      position: relative;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      height: 152px;
+      max-width: 150px;
+    }
+
+    .bs-d-real-img {
+      display: block;
+      max-height: 146px;
+      max-width: 100%;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+      object-position: bottom center;
+      filter:
+        drop-shadow(0 8px 10px rgba(0, 0, 0, 0.66))
+        drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+
+    .bs-d-real-img.night-glow {
+      filter:
+        drop-shadow(0 0 14px rgba(112, 224, 240, 0.45))
+        drop-shadow(0 8px 10px rgba(0, 0, 0, 0.66));
+    }
+
+    .bs-d-cutout-empty {
+      width: 78px;
+      height: 92px;
+      border-radius: 8px;
+      border: 1.5px dashed rgba(235, 206, 168, 0.42);
+      background: rgba(18, 12, 9, 0.45);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      color: rgba(238, 214, 184, 0.72);
+      font-size: 11px;
+      line-height: 1.35;
+      text-align: center;
+      padding: 6px;
+    }
+
     .bs-decor-slot:hover {
-      transform: translateY(-3px);
+      transform: translateY(-4px);
       filter: brightness(1.08);
       z-index: 7;
     }
 
     .bs-decor-slot.push-right {
       margin-left: auto;
+    }
+
+    .bs-overlay.has-wood-tex .bs-d-frame {
+      background-image:
+        linear-gradient(135deg, rgba(255, 220, 180, 0.14) 0%, rgba(16, 8, 4, 0.46) 100%),
+        var(--bs-wood-img);
+      background-size: auto, 180px auto;
     }
 
     /* 1) 木質相框 */
@@ -2037,6 +2226,42 @@
     btn.style.minWidth = `${meta.width}px`;
     btn.title = decor.caption ? `${meta.name}：${decor.caption}` : meta.name;
 
+    // 檢查是否有對應的真實去背圖片（./decor/{type}.png 或 .webp）
+    const assetKey = getDecorAssetKey(decor.type);
+    const assetInfo = ensureDecorImage(assetKey);
+    if (assetInfo && assetInfo.status === 'ok' && assetInfo.url) {
+      btn.classList.add('is-real-img');
+      const glowCls = decor.type === 'jellyfish_jar' && isNightAmbience() ? ' night-glow' : '';
+      btn.innerHTML = `
+        <div class="bs-d-real-wrap" style="max-width:${Math.max(meta.width, 96)}px;">
+          <img class="bs-d-real-img${glowCls}" src="${assetInfo.url}" alt="${escapeHtml(meta.name)}" />
+        </div>
+      `;
+      btn.addEventListener('click', () => openDecorItemModal(decor.id));
+      return btn;
+    }
+
+    if (decor.type === 'custom_decor') {
+      btn.classList.add('is-real-img');
+      const cached = photoCache.get(decor.id) || '';
+      btn.innerHTML = `
+        <div class="bs-d-real-wrap" data-cutout-mat="${escapeHtml(decor.id)}" style="max-width:${Math.max(meta.width, 118)}px;">
+          ${cached
+            ? `<img class="bs-d-real-img" src="${cached}" alt="${escapeHtml(decor.caption || '自訂擺件')}" />`
+            : `<div class="bs-d-cutout-empty"><span>＋</span><span>上傳去背圖</span></div>`}
+        </div>
+      `;
+      if (!cached && decor.hasPhoto) {
+        loadDecorPhoto(decor.id).then((url) => {
+          if (!url) return;
+          const mat = btn.querySelector('[data-cutout-mat]');
+          if (mat) mat.innerHTML = `<img class="bs-d-real-img" src="${url}" alt="${escapeHtml(decor.caption || '自訂擺件')}" />`;
+        });
+      }
+      btn.addEventListener('click', () => openDecorItemModal(decor.id));
+      return btn;
+    }
+
     if (decor.type === 'photo_frame') {
       const cached = photoCache.get(decor.id) || '';
       btn.innerHTML = `
@@ -2182,9 +2407,9 @@
 
       body.innerHTML = `
         ${meta.supportsPhoto ? `
-          <div class="bs-photo-lightbox">
-            <div class="bs-photo-lightbox-mat" id="bsPhotoPreviewMat">
-              <div class="hint-text" style="color:#7d644c; margin:0;">尚未放入照片，點下方按鈕選一張放進相框吧。</div>
+          <div class="bs-photo-lightbox" style="${meta.isCutout ? 'background:radial-gradient(circle at center, #332218, #19100b);' : ''}">
+            <div class="bs-photo-lightbox-mat" id="bsPhotoPreviewMat" style="${meta.isCutout ? 'background:transparent;' : ''}">
+              <div class="hint-text" style="color:${meta.isCutout ? '#c9b49c' : '#7d644c'}; margin:0;">${meta.isCutout ? '尚未上傳去背擺件圖，點下方按鈕選一張透明 PNG／WebP。' : '尚未放入照片，點下方按鈕選一張放進相框吧。'}</div>
             </div>
             <div class="bs-photo-caption-plate" id="bsPhotoCaptionPreview">${escapeHtml(decor.caption || '')}</div>
           </div>
@@ -2197,18 +2422,18 @@
         <div class="section-block">
           ${meta.supportsPhoto ? `
             <div class="field">
-              <label>相框裡的照片（僅存於本機瀏覽器）</label>
+              <label>${meta.isCutout ? '透明去背擺件圖（PNG／WebP，保留透明背景）' : '相框裡的照片（僅存於本機瀏覽器）'}</label>
               <div class="row-actions" style="gap:8px;">
                 <label class="btn primary" style="cursor:pointer; flex:1; text-align:center;">
-                  ＋ 選擇／更換照片
+                  ${meta.isCutout ? '＋ 選擇／更換去背圖' : '＋ 選擇／更換照片'}
                   <input type="file" id="bsDecorPhotoInput" accept="image/*" hidden />
                 </label>
-                <button class="btn" type="button" id="bsDecorClearPhotoBtn">移除照片</button>
+                <button class="btn" type="button" id="bsDecorClearPhotoBtn">移除圖片</button>
               </div>
             </div>
             <div class="field">
-              <label for="bsDecorCaptionInput">相框小銅牌註記（選填，例如：12/07 小木屋）</label>
-              <input class="input" id="bsDecorCaptionInput" type="text" maxlength="24" placeholder="寫一小句紀念文字..." />
+              <label for="bsDecorCaptionInput">${meta.isCutout ? '擺件名稱（選填，例如：石膏胸像、亮燈書立）' : '相框小銅牌註記（選填，例如：12/07 小木屋）'}</label>
+              <input class="input" id="bsDecorCaptionInput" type="text" maxlength="24" placeholder="${meta.isCutout ? '幫這件擺設取個名字...' : '寫一小句紀念文字...'}" />
             </div>
           ` : ''}
 
@@ -2271,7 +2496,7 @@
           const file = e.target.files?.[0];
           if (!file) return;
           try {
-            const compressed = await compressImageFile(file, 640, 0.84);
+            const compressed = await compressImageFile(file, 640, 0.84, { keepAlpha: Boolean(meta.isCutout) });
             pendingPhotoData = compressed;
             showPreview(compressed);
             app.showToast('已選好照片，記得點「儲存位置」套用');
@@ -2401,18 +2626,18 @@
 
               ${selMeta.supportsPhoto ? `
                 <div class="field" style="margin-bottom:10px;">
-                  <label>先選一張照片放進相框（也可擺上去之後再補）</label>
+                  <label>${selMeta.isCutout ? '上傳透明去背擺件圖（PNG／WebP，保留透明背景）' : '先選一張照片放進相框（也可擺上去之後再補）'}</label>
                   <div class="row-actions" style="gap:8px; align-items:center;">
                     <label class="btn" style="cursor:pointer; font-size:12px;">
-                      ＋ 選擇照片
+                      ${selMeta.isCutout ? '＋ 選擇去背圖' : '＋ 選擇照片'}
                       <input type="file" id="bsNewFramePhoto" accept="image/*" hidden />
                     </label>
-                    <span class="hint-text" id="bsNewFramePhotoMeta" style="margin:0;">${draftPhotoData ? '已選好照片' : '尚未選擇照片'}</span>
+                    <span class="hint-text" id="bsNewFramePhotoMeta" style="margin:0;">${draftPhotoData ? '已選好圖片' : '尚未選擇圖片'}</span>
                   </div>
                 </div>
                 <div class="field" style="margin-bottom:10px;">
-                  <label for="bsNewFrameCaption">相框小銅牌文字（選填）</label>
-                  <input class="input" id="bsNewFrameCaption" type="text" maxlength="24" placeholder="例如：12/07 搬進小木屋" />
+                  <label for="bsNewFrameCaption">${selMeta.isCutout ? '擺件名稱（選填，例如：維納斯胸像、古董帆船）' : '相框小銅牌文字（選填）'}</label>
+                  <input class="input" id="bsNewFrameCaption" type="text" maxlength="24" placeholder="${selMeta.isCutout ? '幫這件擺設取個名字...' : '例如：12/07 搬進小木屋'}" />
                 </div>
               ` : ''}
 
@@ -2469,7 +2694,7 @@
             const file = e.target.files?.[0];
             if (!file) return;
             try {
-              draftPhotoData = await compressImageFile(file, 640, 0.84);
+              draftPhotoData = await compressImageFile(file, 640, 0.84, { keepAlpha: Boolean(selMeta.isCutout) });
               const metaEl = body.querySelector('#bsNewFramePhotoMeta');
               if (metaEl) metaEl.textContent = `已選好「${file.name.slice(0, 18)}」`;
             } catch (err) {
@@ -3551,9 +3776,12 @@
   function openBookshelf() {
     isBookshelfOpen = true;
     bsOverlay.classList.add('open');
+    ensureWoodTexture();
     renderBookshelf();
     app.emit('bookshelf:open', { summary: getSummaryForYanyu() });
   }
+
+  ensureWoodTexture();
 
   function closeBookshelf() {
     isBookshelfOpen = false;
