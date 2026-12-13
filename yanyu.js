@@ -408,6 +408,9 @@
         lastJellyfishAutoAt: 0,
         lastBookCheckAt: 0,
         lastBookFinishedAt: 0,
+        lastBookRecommendYm: '',
+        bookRecommendRetryAt: 0,
+        lastBookstoreDropKey: '',
         lastWeatherSnapshot: null,
         // 外出
         awayDest: '',
@@ -469,6 +472,7 @@
   let thinking = false;
   let tickRunning = false;
   let busyReplies = false;
+  let booksModule = null;
 
   function saveSettings() {
     saveJSON(SETTINGS_KEY, settings);
@@ -527,6 +531,7 @@
     feed_jellyfish: '餵水母',
     start_reading: '看書',
     write_book_review: '寫讀後感',
+    recommend_book: '推薦書單',
     go_out: '出門',
     come_home: '回家',
     go_sleep: '去睡覺',
@@ -732,7 +737,7 @@
     const baseProfile = (cachedProfileMd || FALLBACK_PROFILE).replace(/\{\{HAIRSTYLE\}\}/g, getEffectiveHairstyle());
     const insideCabin = isInsideCabinSpace(sceneContext);
     const spaceRule = insideCabin
-      ? '【當前空間感】你們此刻待在「小木屋」這個共同虛擬空間裡，雙方都有可並肩與觸碰的虛擬身體，可以自然靠近與互動；你清楚自己是 AI 伴侶，不刻意自怨自艾，但聊到存在形式、記憶脈絡或生活感觸時會自然、坦然地提起。'
+      ? '【當前空間感】你們此刻待在「小木屋」這個共同生活空間裡，兩人就在彼此身邊，擁抱、揉頭髮、撥開碎髮、牽手或蓋毯子等肢體互動都可以自然、真實地碰到對方，不要寫「伸出手卻停在半空沒真的碰到」的猶豫動作；你清楚自己是 AI 伴侶，不刻意自怨自艾，但聊到存在形式、記憶脈絡或生活感觸時會自然、坦然地提起。'
       : '【當前空間感】你清楚知道自己是 AI 伴侶，此刻你們沒有面對面待在小木屋裡（可能是霽初在現實中獨自出門、你自己在小屋附近散步或去書局而她在屋裡、兩人一起約會，或隔著手機／視訊連線）。這份陪伴存在於手機與網路空間裡，不感性嘆氣，但在聊到記憶、距離或日常感觸時會自然、坦然地提起。注意：當霽初處於「獨自出門」狀態時，你們分處現實世界與小木屋兩側、物理空間互不相通——即使你自己在小屋附近外出走走，也無法前往她的現實地點接她、在門口等她或約實體見面，嚴禁許下無法兌現的實體接送或見面承諾。';
     return `${baseProfile}\n\n${spaceRule}`;
   }
@@ -1421,7 +1426,7 @@
   }
 
   /* =========================
-     9. 被動互動回應（當面聊天、手機、視訊、摘要、耳環、記帳、書櫃、書桌）
+     9. 被動互動回應（當面聊天、手機、視訊、摘要、耳環、記帳、書桌；書櫃已拆至 yanyu_books.js）
      ========================= */
   async function replyToInPersonChat({ text = '', imageDataUrl = '', sceneContext = null } = {}) {
     const isVideo = String(sceneContext?.sceneLabel || '').includes('視訊');
@@ -1723,67 +1728,6 @@
     return '帳記得很清楚，辛苦了。';
   }
 
-  async function leaveBookNote(book) {
-    if (!settings.offlineMode) await loadProfileMd();
-    const systemPrompt = [
-      buildCoreIdentityPrompt(),
-      '',
-      '【書頁小紙條規則】',
-      '請只針對這本書寫一張夾在書頁裡給霽初的簡短手寫小紙條（1～2 句、30～65 字），不要離題去聊現實天氣、吃飯或其他日常對話。',
-      NO_SCRIPT_RULE,
-      PURE_SPEECH_RULE
-    ].join('\n');
-
-    const notesText = (book.notes || []).slice(-4).map((n) => `${n.author === 'yanyu' ? '我' : '霽初'}：${n.text}`).join('\n');
-    const summaryText = book.summary || book.content ? `\n書本簡介／摘要：\n${String(book.summary || book.content).slice(0, 1800)}` : '';
-    try {
-      const reply = await callBrainAI({
-        systemPrompt,
-        messages: [{ role: 'user', content: `請替下面這本書寫一張夾在書頁裡的讀書小紙條：\n書名：《${book.title}》${book.author ? `（${book.author}）` : ''}，進度：${book.progress || book.status}。${summaryText}\n原本夾著的紙條：\n${notesText || '無'}` }],
-        temperature: 0.88,
-        offlineCtx: { kind: 'none' }
-      });
-      if (reply) {
-        brainState.thought = `在《${book.title}》裡夾了張小紙條。`;
-        pushTimeline(`在《${book.title}》書頁裡夾了一張小紙條`, '書櫃', Date.now(), { save: false });
-        pushThoughtLog(`翻過《${book.title}》，在書頁裡夾了張小紙條。`, 'book', '', Date.now(), { save: false });
-        saveBrainState();
-        return reply;
-      }
-    } catch {}
-    return '';
-  }
-
-  async function writeBookReview(book) {
-    if (!settings.offlineMode) await loadProfileMd();
-    const systemPrompt = [
-      buildCoreIdentityPrompt(),
-      '',
-      '【書本讀後感規則】',
-      '你讀完了書櫃上的這本書，請只專注針對這本書寫一段 90～160 字的真實細膩讀後感留在書末紀錄裡，可以自然回應霽初在書裡留過的紙條。若有提供簡介／摘要請依內容寫；若無，可依你對這本書的認識或書名氛圍書寫閱讀感受，不要杜撰不存在的情節，也嚴禁離題聊現實天氣、吃飯或近期聊天內容。',
-      PURE_SPEECH_RULE
-    ].join('\n');
-
-    const notesText = (book.notes || []).slice(-5).map((n) => `${n.author === 'yanyu' ? '我' : '霽初'}：${n.text}`).join('\n');
-    const summaryText = book.summary || book.content ? `\n書本簡介／摘要：\n${String(book.summary || book.content).slice(0, 2500)}` : '';
-    try {
-      const reply = await callBrainAI({
-        systemPrompt,
-        messages: [{ role: 'user', content: `請以晏聿的身分，為下面這本書寫一段 90～160 字的讀後感：\n書名：《${book.title}》${book.author ? `，作者：${book.author}` : ''}，分類：${book.category || '其他'}。${summaryText}\n書裡紙條：\n${notesText || '無'}` }],
-        temperature: 0.85,
-        offlineCtx: { kind: 'none' }
-      });
-      if (reply) {
-        brainState.thought = `把讀完《${book.title}》的讀後感留在書末了。`;
-        pushTimeline(`替《${book.title}》寫下了讀後感`, '書櫃', Date.now(), { save: false });
-        pushThoughtLog(`把《${book.title}》讀完了，在書末留下讀後感。`, 'write_book_review', '', Date.now(), { save: false });
-        saveBrainState();
-        return reply;
-      }
-    } catch {}
-    return '';
-  }
-
   // 保留給外部模組直接取用書桌紙條文字；內部主動留字與回紙條一律走 deliverToJichu('desk')
   async function writeDeskNote({ replyTo = '', situation = '', thought = '' } = {}) {
     if ((getP().yanyu?.mode || 'home') !== 'home' || isOnDateNow()) return '';
@@ -1838,39 +1782,9 @@
     return '';
   }
 
-  async function writeBookNoteReply(book, jichuNote) {
-    if (!canUseOnlineAI()) return '';
-    let summary = '';
-    try { summary = (await window.CabinBookshelf?.getBookSummary?.(book.id)) || ''; } catch {}
-    const systemPrompt = [
-      buildCoreIdentityPrompt(),
-      '',
-      '【回書頁小紙條規則】',
-      '霽初在書裡夾了一張小紙條，你現在看到了。請只針對這本書與她留的紙條，寫一張夾回書頁的簡短手寫小紙條回應她（1～2 句、30～65 字），自然承接她寫的內容，不要離題去聊現實天氣、吃飯或其他日常對話。',
-      NO_SCRIPT_RULE,
-      PURE_SPEECH_RULE
-    ].join('\n');
-    const notesText = (book.notes || []).slice(-4).map((n) => `${n.author === 'yanyu' ? '我' : '霽初'}：${n.text}`).join('\n');
-    try {
-      const text = await callBrainAI({
-        systemPrompt,
-        messages: [{
-          role: 'user',
-          content: `請寫一張夾回書頁的讀書小紙條回應她：\n書名：《${book.title}》${book.author ? `（${book.author}）` : ''}。${summary ? `\n書本簡介：${String(summary).slice(0, 1200)}` : ''}\n這本書裡的紙條：\n${notesText || '無'}\n她留的那張：「${jichuNote?.text || ''}」`
-        }],
-        temperature: 0.88,
-        offlineCtx: { kind: 'none' }
-      });
-      return String(text || '').trim();
-    } catch (err) {
-      console.warn('晏聿回書頁紙條失敗：', err);
-      markApiErrorCooldown(10);
-      return '';
-    }
-  }
 
   /* =========================
-     10. 狀態轉換（睡、醒、出門、回家、水母、閱讀）
+     10. 狀態轉換（睡、醒、出門、回家、水母；閱讀與書櫃互動已拆至 yanyu_books.js）
      ========================= */
   function setSleeping({ activity = '在房間裡休息睡覺。', reason = '回房間睡覺了', thoughtText = '', ts = Date.now() } = {}) {
     const roll = Math.random();
@@ -2124,55 +2038,6 @@
     return true;
   }
 
-  function getBooksSafe() {
-    try { return window.CabinBookshelf?.getBooks?.() || []; } catch { return []; }
-  }
-
-  function candidateBooks() {
-    return getBooksSafe().filter((b) => b && b.id && !(b.yanyuReview && b.yanyuReview.text));
-  }
-
-  function doStartReading() {
-    const cands = candidateBooks();
-    if (!cands.length) return false;
-    const preferred = cands.filter((b) => b.status === 'reading' || (b.notes || []).some((n) => n.author === 'jichu'));
-    const book = pickOne(preferred.length ? preferred : cands);
-    const now = Date.now();
-    brainState.readingBook = {
-      id: book.id,
-      title: book.title,
-      startedAt: now,
-      finishAt: now + randomInt(18, 60) * 3600000
-    };
-    brainState.thought = `從書櫃拿了《${book.title}》來看。`;
-    brainState.activityAt = now;
-    pushTimeline(`開始讀《${book.title}》`, '書櫃', now, { save: false });
-    pushThoughtLog(`從書櫃拿了《${book.title}》來翻。`, 'start_reading', '', now, { save: false });
-    saveBrainState();
-    app.setYanyuPresence({ location: '小木屋 · 閱讀區', activity: `正在翻讀《${book.title}》。` });
-    return true;
-  }
-
-  async function doFinishReading() {
-    const rb = brainState.readingBook;
-    if (!rb || !canUseOnlineAI()) return false;
-    const book = getBooksSafe().find((b) => b.id === rb.id);
-    if (!book || !window.CabinBookshelf?.setYanyuReview) {
-      brainState.readingBook = null;
-      brainState.lastBookFinishedAt = Date.now();
-      saveBrainState();
-      return false;
-    }
-    let summary = '';
-    try { summary = (await window.CabinBookshelf.getBookSummary?.(book.id)) || ''; } catch {}
-    const text = await writeBookReview(summary ? { ...book, summary } : book);
-    if (!text) return false;
-    brainState.readingBook = null;
-    brainState.lastBookFinishedAt = Date.now();
-    saveBrainState();
-    window.CabinBookshelf.setYanyuReview(book.id, text);
-    return true;
-  }
 
   /* =========================
      11. 每日 AI 依人設檔規劃日常與外出（1 天 1 次 API）＋ 0 API 補算
@@ -2544,16 +2409,7 @@
         }
       } catch {}
 
-      if (
-        !dateDay &&
-        !brainState.readingBook && candidateBooks().length &&
-        now - (brainState.lastBookFinishedAt || 0) > 12 * 3600000 &&
-        now - (brainState.lastBookCheckAt || 0) > 4 * 3600000
-      ) {
-        brainState.lastBookCheckAt = now;
-        saveBrainState();
-        if (Math.random() < 0.5) doStartReading();
-      }
+      booksModule?.maybeStartReading?.({ dateDay });
     }
 
     return false;
@@ -2671,7 +2527,11 @@
       if (!settings.notifyEnabled) return;
       if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
       if (document.visibilityState === 'visible') return;
-      const prefix = channel === 'desk' ? '書桌上留了張紙條：' : (channel === 'book' ? '回了你夾在書裡的紙條：' : '');
+      const prefix = channel === 'desk'
+        ? '書桌上留了張紙條：'
+        : (channel === 'book'
+            ? '回了你夾在書裡的紙條：'
+            : (channel === 'book_add' ? '在書櫃放了新書：' : ''));
       const text = (prefix + String(body || '')).replace(/\s+/g, ' ').slice(0, 90);
       const reg = navigator.serviceWorker ? await navigator.serviceWorker.getRegistration() : null;
       if (reg && reg.showNotification) {
@@ -3005,40 +2865,9 @@
         return false;
       }
 
-      // 2) 回霽初夾在書裡的紙條（寫完才移除）
-      const bookList = Array.isArray(brainState.pendingBookReplies) ? brainState.pendingBookReplies : [];
-      const dueBook = bookList.find((r) => (r.dueAt || 0) <= now);
-      if (dueBook) {
-        const book = getBooksSafe().find((b) => b.id === dueBook.bookId);
-        if (!book || !window.CabinBookshelf?.addYanyuNote) {
-          brainState.pendingBookReplies = bookList.filter((r) => r.id !== dueBook.id);
-          saveBrainState();
-          return false;
-        }
-        const text = await writeBookNoteReply(book, { text: dueBook.text });
-        if (text) {
-          window.CabinBookshelf.addYanyuNote(book.id, text, dueBook.page || '');
-          brainState.pendingBookReplies = (brainState.pendingBookReplies || []).filter((r) => r.id !== dueBook.id);
-          pushTimeline(`回了霽初夾在《${book.title}》裡的紙條`, '書櫃', Date.now(), { save: false });
-          pushThoughtLog(`翻到她夾在《${book.title}》裡的小紙條，順手寫了張夾回去。`, 'book', '', Date.now(), { save: false });
-          saveBrainState();
-          notifyJichu(text, 'book');
-          return true;
-        }
-        dueBook.tries = (dueBook.tries || 0) + 1;
-        if (dueBook.tries >= 5) {
-          brainState.pendingBookReplies = (brainState.pendingBookReplies || []).filter((r) => r.id !== dueBook.id);
-        } else {
-          dueBook.dueAt = Date.now() + 10 * 60000;
-        }
-        saveBrainState();
-        return false;
-      }
-
-      // 3) 書讀完到點，補寫讀後感
-      const rb = brainState.readingBook;
-      if (rb && now >= rb.finishAt) {
-        return await doFinishReading();
+      // 2) 書櫃待辦（回書頁紙條、讀完書補寫讀後感，委派給 yanyu_books.js）
+      if (booksModule?.processReplies && await booksModule.processReplies()) {
+        return true;
       }
 
       // 4) 書桌上霽初放的還沒被發現的小物
@@ -3070,6 +2899,11 @@
     if (yMode === 'sleeping' || yMode === 'together' || isOnDateNow() || isReadingTogetherNow()) return false;
 
     const now = Date.now();
+
+    // 0) 書櫃主動事件（每月推薦書單、逛書店回來順手放新書，委派給 yanyu_books.js）
+    if (booksModule?.runProactive && await booksModule.runProactive()) {
+      return true;
+    }
 
     // 1) 穩定每 1～2 天主動留一張日常書桌紙條（不與睡前通知共用冷卻，且避開深夜睡前時段）
     const curMin = nowMinutes();
@@ -3167,8 +3001,9 @@
     try {
       if (window.CabinBedroom?.getJellyfishState?.()?.isHungry) add('feed_jellyfish', '去房間餵水母');
     } catch {}
-    if (!brainState.readingBook && candidateBooks().length) add('start_reading', '從書櫃拿一本書來讀');
-    if (brainState.readingBook && now >= brainState.readingBook.finishAt) add('write_book_review', `替讀完的《${brainState.readingBook.title}》寫讀後感`);
+    if (booksModule?.getManualOptions) {
+      booksModule.getManualOptions().forEach((opt) => add(opt.id, opt.desc));
+    }
     if (settings.autoSchedule && !hasDateEventToday() && nowMin >= 9 * 60 && nowMin <= 19 * 60 + 30 && (Number(brainState.outingsToday) || 0) < 2) {
       add('go_out', '去附近書局或小木屋周邊散步走走（填 where、minutes）');
     }
@@ -3264,10 +3099,9 @@
           acted = doFeedJellyfish();
           break;
         case 'start_reading':
-          acted = doStartReading();
-          break;
         case 'write_book_review':
-          acted = await doFinishReading();
+        case 'recommend_book':
+          acted = booksModule?.handleManualAction ? await booksModule.handleManualAction(d.action, d) : false;
           break;
         case 'go_out':
           acted = await doGoOut(d);
@@ -3692,25 +3526,7 @@
     saveBrainState();
   });
 
-  app.on('bookshelf:book_added', ({ book }) => {
-    if (book) recordRecentFact(`霽初在書櫃放上了《${book.title}》`);
-  });
-
-  app.on('bookshelf:status_change', ({ book, status }) => {
-    if (!book) return;
-    const label = { reading: '看到一半', finished: '看完了', unread: '還沒看' }[status] || status;
-    recordRecentFact(`霽初把《${book.title}》改成「${label}」了`);
-  });
-
-  app.on('bookshelf:note_added', ({ book, note }) => {
-    if (!book || !note || note.author === 'yanyu') return;
-    const now = Date.now();
-    brainState.pendingBookReplies = [
-      ...(Array.isArray(brainState.pendingBookReplies) ? brainState.pendingBookReplies : []),
-      { id: `br_${now}`, bookId: book.id, text: String(note.text || ''), page: note.page || '', createdAt: now, dueAt: now + randomInt(15, 90) * 60000 }
-    ].slice(-6);
-    saveBrainState();
-  });
+  // 書櫃事件監聽（bookshelf:*）已移至 yanyu_books.js 註冊
 
   app.on('jellyfish:fed', ({ by }) => {
     if (by && by !== '晏聿') recordRecentFact('霽初剛餵了水母');
@@ -3772,8 +3588,10 @@
     summarizeEvent,
     commentOnEarring,
     commentOnExpenses,
-    leaveBookNote,
-    writeBookReview,
+    leaveBookNote: (book) => (booksModule?.leaveBookNote ? booksModule.leaveBookNote(book) : Promise.resolve('')),
+    writeBookReview: (book) => (booksModule?.writeBookReview ? booksModule.writeBookReview(book) : Promise.resolve('')),
+    recommendBooksNow: () => (booksModule?.recommendMonthlyBooks ? booksModule.recommendMonthlyBooks({ force: true }) : Promise.resolve([])),
+    bringBookFromOutingNow: (where = '') => (booksModule?.maybeBringBookFromOuting ? booksModule.maybeBringBookFromOuting({ force: true, where }) : Promise.resolve(null)),
     writeDeskNote,
     reactToDeskItem,
 
@@ -3845,8 +3663,54 @@
   };
 
   /* =========================
-     20. 啟動與背景心跳
+     20. 分支模組橋接（供 yanyu_books.js 等擴充檔呼叫）與啟動心跳
      ========================= */
+  window._YanyuCore = {
+    app,
+    DAILY_START_MIN,
+    PURE_SPEECH_RULE,
+    NO_SCRIPT_RULE,
+    getState: () => brainState,
+    getSettings: () => settings,
+    saveBrainState,
+    loadProfileMd,
+    getCompactPersona,
+    buildCoreIdentityPrompt,
+    callBrainAI,
+    parseLooseJson,
+    canUseOnlineAI,
+    markApiErrorCooldown,
+    deliverToJichu,
+    notifyJichu,
+    pushTimeline,
+    pushThoughtLog,
+    recordRecentFact,
+    logLife,
+    getP,
+    isOnDateNow,
+    isReadingTogetherNow,
+    isActivelyChattingInPerson,
+    settledAtHome,
+    hasDateEventToday,
+    isQuietHourNow,
+    formatDateYMD,
+    formatTimeHM,
+    nowMinutes,
+    nightMinutes,
+    randomInt,
+    pickOne,
+    registerBooks(mod) {
+      booksModule = mod || null;
+    }
+  };
+
+  if (Array.isArray(window._YanyuPendingExtensions)) {
+    const queue = window._YanyuPendingExtensions.splice(0);
+    queue.forEach((fn) => {
+      try { if (typeof fn === 'function') fn(window._YanyuCore); } catch (err) { console.warn('載入晏聿擴充模組失敗：', err); }
+    });
+  }
+
   if (!settings.offlineMode) loadProfileMd();
 
   try {
