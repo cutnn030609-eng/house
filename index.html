@@ -3036,56 +3036,82 @@
         return text.trim();
       }
 
-      async function callAI({ systemPrompt = '', messages = [], temperature = 0.85 } = {}) {
+      async function callAI({ systemPrompt = '', messages = [], temperature = 0.85, webSearch = false } = {}) {
         const cfg = getApiConfig();
         if (!cfg.apiKey) throw new Error('尚未填寫 API Key，請先到右上角設定裡填寫。');
 
-        if (cfg.provider === 'gemini') {
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
-          const body = {
-            contents: messages.map((m) => ({
-              role: m.role === 'assistant' ? 'model' : 'user',
-              parts: [{ text: String(m.content || '') }]
-            })),
-            generationConfig: { temperature }
-          };
-          if (systemPrompt) body.system_instruction = { parts: [{ text: systemPrompt }] };
+        const runRequest = async (useWeb) => {
+          if (cfg.provider === 'gemini') {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+            const body = {
+              contents: messages.map((m) => ({
+                role: m.role === 'assistant' ? 'model' : 'user',
+                parts: [{ text: String(m.content || '') }]
+              })),
+              generationConfig: { temperature }
+            };
+            if (systemPrompt) body.system_instruction = { parts: [{ text: systemPrompt }] };
+            if (useWeb) body.tools = [{ google_search: {} }];
 
-          const res = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body)
-          });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
-          const rawText = data?.candidates?.[0]?.content?.parts
-            ?.filter((p) => !p.thought)
-            .map((p) => p.text || '')
-            .join('') || '';
-          return cleanAIReply(rawText);
-        } else {
-          const endpoint = `${cfg.baseUrl.replace(/\/+$/, '')}/chat/completions`;
-          const fullMessages = systemPrompt
-            ? [{ role: 'system', content: systemPrompt }, ...messages]
-            : messages;
+            const res = await fetch(url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(body)
+            });
+            const data = await res.json();
+            if (!res.ok) {
+              const err = new Error(data?.error?.message || `HTTP ${res.status}`);
+              err.status = res.status;
+              throw err;
+            }
+            const rawText = data?.candidates?.[0]?.content?.parts
+              ?.filter((p) => !p.thought)
+              .map((p) => p.text || '')
+              .join('') || '';
+            return cleanAIReply(rawText);
+          } else {
+            const endpoint = `${cfg.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+            const fullMessages = systemPrompt
+              ? [{ role: 'system', content: systemPrompt }, ...messages]
+              : messages;
 
-          const payload = { model: cfg.model, messages: fullMessages, temperature };
-          if (/openrouter\.ai/i.test(endpoint)) {
-            payload.reasoning = { exclude: true };
+            const payload = { model: cfg.model, messages: fullMessages, temperature };
+            if (/openrouter\.ai/i.test(endpoint)) {
+              payload.reasoning = { exclude: true };
+              if (useWeb && !/:online$/i.test(cfg.model)) {
+                payload.plugins = [{ id: 'web', max_results: 4 }];
+              }
+            }
+
+            const res = await fetch(endpoint, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${cfg.apiKey}`
+              },
+              body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            if (!res.ok) {
+              const err = new Error(data?.error?.message || `HTTP ${res.status}`);
+              err.status = res.status;
+              throw err;
+            }
+            return cleanAIReply(data?.choices?.[0]?.message?.content || '');
           }
+        };
 
-          const res = await fetch(endpoint, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${cfg.apiKey}`
-            },
-            body: JSON.stringify(payload)
-          });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
-          return cleanAIReply(data?.choices?.[0]?.message?.content || '');
+        if (webSearch) {
+          try {
+            return await runRequest(true);
+          } catch (err) {
+            // 若目前模型或方案不支援聯網搜尋，自動降級回一般呼叫，不中斷流程
+            if (err && (err.status === 401 || err.status === 429)) throw err;
+            console.warn('聯網搜尋模式失敗，改用一般模式重試：', err?.message || err);
+            return await runRequest(false);
+          }
         }
+        return await runRequest(false);
       }
 
       document.getElementById('btnTestApi').addEventListener('click', async () => {
