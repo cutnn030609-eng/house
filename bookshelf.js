@@ -55,7 +55,7 @@
 
   const ALIGN_LABELS = { left: '靠左', center: '中間', right: '靠右' };
 
-  // 10 款純 CSS 光影小擺件（含可放照片的木質相框，比例放大 1.32 倍）
+  // 書櫃擺件目錄：只保留「木質相框」與「自訂去背擺件」
   const DECOR_CATALOG = [
     {
       type: 'photo_frame',
@@ -63,90 +63,25 @@
       width: 102,
       allowMultiple: true,
       supportsPhoto: true,
-      desc: '胡桃木小相框，可以放一張喜歡的照片與簡短註記，點開能放大看。'
-    },
-    {
-      type: 'candle',
-      name: '琥珀香氛蠟燭',
-      width: 64,
-      allowMultiple: true,
-      desc: '琥珀玻璃杯裡微微晃動的暖光燭火，替木質層板添一點暖意。'
-    },
-    {
-      type: 'ivy',
-      name: '垂蔓常春藤盆栽',
-      width: 80,
-      allowMultiple: true,
-      desc: '素燒小陶盆裡的常春藤，細長藤葉輕輕垂過木板邊緣。'
-    },
-    {
-      type: 'eucalyptus',
-      name: '尤加利松果玻璃瓶',
-      width: 68,
-      allowMultiple: false,
-      desc: '細頸透明玻璃瓶插著乾燥尤加利葉，旁邊躺著一顆小松果。'
-    },
-    {
-      type: 'hourglass',
-      name: '黃銅沙漏',
-      width: 62,
-      allowMultiple: false,
-      desc: '復古黃銅支架裡的細沙靜靜滑落，很適合擺在書堆旁邊。'
-    },
-    {
-      type: 'bookstack',
-      name: '橫疊舊書與鎮紙',
-      width: 112,
-      allowMultiple: true,
-      desc: '三本平放的精裝舊書疊在一起，上面壓著一顆透明玻璃鎮紙。'
-    },
-    {
-      type: 'globe',
-      name: '復古黃銅地球儀',
-      width: 84,
-      allowMultiple: false,
-      desc: '羊皮紙色調的小地球儀嵌在黃銅弧架上，書房氣息十足。'
-    },
-    {
-      type: 'jellyfish_jar',
-      name: '迷你發光水母瓶',
-      width: 74,
-      allowMultiple: false,
-      desc: '透著淡淡冷青微光的小型生態瓶，裡頭有隻慢慢浮動的小水母。'
-    },
-    {
-      type: 'key_plaque',
-      name: '12/07 鑰匙紀念牌',
-      width: 86,
-      allowMultiple: false,
-      desc: '刻著 12·07 入住日的小木座銅牌，旁側掛著一把復古黃銅鑰匙。'
-    },
-    {
-      type: 'glasses_stand',
-      name: '黑框眼鏡木架',
-      width: 80,
-      allowMultiple: false,
-      desc: '晏聿臨時摘眼鏡時順手放的小木架；他睡覺或剛醒時眼鏡會真的掛在上面。'
+      desc: '胡桃木小相框，可以放一張喜歡的照片與小銅牌文字，點開能放大看。'
     },
     {
       type: 'custom_decor',
       name: '自訂去背擺件',
-      width: 108,
+      width: 112,
       allowMultiple: true,
       supportsPhoto: true,
       isCutout: true,
-      desc: '直接上傳任意透明去背 PNG／WebP（像石膏像、帆船模型、亮燈書立或古董花瓶），直接擺上層板。'
+      desc: '直接上傳任意去背 PNG／WebP 小圖（像精裝疊書、石膏像、帆船、亮燈書立等），直接擺上層板。'
     }
   ];
 
   const DECOR_MAP = Object.fromEntries(DECOR_CATALOG.map((d) => [d.type, d]));
 
-  // 實木貼圖與 ./decor/*.png 真實擺件小圖自動偵測快取（沒放圖時自動退回原本繪製樣式）
+  // 實木貼圖自動偵測快取（沒放圖時自動退回原本深木色漸層）
   const WOOD_TEXTURE_CANDIDATES = ['./bookshelf_wood.jpg', './bookshelf_wood.png', './bookshelf_wood.webp'];
-  const DECOR_IMG_EXTS = ['png', 'webp'];
   let resolvedWoodUrl = '';
   let woodProbeStarted = false;
-  const decorImgCache = new Map(); // key -> { status: 'loading'|'ok'|'none', url: '' }
 
   // 相框／自訂去背擺件圖片的記憶體快取（避免每次重繪反覆非同步讀取閃爍）
   const photoCache = new Map();
@@ -175,40 +110,6 @@
       }
     }
     return '';
-  }
-
-  function getDecorAssetKey(type) {
-    if (type === 'glasses_stand' && isYanyuGlassesOnStand()) return 'glasses_stand_on';
-    return type;
-  }
-
-  function ensureDecorImage(assetKey) {
-    if (!assetKey || assetKey === 'photo_frame' || assetKey === 'custom_decor') return null;
-    const existing = decorImgCache.get(assetKey);
-    if (existing) return existing;
-
-    const entry = { status: 'loading', url: '' };
-    decorImgCache.set(assetKey, entry);
-
-    (async () => {
-      const candidates = [];
-      DECOR_IMG_EXTS.forEach((ext) => candidates.push(`./decor/${assetKey}.${ext}`));
-      if (assetKey === 'glasses_stand_on') {
-        DECOR_IMG_EXTS.forEach((ext) => candidates.push(`./decor/glasses_stand.${ext}`));
-      }
-      for (const url of candidates) {
-        const ok = await probeImageUrl(url);
-        if (ok) {
-          entry.status = 'ok';
-          entry.url = url;
-          if (isBookshelfOpen) renderBookshelf();
-          return;
-        }
-      }
-      entry.status = 'none';
-    })();
-
-    return entry;
   }
 
   /* =========================
@@ -440,10 +341,7 @@
   }
 
   function createStarterDecors() {
-    return [
-      { id: 'dec_init_ivy', type: 'ivy', shelf: 0, align: 'right', caption: '', hasPhoto: false },
-      { id: 'dec_init_candle', type: 'candle', shelf: 1, align: 'right', caption: '', hasPhoto: false }
-    ];
+    return [];
   }
 
   function getBooks() {
@@ -565,24 +463,7 @@
     return Boolean(book.status !== 'finished' && bm && ((Number(bm.currentPage) > 0) || bm.label));
   }
 
-  function isYanyuGlassesOnStand() {
-    try {
-      const p = app.getPresence ? app.getPresence() : null;
-      if (p?.yanyu?.mode === 'sleeping') return true;
-      const ys = window.CabinYanyu?.getState?.();
-      if (ys?.halfAwakeUntil && ys.halfAwakeUntil > Date.now()) return true;
-    } catch {}
-    return false;
-  }
 
-  function isNightAmbience() {
-    try {
-      const env = app.getEnvState ? app.getEnvState() : null;
-      if (env && (env.effectiveTime === 'night' || !env.lampOn)) return true;
-    } catch {}
-    const h = new Date().getHours();
-    return h >= 21 || h < 6;
-  }
 
   function getSummaryForYanyu() {
     const books = getBooks();
@@ -1249,480 +1130,7 @@
       font-weight: 600;
     }
 
-    /* 2) 琥珀玻璃香氛蠟燭 */
-    .bs-d-candle-wrap {
-      position: relative;
-      width: 38px;
-      height: 54px;
-      display: flex;
-      align-items: flex-end;
-      justify-content: center;
-    }
-    .bs-d-candle-jar {
-      position: relative;
-      width: 30px;
-      height: 36px;
-      border-radius: 4px 4px 5px 5px;
-      background: linear-gradient(180deg, rgba(196, 114, 48, 0.72) 0%, rgba(126, 62, 24, 0.92) 100%);
-      border: 1px solid rgba(255, 212, 152, 0.32);
-      box-shadow: 0 0 22px rgba(255, 186, 92, 0.34), inset 0 6px 8px rgba(255, 232, 186, 0.25);
-    }
-    .bs-d-candle-jar::after {
-      content: "";
-      position: absolute;
-      left: 5px;
-      right: 5px;
-      top: 12px;
-      height: 11px;
-      border-radius: 1px;
-      background: rgba(246, 236, 220, 0.82);
-    }
-    .bs-d-candle-flame {
-      position: absolute;
-      top: 4px;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 8px;
-      height: 14px;
-      border-radius: 50% 50% 50% 50% / 65% 65% 35% 35%;
-      background: radial-gradient(circle at 50% 65%, #fffce6 0%, #ffbd52 62%, transparent 100%);
-      box-shadow: 0 0 16px rgba(255, 190, 92, 0.95);
-      animation: bsFlame 2.3s ease-in-out infinite;
-    }
 
-    @keyframes bsFlame {
-      0%, 100% { transform: translateX(-50%) scale(1); opacity: 0.92; }
-      50% { transform: translateX(-50%) scale(1.08, 0.93); opacity: 1; }
-    }
-
-    /* 3) 垂蔓常春藤小陶盆 */
-    .bs-d-ivy {
-      position: relative;
-      width: 52px;
-      height: 68px;
-      display: flex;
-      align-items: flex-end;
-      justify-content: center;
-    }
-    .bs-d-ivy-pot {
-      position: relative;
-      width: 34px;
-      height: 30px;
-      border-radius: 3px 3px 8px 8px;
-      background: linear-gradient(90deg, #a76246 0%, #864831 65%, #653321 100%);
-      box-shadow: inset 0 3px 4px rgba(255, 214, 184, 0.2), 2px 3px 8px rgba(0, 0, 0, 0.45);
-    }
-    .bs-d-ivy-pot::before {
-      content: "";
-      position: absolute;
-      top: -5px;
-      left: -3px;
-      right: -3px;
-      height: 7px;
-      border-radius: 3px;
-      background: linear-gradient(90deg, #b56d4f, #7d422c);
-    }
-    .bs-d-ivy-leaf {
-      position: absolute;
-      width: 12px;
-      height: 10px;
-      border-radius: 80% 0 80% 0;
-      background: linear-gradient(135deg, #6d9664 0%, #3d5d3b 100%);
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
-    }
-    .bs-d-ivy-leaf.l1 { top: 22px; left: 8px; transform: rotate(-28deg); }
-    .bs-d-ivy-leaf.l2 { top: 15px; left: 20px; transform: rotate(15deg); width: 14px; height: 11px; }
-    .bs-d-ivy-leaf.l3 { top: 21px; right: 7px; transform: rotate(52deg); }
-    .bs-d-ivy-leaf.l4 { top: 34px; left: 3px; transform: rotate(-68deg); width: 11px; height: 9px; }
-    .bs-d-ivy-leaf.l5 { top: 47px; left: 1px; transform: rotate(-42deg); width: 10px; height: 8px; background: linear-gradient(135deg, #5d8455, #324e31); }
-    .bs-d-ivy-leaf.l6 { top: 57px; left: 4px; transform: rotate(-24deg); width: 9px; height: 8px; z-index: 5; }
-    .bs-d-ivy-leaf.l7 { top: 40px; right: 3px; transform: rotate(74deg); width: 10px; height: 8px; }
-    .bs-d-ivy-leaf.l8 { top: 54px; right: 5px; transform: rotate(58deg); width: 9px; height: 7px; z-index: 5; }
-
-    /* 4) 尤加利松果玻璃瓶 */
-    .bs-d-euc {
-      position: relative;
-      width: 46px;
-      height: 92px;
-      display: flex;
-      align-items: flex-end;
-      justify-content: center;
-    }
-    .bs-d-euc-bottle {
-      position: relative;
-      width: 24px;
-      height: 44px;
-      border-radius: 6px 6px 5px 5px;
-      background: linear-gradient(90deg, rgba(210, 224, 218, 0.26), rgba(242, 248, 244, 0.14), rgba(164, 184, 178, 0.24));
-      border: 1px solid rgba(226, 238, 232, 0.34);
-      box-shadow: inset 0 -10px 12px rgba(154, 182, 168, 0.15), 2px 2px 6px rgba(0, 0, 0, 0.35);
-    }
-    .bs-d-euc-bottle::before {
-      content: "";
-      position: absolute;
-      top: -12px;
-      left: 6px;
-      width: 10px;
-      height: 12px;
-      border: 1px solid rgba(226, 238, 232, 0.34);
-      border-bottom: none;
-      border-radius: 2px 2px 0 0;
-      background: rgba(215, 230, 224, 0.18);
-    }
-    .bs-d-euc-stem {
-      position: absolute;
-      bottom: 12px;
-      left: 22px;
-      width: 2px;
-      height: 76px;
-      background: #6d7f6e;
-      transform: rotate(-8deg);
-      transform-origin: bottom center;
-    }
-    .bs-d-euc-stem.s2 {
-      height: 68px;
-      transform: rotate(11deg);
-      background: #7d8f7e;
-    }
-    .bs-d-euc-dot {
-      position: absolute;
-      width: 9px;
-      height: 9px;
-      border-radius: 50% 45%;
-      background: linear-gradient(135deg, #98b0a1, #5e7467);
-    }
-    .bs-d-euc-cone {
-      position: absolute;
-      bottom: 1px;
-      right: 1px;
-      width: 13px;
-      height: 16px;
-      border-radius: 50% 50% 42% 42%;
-      background: repeating-linear-gradient(135deg, #6d462e 0 3px, #472b1a 3px 6px);
-      box-shadow: 1px 2px 4px rgba(0, 0, 0, 0.45);
-    }
-
-    /* 5) 黃銅沙漏 */
-    .bs-d-hour {
-      position: relative;
-      width: 36px;
-      height: 66px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: space-between;
-    }
-    .bs-d-hour-cap {
-      width: 34px;
-      height: 5px;
-      border-radius: 2px;
-      background: linear-gradient(90deg, #9b7740, #e5c481, #876332);
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
-    }
-    .bs-d-hour-body {
-      position: relative;
-      width: 26px;
-      flex: 1;
-      border-left: 2px solid #b89152;
-      border-right: 2px solid #967139;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-    }
-    .bs-d-hour-bulb {
-      width: 20px;
-      height: 24px;
-      background: rgba(244, 232, 208, 0.14);
-      border: 1px solid rgba(255, 238, 206, 0.34);
-      position: relative;
-      overflow: hidden;
-    }
-    .bs-d-hour-bulb.top { border-radius: 2px 2px 12px 12px; }
-    .bs-d-hour-bulb.bot { border-radius: 12px 12px 2px 2px; }
-    .bs-d-hour-bulb.top::after {
-      content: "";
-      position: absolute;
-      left: 2px;
-      right: 2px;
-      bottom: 0;
-      height: 11px;
-      background: linear-gradient(180deg, #e7c68c, #c59858);
-      clip-path: polygon(0 0, 100% 0, 50% 100%);
-    }
-    .bs-d-hour-bulb.bot::after {
-      content: "";
-      position: absolute;
-      left: 1px;
-      right: 1px;
-      bottom: 0;
-      height: 13px;
-      background: linear-gradient(180deg, #e8c992, #bc8f50);
-      clip-path: polygon(50% 10%, 100% 100%, 0 100%);
-    }
-    .bs-d-hour-stream {
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 1.5px;
-      height: 18px;
-      background: linear-gradient(180deg, #f3d8a3, transparent);
-      animation: bsSand 2.2s linear infinite;
-    }
-    @keyframes bsSand {
-      0%, 100% { opacity: 0.45; }
-      50% { opacity: 1; }
-    }
-
-    /* 6) 橫疊舊書＋玻璃鎮紙 */
-    .bs-d-stack {
-      position: relative;
-      width: 78px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-    }
-    .bs-d-weight {
-      width: 24px;
-      height: 18px;
-      border-radius: 50% 50% 35% 35% / 65% 65% 35% 35%;
-      background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.72), rgba(164, 202, 224, 0.36) 52%, rgba(64, 96, 118, 0.55) 100%);
-      border: 1px solid rgba(255, 255, 255, 0.35);
-      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.4);
-      margin-bottom: -1px;
-    }
-    .bs-d-hbook {
-      height: 14px;
-      border-radius: 2px 4px 4px 2px;
-      box-shadow: inset 0 2px 2px rgba(255, 255, 255, 0.16), 0 2px 4px rgba(0, 0, 0, 0.42);
-      position: relative;
-    }
-    .bs-d-hbook.b1 { width: 64px; background: linear-gradient(180deg, #5d425a, #412d3f); }
-    .bs-d-hbook.b2 { width: 72px; background: linear-gradient(180deg, #2d4c3e, #1d3429); }
-    .bs-d-hbook.b3 { width: 76px; background: linear-gradient(180deg, #7c4b34, #553221); }
-    .bs-d-hbook::after {
-      content: "";
-      position: absolute;
-      right: 4px;
-      top: 3px;
-      bottom: 3px;
-      width: 14px;
-      background: rgba(242, 232, 214, 0.72);
-      border-radius: 1px;
-    }
-
-    /* 7) 復古黃銅地球儀 */
-    .bs-d-globe {
-      position: relative;
-      width: 56px;
-      height: 76px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: flex-end;
-    }
-    .bs-d-globe-arc {
-      position: relative;
-      width: 46px;
-      height: 46px;
-      border-radius: 50%;
-      border: 2px solid transparent;
-      border-right-color: #d6b26f;
-      border-bottom-color: #b58d4d;
-      transform: rotate(22deg);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      margin-bottom: 2px;
-    }
-    .bs-d-globe-ball {
-      width: 36px;
-      height: 36px;
-      border-radius: 50%;
-      background:
-        radial-gradient(circle at 34% 30%, rgba(255, 248, 228, 0.55), transparent 45%),
-        radial-gradient(circle at 60% 55%, #8f7b58 0%, #c8b087 42%, #766447 100%);
-      box-shadow: inset -6px -6px 10px rgba(34, 24, 14, 0.52), 0 2px 6px rgba(0, 0, 0, 0.45);
-    }
-    .bs-d-globe-stem {
-      width: 4px;
-      height: 11px;
-      background: linear-gradient(90deg, #98733c, #e3c280, #7c5c2d);
-    }
-    .bs-d-globe-base {
-      width: 30px;
-      height: 7px;
-      border-radius: 4px 4px 2px 2px;
-      background: linear-gradient(180deg, #623d26, #3c2315);
-      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.5);
-    }
-
-    /* 8) 迷你發光水母生態瓶 */
-    .bs-d-jelly {
-      position: relative;
-      width: 46px;
-      height: 70px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: flex-end;
-    }
-    .bs-d-jelly-cap {
-      width: 32px;
-      height: 5px;
-      border-radius: 2px 2px 0 0;
-      background: #4e3424;
-    }
-    .bs-d-jelly-tank {
-      position: relative;
-      width: 38px;
-      height: 54px;
-      border-radius: 4px;
-      background: linear-gradient(180deg, rgba(24, 62, 74, 0.85) 0%, rgba(16, 42, 54, 0.94) 100%);
-      border: 1px solid rgba(154, 224, 232, 0.36);
-      box-shadow: 0 0 14px rgba(102, 214, 228, 0.26), inset 0 0 12px rgba(128, 228, 240, 0.22);
-      overflow: hidden;
-    }
-    .bs-d-jelly.night-glow .bs-d-jelly-tank {
-      box-shadow: 0 0 22px rgba(102, 226, 242, 0.46), inset 0 0 16px rgba(140, 238, 248, 0.36);
-    }
-    .bs-d-jelly-creature {
-      position: absolute;
-      top: 15px;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 14px;
-      height: 9px;
-      border-radius: 50% 50% 35% 35% / 75% 75% 25% 25%;
-      background: radial-gradient(circle at 50% 35%, rgba(235, 252, 255, 0.95), rgba(126, 224, 240, 0.55));
-      box-shadow: 0 0 10px rgba(145, 238, 250, 0.85);
-      animation: bsJellyFloat 3.6s ease-in-out infinite;
-    }
-    .bs-d-jelly-creature::after {
-      content: "";
-      position: absolute;
-      top: 8px;
-      left: 3px;
-      width: 8px;
-      height: 11px;
-      border-left: 1px solid rgba(190, 245, 252, 0.65);
-      border-right: 1px solid rgba(190, 245, 252, 0.55);
-      box-shadow: inset 3px 0 0 -2px rgba(210, 248, 255, 0.55);
-    }
-    @keyframes bsJellyFloat {
-      0%, 100% { transform: translate(-50%, 0); }
-      50% { transform: translate(-50%, -6px); }
-    }
-    .bs-d-jelly-base {
-      width: 42px;
-      height: 6px;
-      border-radius: 2px;
-      background: linear-gradient(180deg, #573826, #352115);
-    }
-
-    /* 9) 12/07 鑰匙紀念牌 */
-    .bs-d-plaque {
-      position: relative;
-      width: 58px;
-      height: 46px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: flex-end;
-    }
-    .bs-d-plaque-board {
-      width: 52px;
-      height: 34px;
-      border-radius: 4px;
-      background: linear-gradient(145deg, #5c3a24, #3b2315);
-      border: 1px solid rgba(226, 188, 126, 0.42);
-      box-shadow: 2px 3px 8px rgba(0, 0, 0, 0.48);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 2px;
-    }
-    .bs-d-plaque-date {
-      font-size: 10px;
-      font-weight: 600;
-      letter-spacing: 0.12em;
-      color: #ebd09d;
-    }
-    .bs-d-plaque-sub {
-      font-size: 7.5px;
-      color: rgba(235, 208, 157, 0.68);
-      letter-spacing: 0.08em;
-    }
-    .bs-d-plaque-key {
-      position: absolute;
-      right: 1px;
-      bottom: 2px;
-      width: 14px;
-      height: 6px;
-      border-radius: 99px;
-      border: 1.5px solid #d9b674;
-      background: rgba(217, 182, 116, 0.12);
-      transform: rotate(-32deg);
-    }
-    .bs-d-plaque-key::after {
-      content: "";
-      position: absolute;
-      left: 11px;
-      top: 1px;
-      width: 11px;
-      height: 2px;
-      background: #d9b674;
-      box-shadow: 0 2px 0 -0.3px #d9b674;
-    }
-
-    /* 10) 黑框眼鏡木架 */
-    .bs-d-glasses {
-      position: relative;
-      width: 54px;
-      height: 52px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: flex-end;
-    }
-    .bs-d-glasses-post {
-      width: 14px;
-      height: 30px;
-      border-radius: 6px 6px 2px 2px;
-      background: linear-gradient(90deg, #6e472d, #4b2f1c);
-      box-shadow: 1px 2px 5px rgba(0, 0, 0, 0.45);
-    }
-    .bs-d-glasses-base {
-      width: 34px;
-      height: 6px;
-      border-radius: 3px;
-      background: linear-gradient(180deg, #5d3a24, #392214);
-    }
-    .bs-d-glasses-frame {
-      position: absolute;
-      top: 14px;
-      left: 50%;
-      transform: translateX(-50%);
-      display: flex;
-      align-items: center;
-      gap: 4px;
-    }
-    .bs-d-glasses-lens {
-      width: 19px;
-      height: 15px;
-      border: 2.2px solid #1a191b;
-      border-radius: 4px 4px 6px 6px;
-      background: linear-gradient(135deg, rgba(220, 236, 250, 0.24), rgba(255, 255, 255, 0.04));
-      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.45);
-    }
-    .bs-d-glasses-bridge {
-      width: 5px;
-      height: 2px;
-      background: #1a191b;
-      margin-bottom: 4px;
-    }
 
     .bs-empty-slot {
       width: 100%;
@@ -2226,26 +1634,11 @@
     btn.style.minWidth = `${meta.width}px`;
     btn.title = decor.caption ? `${meta.name}：${decor.caption}` : meta.name;
 
-    // 檢查是否有對應的真實去背圖片（./decor/{type}.png 或 .webp）
-    const assetKey = getDecorAssetKey(decor.type);
-    const assetInfo = ensureDecorImage(assetKey);
-    if (assetInfo && assetInfo.status === 'ok' && assetInfo.url) {
-      btn.classList.add('is-real-img');
-      const glowCls = decor.type === 'jellyfish_jar' && isNightAmbience() ? ' night-glow' : '';
-      btn.innerHTML = `
-        <div class="bs-d-real-wrap" style="max-width:${Math.max(meta.width, 96)}px;">
-          <img class="bs-d-real-img${glowCls}" src="${assetInfo.url}" alt="${escapeHtml(meta.name)}" />
-        </div>
-      `;
-      btn.addEventListener('click', () => openDecorItemModal(decor.id));
-      return btn;
-    }
-
     if (decor.type === 'custom_decor') {
       btn.classList.add('is-real-img');
       const cached = photoCache.get(decor.id) || '';
       btn.innerHTML = `
-        <div class="bs-d-real-wrap" data-cutout-mat="${escapeHtml(decor.id)}" style="max-width:${Math.max(meta.width, 118)}px;">
+        <div class="bs-d-real-wrap" data-cutout-mat="${escapeHtml(decor.id)}" style="max-width:${Math.max(meta.width, 122)}px;">
           ${cached
             ? `<img class="bs-d-real-img" src="${cached}" alt="${escapeHtml(decor.caption || '自訂擺件')}" />`
             : `<div class="bs-d-cutout-empty"><span>＋</span><span>上傳去背圖</span></div>`}
@@ -2262,127 +1655,23 @@
       return btn;
     }
 
-    if (decor.type === 'photo_frame') {
-      const cached = photoCache.get(decor.id) || '';
-      btn.innerHTML = `
-        <div class="bs-d-frame">
-          <div class="bs-d-frame-mat" data-photo-mat="${escapeHtml(decor.id)}">
-            ${cached
-              ? `<img class="bs-d-frame-img" src="${cached}" alt="${escapeHtml(decor.caption || '相框照片')}" />`
-              : `<div class="bs-d-frame-empty"><span>＋</span><span>放照片</span></div>`}
-          </div>
-          ${decor.caption ? `<div class="bs-d-frame-plate">${escapeHtml(decor.caption)}</div>` : ''}
+    const cached = photoCache.get(decor.id) || '';
+    btn.innerHTML = `
+      <div class="bs-d-frame">
+        <div class="bs-d-frame-mat" data-photo-mat="${escapeHtml(decor.id)}">
+          ${cached
+            ? `<img class="bs-d-frame-img" src="${cached}" alt="${escapeHtml(decor.caption || '相框照片')}" />`
+            : `<div class="bs-d-frame-empty"><span>＋</span><span>放照片</span></div>`}
         </div>
-      `;
-      if (!cached && decor.hasPhoto) {
-        loadDecorPhoto(decor.id).then((url) => {
-          if (!url) return;
-          const mat = btn.querySelector('[data-photo-mat]');
-          if (mat) mat.innerHTML = `<img class="bs-d-frame-img" src="${url}" alt="${escapeHtml(decor.caption || '相框照片')}" />`;
-        });
-      }
-    } else if (decor.type === 'candle') {
-      btn.innerHTML = `
-        <div class="bs-d-candle-wrap">
-          <div class="bs-d-candle-flame"></div>
-          <div class="bs-d-candle-jar"></div>
-        </div>
-      `;
-    } else if (decor.type === 'ivy') {
-      btn.innerHTML = `
-        <div class="bs-d-ivy">
-          <span class="bs-d-ivy-leaf l1"></span>
-          <span class="bs-d-ivy-leaf l2"></span>
-          <span class="bs-d-ivy-leaf l3"></span>
-          <span class="bs-d-ivy-leaf l4"></span>
-          <span class="bs-d-ivy-leaf l5"></span>
-          <span class="bs-d-ivy-leaf l6"></span>
-          <span class="bs-d-ivy-leaf l7"></span>
-          <span class="bs-d-ivy-leaf l8"></span>
-          <div class="bs-d-ivy-pot"></div>
-        </div>
-      `;
-    } else if (decor.type === 'eucalyptus') {
-      btn.innerHTML = `
-        <div class="bs-d-euc">
-          <div class="bs-d-euc-stem">
-            <span class="bs-d-euc-dot" style="top:4px; left:-6px;"></span>
-            <span class="bs-d-euc-dot" style="top:14px; left:3px;"></span>
-            <span class="bs-d-euc-dot" style="top:24px; left:-7px;"></span>
-            <span class="bs-d-euc-dot" style="top:34px; left:2px;"></span>
-          </div>
-          <div class="bs-d-euc-stem s2">
-            <span class="bs-d-euc-dot" style="top:6px; left:2px;"></span>
-            <span class="bs-d-euc-dot" style="top:18px; left:-6px;"></span>
-            <span class="bs-d-euc-dot" style="top:28px; left:3px;"></span>
-          </div>
-          <div class="bs-d-euc-bottle"></div>
-          <div class="bs-d-euc-cone"></div>
-        </div>
-      `;
-    } else if (decor.type === 'hourglass') {
-      btn.innerHTML = `
-        <div class="bs-d-hour">
-          <div class="bs-d-hour-cap"></div>
-          <div class="bs-d-hour-body">
-            <div class="bs-d-hour-bulb top"></div>
-            <div class="bs-d-hour-stream"></div>
-            <div class="bs-d-hour-bulb bot"></div>
-          </div>
-          <div class="bs-d-hour-cap"></div>
-        </div>
-      `;
-    } else if (decor.type === 'bookstack') {
-      btn.innerHTML = `
-        <div class="bs-d-stack">
-          <div class="bs-d-weight"></div>
-          <div class="bs-d-hbook b1"></div>
-          <div class="bs-d-hbook b2"></div>
-          <div class="bs-d-hbook b3"></div>
-        </div>
-      `;
-    } else if (decor.type === 'globe') {
-      btn.innerHTML = `
-        <div class="bs-d-globe">
-          <div class="bs-d-globe-arc"><div class="bs-d-globe-ball"></div></div>
-          <div class="bs-d-globe-stem"></div>
-          <div class="bs-d-globe-base"></div>
-        </div>
-      `;
-    } else if (decor.type === 'jellyfish_jar') {
-      const nightCls = isNightAmbience() ? ' night-glow' : '';
-      btn.innerHTML = `
-        <div class="bs-d-jelly${nightCls}">
-          <div class="bs-d-jelly-cap"></div>
-          <div class="bs-d-jelly-tank"><div class="bs-d-jelly-creature"></div></div>
-          <div class="bs-d-jelly-base"></div>
-        </div>
-      `;
-    } else if (decor.type === 'key_plaque') {
-      btn.innerHTML = `
-        <div class="bs-d-plaque">
-          <div class="bs-d-plaque-board">
-            <div class="bs-d-plaque-date">12·07</div>
-            <div class="bs-d-plaque-sub">CABIN</div>
-          </div>
-          <div class="bs-d-plaque-key"></div>
-        </div>
-      `;
-    } else if (decor.type === 'glasses_stand') {
-      const resting = isYanyuGlassesOnStand();
-      btn.innerHTML = `
-        <div class="bs-d-glasses">
-          ${resting ? `
-            <div class="bs-d-glasses-frame">
-              <div class="bs-d-glasses-lens"></div>
-              <div class="bs-d-glasses-bridge"></div>
-              <div class="bs-d-glasses-lens"></div>
-            </div>
-          ` : ''}
-          <div class="bs-d-glasses-post"></div>
-          <div class="bs-d-glasses-base"></div>
-        </div>
-      `;
+        ${decor.caption ? `<div class="bs-d-frame-plate">${escapeHtml(decor.caption)}</div>` : ''}
+      </div>
+    `;
+    if (!cached && decor.hasPhoto) {
+      loadDecorPhoto(decor.id).then((url) => {
+        if (!url) return;
+        const mat = btn.querySelector('[data-photo-mat]');
+        if (mat) mat.innerHTML = `<img class="bs-d-frame-img" src="${url}" alt="${escapeHtml(decor.caption || '相框照片')}" />`;
+      });
     }
 
     btn.addEventListener('click', () => openDecorItemModal(decor.id));
@@ -2399,25 +1688,13 @@
     const maxShelf = Math.max(4, ...list.map((d) => (d.shelf || 0) + 1));
 
     openBsModal(meta.name, (body) => {
-      const glassesHint = decor.type === 'glasses_stand'
-        ? (isYanyuGlassesOnStand()
-            ? '晏聿現在正在休息或剛醒，他的黑框眼鏡正安靜掛在架子上。'
-            : '晏聿現在戴著眼鏡，木架暫時空著。')
-        : meta.desc;
-
       body.innerHTML = `
-        ${meta.supportsPhoto ? `
-          <div class="bs-photo-lightbox" style="${meta.isCutout ? 'background:radial-gradient(circle at center, #332218, #19100b);' : ''}">
-            <div class="bs-photo-lightbox-mat" id="bsPhotoPreviewMat" style="${meta.isCutout ? 'background:transparent;' : ''}">
-              <div class="hint-text" style="color:${meta.isCutout ? '#c9b49c' : '#7d644c'}; margin:0;">${meta.isCutout ? '尚未上傳去背擺件圖，點下方按鈕選一張透明 PNG／WebP。' : '尚未放入照片，點下方按鈕選一張放進相框吧。'}</div>
-            </div>
-            <div class="bs-photo-caption-plate" id="bsPhotoCaptionPreview">${escapeHtml(decor.caption || '')}</div>
+        <div class="bs-photo-lightbox" style="${meta.isCutout ? 'background:radial-gradient(circle at center, #332218, #19100b);' : ''}">
+          <div class="bs-photo-lightbox-mat" id="bsPhotoPreviewMat" style="${meta.isCutout ? 'background:transparent;' : ''}">
+            <div class="hint-text" style="color:${meta.isCutout ? '#c9b49c' : '#7d644c'}; margin:0;">${meta.isCutout ? '尚未上傳去背擺件圖，點下方按鈕選一張透明 PNG／WebP。' : '尚未放入照片，點下方按鈕選一張放進相框吧。'}</div>
           </div>
-        ` : `
-          <div class="section-block">
-            <div class="hint-text" style="margin:0; line-height:1.7;">${escapeHtml(glassesHint)}</div>
-          </div>
-        `}
+          <div class="bs-photo-caption-plate" id="bsPhotoCaptionPreview">${escapeHtml(decor.caption || '')}</div>
+        </div>
 
         <div class="section-block">
           ${meta.supportsPhoto ? `
