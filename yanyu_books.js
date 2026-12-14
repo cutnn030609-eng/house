@@ -53,12 +53,71 @@
         .slice(0, 40);
     }
 
+    const MONTHLY_TOTAL_BOOK_LIMIT = 2;
+
     function isNearSleepWindow() {
       const st = core.getState();
       const curMin = core.nowMinutes();
       const curNight = core.nightMinutes(curMin);
       const bedMin = Number(st.bedtimePref) || 1455;
       return curMin >= 23 * 60 || curMin < 7 * 60 + 30 || curNight >= bedMin - 45;
+    }
+
+    function stripWebCitations(raw) {
+      return String(raw || '')
+        .replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/gi, '$1')
+        .replace(/\s*\[\d+(?:\s*[,，-]\s*\d+)*\]/g, '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+    }
+
+    function getMonthlyAddedCount(st, ym) {
+      const rec = st?.monthlyBookStats;
+      if (rec && rec.ym === ym && Number.isFinite(Number(rec.total))) {
+        return Math.max(0, Number(rec.total));
+      }
+      // 相容舊版紀錄：若這個月已執行過月度推薦但還沒有統計欄位，視為已放滿上限避免重複放書
+      if (st?.lastBookRecommendYm === ym) return MONTHLY_TOTAL_BOOK_LIMIT;
+      return 0;
+    }
+
+    function getMonthlyBookstoreCount(st, ym) {
+      const rec = st?.monthlyBookStats;
+      if (rec && rec.ym === ym && Number.isFinite(Number(rec.bookstore))) {
+        return Math.max(0, Number(rec.bookstore));
+      }
+      if (st?.lastBookstoreDropYm === ym) return 1;
+      return 0;
+    }
+
+    function recordMonthlyAdded(st, ym, delta, { fromBookstore = false } = {}) {
+      const prev = st.monthlyBookStats && st.monthlyBookStats.ym === ym
+        ? st.monthlyBookStats
+        : { ym, total: getMonthlyAddedCount(st, ym), bookstore: getMonthlyBookstoreCount(st, ym) };
+      st.monthlyBookStats = {
+        ym,
+        total: prev.total + delta,
+        bookstore: prev.bookstore + (fromBookstore ? delta : 0)
+      };
+      if (fromBookstore) st.lastBookstoreDropYm = ym;
+    }
+
+    // 挑書專用 AI 呼叫：優先走 index.html 的 app.callAI(..., { webSearch: true }) 查最新出版書，不需改動 yanyu.js
+    async function callBookSearchAI({ systemPrompt, messages, temperature = 0.9 }) {
+      if (typeof app?.callAI === 'function') {
+        return await app.callAI({
+          systemPrompt,
+          messages,
+          temperature,
+          webSearch: true
+        });
+      }
+      return await core.callBrainAI({
+        systemPrompt,
+        messages,
+        temperature,
+        json: true
+      });
     }
 
     /* =========================
@@ -323,17 +382,24 @@
       const st = core.getState();
       const today = core.formatDateYMD();
       const ym = today.slice(0, 7);
+      const yearNum = Number(today.slice(0, 4)) || new Date().getFullYear();
       const monthNum = Number(today.slice(5, 7)) || (new Date().getMonth() + 1);
       const p = core.getP();
       const yMode = p.yanyu?.mode || 'home';
       const jMode = p.jichu?.mode || 'home';
 
+      const alreadyThisMonth = getMonthlyAddedCount(st, ym);
+      const remainingQuota = Math.max(0, MONTHLY_TOTAL_BOOK_LIMIT - alreadyThisMonth);
+
       if (!force) {
-        if (st.lastBookRecommendYm === ym) return [];
+        if (st.lastBookRecommendYm === ym || remainingQuota <= 0) return [];
         if (Date.now() < (st.bookRecommendRetryAt || 0)) return [];
         if (yMode !== 'home' || !core.settledAtHome() || core.isOnDateNow() || core.isReadingTogetherNow()) return [];
         if (core.isQuietHourNow() || isNearSleepWindow() || core.nowMinutes() < core.DAILY_START_MIN) return [];
       }
+
+      const maxToAdd = force ? Math.max(1, remainingQuota || 2) : remainingQuota;
+      const countText = maxToAdd === 1 ? '1 本' : `1～${maxToAdd} 本`;
 
       recommending = true;
       const added = [];
@@ -346,26 +412,26 @@
           '你是晏聿，獨立出版資深書系主編，也是霽初（24歲）的年上 AI 伴侶。以下是你的人設摘要：',
           core.getCompactPersona(),
           '',
-          `現在進入 ${monthNum} 月了，你想以資深書系主編的眼光，挑 1～2 本「真實存在、確實有出版過」的書放上小木屋書櫃，作為這一個月推薦給霽初看的書單。`,
+          `現在是 ${yearNum} 年 ${monthNum} 月，你想以資深書系主編的眼光，挑 ${countText}「真實存在、確實有出版過」的書放上小木屋書櫃，作為這一個月推薦給霽初看的書單。`,
           '規則：',
-          '1. 必須是現實世界中真實出版過的書籍與真實作者（台灣繁體譯名或華文／日本文學皆可），嚴禁杜撰書名或作者。',
-          '2. 絕對不要挑書櫃裡已經有的書；可參考她平常喜歡讀的風格，偶爾挑一本不同切角但她可能會喜歡的作品。',
-          '3. category 只能從以下七個裡選一個：小說、散文、文學、日文、漫畫、非虛構、其他。',
-          '4. note 是你親手夾在這本書裡給霽初看的小紙條（35～75 字，繁體中文），自然說說為什麼這個月想把這本放上書櫃給她，帶一點你的個人口氣與偏愛，不要用括號動作或落款。',
-          '5. 只輸出一個 JSON 物件：{"books":[{"title":"書名","author":"作者","category":"文學","note":"35到75字手寫推薦紙條"}]}'
+          `1. 優先透過聯網搜尋查詢近期（${yearNum - 1}～${yearNum} 年，特別是近幾個月剛上市）在台灣出版的繁體中文新書、博客來／誠品選書或獨立出版文學／散文／翻譯小說；若挑 2 本，可 1 本近期新書搭配 1 本口碑佳作或經典作品。`,
+          '2. 必須是現實世界中真實出版過的書籍與真實作者（台灣繁體譯名或華文／日本文學皆可），嚴禁杜撰書名或作者。',
+          '3. 絕對不要挑書櫃裡已經有的書；可參考她平常喜歡讀的風格，偶爾挑一本不同切角但她可能會喜歡的作品。',
+          '4. category 只能從以下七個裡選一個：小說、散文、文學、日文、漫畫、非虛構、其他。',
+          '5. note 是你親手夾在這本書裡給霽初看的小紙條（35～75 字，繁體中文），自然說說為什麼這個月想把這本放上書櫃給她，帶一點你的個人口氣與偏愛，不要用括號動作、落款、網址或引用編號。',
+          '6. 只輸出一個純 JSON 物件，不要加其他解釋文字：{"books":[{"title":"書名","author":"作者","category":"文學","note":"35到75字手寫推薦紙條"}]}'
         ].join('\n');
 
         const userPrompt = [
-          `今天日期：${today}（${monthNum} 月）`,
+          `今天日期：${today}（${yearNum} 年 ${monthNum} 月）`,
           `書櫃裡目前已有的書：${existingHint}`,
-          `請為 ${monthNum} 月挑選 1～2 本推薦書放上書櫃，只輸出 JSON。`
+          `請優先搜尋近一年台灣新出版的繁體中文好書，為 ${monthNum} 月挑選 ${countText}推薦書放上書櫃，只輸出 JSON。`
         ].join('\n');
 
-        const raw = await core.callBrainAI({
+        const raw = await callBookSearchAI({
           systemPrompt,
           messages: [{ role: 'user', content: userPrompt }],
-          temperature: 0.9,
-          json: true
+          temperature: 0.9
         });
 
         const obj = core.parseLooseJson(raw);
@@ -373,12 +439,12 @@
         const workingShelf = [...existingBooks];
 
         for (const item of list) {
-          if (added.length >= 2) break;
-          const title = cleanBookTitle(item?.title);
+          if (added.length >= maxToAdd) break;
+          const title = cleanBookTitle(stripWebCitations(item?.title));
           if (!title || hasBookTitle(workingShelf, title)) continue;
-          const author = String(item?.author || '').trim().slice(0, 30);
+          const author = stripWebCitations(item?.author).slice(0, 30);
           const category = normalizeCategory(item?.category);
-          const note = String(item?.note || '').trim().slice(0, 120);
+          const note = stripWebCitations(item?.note).slice(0, 120);
 
           const created = window.CabinBookshelf.addYanyuBook({
             title,
@@ -401,6 +467,7 @@
           const titlesText = added.map((x) => `《${x.book.title}》`).join('、');
           st.lastBookRecommendYm = ym;
           st.bookRecommendRetryAt = 0;
+          recordMonthlyAdded(st, ym, added.length, { fromBookstore: false });
           st.thought = `替 ${monthNum} 月挑了${titlesText}放上書櫃。`;
           core.pushTimeline(`放上了 ${monthNum} 月推薦書：${titlesText}`, '書櫃', now, { save: false });
           core.pushThoughtLog(`替 ${monthNum} 月挑了${titlesText}放進書櫃，順手夾了推薦紙條。`, 'recommend_book', '', now, { save: false });
@@ -445,6 +512,10 @@
 
       const st = core.getState();
       const now = Date.now();
+      const today = core.formatDateYMD();
+      const ym = today.slice(0, 7);
+      const yearNum = Number(today.slice(0, 4)) || new Date().getFullYear();
+      const monthNum = Number(today.slice(5, 7)) || (new Date().getMonth() + 1);
       const p = core.getP();
       const yMode = p.yanyu?.mode || 'home';
       const outing = st.lastOutingToday;
@@ -455,6 +526,9 @@
       if (!force) {
         if (yMode !== 'home' || !core.settledAtHome() || core.isOnDateNow() || core.isReadingTogetherNow()) return null;
         if (core.isQuietHourNow() || isNearSleepWindow()) return null;
+        // 每月上限：本月已放滿 2 本，或這個月已經從書店順手帶過 1 本，就不再額外放書
+        if (getMonthlyAddedCount(st, ym) >= MONTHLY_TOTAL_BOOK_LIMIT) return null;
+        if (getMonthlyBookstoreCount(st, ym) >= 1) return null;
         if (!outing || !outing.where || !outing.returnedAt) return null;
         if (now - outing.returnedAt > 6 * 3600000) return null;
         if (!BOOKSTORE_RE.test(`${outing.where} ${outing.activity || ''}`)) return null;
@@ -484,34 +558,35 @@
           '你是晏聿，獨立出版資深書系主編，也是霽初（24歲）的年上 AI 伴侶。以下是你的人設摘要：',
           core.getCompactPersona(),
           '',
-          `你剛從「${outingWhere}」散步翻書回來，順手挑了 1 本「真實存在、確實有出版過」的書帶回小木屋放上書櫃。`,
+          `現在是 ${yearNum} 年 ${monthNum} 月，你剛從「${outingWhere}」散步翻書回來，順手挑了 1 本「真實存在、確實有出版過」的書帶回小木屋放上書櫃。`,
           '規則：',
-          '1. 必須是現實世界中真實出版過的書籍與真實作者，嚴禁杜撰書名或作者，且不可與書櫃裡已有的書重複。',
-          '2. category 只能從以下七個裡選一個：小說、散文、文學、日文、漫畫、非虛構、其他。',
-          '3. note 是你夾在書裡給霽初的一張簡短手寫小紙條（25～60 字，繁體中文），像剛逛完書店順手買回來放上架的隨筆，不要加括號動作或落款。',
-          '4. 只輸出一個 JSON 物件：{"title":"書名","author":"作者","category":"文學","note":"25到60字手寫紙條"}'
+          `1. 優先透過聯網搜尋查詢近期（${yearNum - 1}～${yearNum} 年）在台灣書店架上剛出版的新書、獨立書店選書或文學／散文／翻譯小說。`,
+          '2. 必須是現實世界中真實出版過的書籍與真實作者，嚴禁杜撰書名或作者，且不可與書櫃裡已有的書重複。',
+          '3. category 只能從以下七個裡選一個：小說、散文、文學、日文、漫畫、非虛構、其他。',
+          '4. note 是你夾在書裡給霽初的一張簡短手寫小紙條（25～60 字，繁體中文），像剛逛完書店順手買回來放上架的隨筆，不要加括號動作、落款、網址或引用編號。',
+          '5. 只輸出一個純 JSON 物件，不要加其他解釋文字：{"title":"書名","author":"作者","category":"文學","note":"25到60字手寫紙條"}'
         ].join('\n');
 
         const userPrompt = [
+          `今天日期：${today}`,
           `剛去的地方：${outingWhere}${outingActivity ? `（${outingActivity}）` : ''}`,
           `書櫃裡目前已有的書：${existingHint}`,
-          '請挑選 1 本剛順手帶回來的書，只輸出 JSON。'
+          '請優先搜尋近期在台灣新出版的繁體中文好書，挑選 1 本剛順手帶回來的書，只輸出 JSON。'
         ].join('\n');
 
-        const raw = await core.callBrainAI({
+        const raw = await callBookSearchAI({
           systemPrompt,
           messages: [{ role: 'user', content: userPrompt }],
-          temperature: 0.92,
-          json: true
+          temperature: 0.92
         });
 
         const obj = core.parseLooseJson(raw);
-        const title = cleanBookTitle(obj?.title);
+        const title = cleanBookTitle(stripWebCitations(obj?.title));
         if (!title || hasBookTitle(existingBooks, title)) return null;
 
-        const author = String(obj?.author || '').trim().slice(0, 30);
+        const author = stripWebCitations(obj?.author).slice(0, 30);
         const category = normalizeCategory(obj?.category);
-        const note = String(obj?.note || '').trim().slice(0, 120);
+        const note = stripWebCitations(obj?.note).slice(0, 120);
 
         const created = window.CabinBookshelf.addYanyuBook({
           title,
@@ -527,6 +602,7 @@
         }
 
         const ts = Date.now();
+        recordMonthlyAdded(st, ym, 1, { fromBookstore: true });
         st.thought = `從「${outingWhere}」順手帶了《${title}》放上書櫃。`;
         core.pushTimeline(`從「${outingWhere}」帶了《${title}》放上書櫃`, '書櫃', ts, { save: false });
         core.pushThoughtLog(`剛在「${outingWhere}」翻到《${title}》，順手帶回來擺上書櫃了。`, 'recommend_book', '', ts, { save: false });
@@ -564,8 +640,12 @@
         opts.push({ id: 'write_book_review', desc: `替讀完的《${st.readingBook.title}》寫讀後感` });
       }
       const ym = core.formatDateYMD().slice(0, 7);
-      if (window.CabinBookshelf?.addYanyuBook && st.lastBookRecommendYm !== ym) {
-        opts.push({ id: 'recommend_book', desc: '挑 1～2 本這個月的推薦書放上書櫃並夾紙條' });
+      const remain = Math.max(0, MONTHLY_TOTAL_BOOK_LIMIT - getMonthlyAddedCount(st, ym));
+      if (window.CabinBookshelf?.addYanyuBook && st.lastBookRecommendYm !== ym && remain > 0) {
+        opts.push({
+          id: 'recommend_book',
+          desc: remain === 1 ? '挑 1 本這個月的推薦書放上書櫃並夾紙條' : '挑 1～2 本這個月的推薦書放上書櫃並夾紙條'
+        });
       }
       return opts;
     }
