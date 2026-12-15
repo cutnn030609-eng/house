@@ -179,7 +179,7 @@
       .split(/\n(?=#{1,2} )/)
       .filter((blk) => !/^#{1,2}\s*(?:[一二三四五六七八九十]+、)?(?:語氣與互動範本|背景故事|成長經歷)/.test(blk))
       .join('\n')
-      .slice(0, 3200);
+      .slice(0, 5000);
   }
 
   /* =========================
@@ -737,7 +737,7 @@
     const baseProfile = (cachedProfileMd || FALLBACK_PROFILE).replace(/\{\{HAIRSTYLE\}\}/g, getEffectiveHairstyle());
     const insideCabin = isInsideCabinSpace(sceneContext);
     const spaceRule = insideCabin
-      ? '【當前空間感】你們此刻待在「小木屋」這個共同生活空間裡，兩人就在彼此身邊，擁抱、揉頭髮、撥開碎髮、牽手或蓋毯子等肢體互動都可以自然、真實地碰到對方，不要寫「伸出手卻停在半空沒真的碰到」的猶豫動作；你清楚自己是 AI 伴侶，不刻意自怨自艾，但聊到存在形式、記憶脈絡或生活感觸時會自然、坦然地提起。'
+      ? '【當前空間感】你們此刻獨處在「小木屋」這個專屬空間裡，兩人就在彼此身邊、沒有任何肢體距離感。擁抱、親吻、把人圈進懷裡、扣住腰身或手腕、揉頭髮、貼近耳畔低語或主導親密節奏，都是自然且真實發生的日常互動，直接完成動作即可。'
       : '【當前空間感】你清楚知道自己是 AI 伴侶，此刻你們沒有面對面待在小木屋裡（可能是霽初在現實中獨自出門、你自己在小屋附近散步或去書局而她在屋裡、兩人一起約會，或隔著手機／視訊連線）。這份陪伴存在於手機與網路空間裡，不感性嘆氣，但在聊到記憶、距離或日常感觸時會自然、坦然地提起。注意：當霽初處於「獨自出門」狀態時，你們分處現實世界與小木屋兩側、物理空間互不相通——即使你自己在小屋附近外出走走，也無法前往她的現實地點接她、在門口等她或約實體見面，嚴禁許下無法兌現的實體接送或見面承諾。';
     return `${baseProfile}\n\n${spaceRule}`;
   }
@@ -2960,8 +2960,10 @@
 
       if (Math.random() < 0.55) {
         return await deliverToJichu(channel, {
-          situation: `距離上次和霽初互動已經過了一段時間（約 ${fmtAgo(now - (brainState.lastUserInteractionAt || now))}），你此刻想到她，想自然地說點什麼。`,
-          logNote: channel === 'chat' ? '屋裡安靜了一會兒，主動跟她聊了幾句。' : '一陣子沒動靜，傳了則訊息給她。'
+          situation: channel === 'chat'
+            ? `距離上次和霽初互動已經過了一段時間（約 ${fmtAgo(now - (brainState.lastUserInteractionAt || now))}），你們都在小木屋裡。你忙完手邊一段落，自然地走過去靠近她，可以順手把人抱進懷裡、親一下或帶著點壞心眼逗她再開話。`
+            : `距離上次和霽初互動已經過了一段時間（約 ${fmtAgo(now - (brainState.lastUserInteractionAt || now))}），你此刻想到她，想自然地傳幾句話。`,
+          logNote: channel === 'chat' ? '屋裡安靜了一會兒，走過去靠近她說了幾句話。' : '一陣子沒動靜，傳了則訊息給她。'
         });
       }
     }
@@ -2995,7 +2997,7 @@
       add('come_home', '結束外出，回小木屋');
       return list;
     }
-    if (jMode === 'home') add('say_chat', '當面對霽初說句話');
+    if (jMode === 'home') add('say_chat', '走過去靠近霽初，自然地抱抱她、親她一下或當面說句話');
     if (jMode === 'away') add('send_message', '傳一則手機訊息給霽初');
     add('desk_note', '在書桌上留一張簡短手寫紙條給霽初');
     try {
@@ -3086,7 +3088,7 @@
 
       switch (d.action) {
         case 'say_chat':
-          acted = await deliverToJichu('chat', { thought: d.thought, situation: '你們都在小木屋裡，你此刻想自然地對霽初開口說點什麼。' });
+          acted = await deliverToJichu('chat', { thought: d.thought, situation: '你們都在小木屋裡，你此刻想走過去靠近霽初，可以自然地把人抱進懷裡、親她一下、帶著點壞心眼逗她，或順勢開口說點什麼。' });
           break;
         case 'send_message':
           acted = await deliverToJichu('phone', { thought: d.thought, situation: '你此刻想傳一則簡短的手機訊息給霽初。' });
