@@ -569,11 +569,20 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 10px;
+      flex-wrap: wrap;
+      gap: 8px 10px;
       padding: 10px 13px;
       border-radius: 16px;
       background: rgba(28, 20, 16, 0.92);
       border: 1px solid rgba(229, 169, 103, 0.65);
+    }
+
+    .ch-select-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+      margin-left: auto;
     }
 
     .ch-submodal-backdrop {
@@ -869,7 +878,7 @@
   }
 
   /* =========================
-     7. 區間對話整理存入共用記憶
+     7. 區間對話：整理存入記憶 ＆ 一鍵批次刪除
      ========================= */
   async function summarizeSelectedRange() {
     const { min, max } = getSelectedBounds();
@@ -930,6 +939,30 @@
 
     await renderChat(false);
     openMemoryEditor();
+  }
+
+  async function deleteSelectedRange() {
+    const { min, max, count } = getSelectedBounds();
+    const list = getHistory();
+    if (min < 0 || max < min || max >= list.length || count <= 0) return;
+
+    const ok = window.confirm(`確定要刪除 #${min + 1} ～ #${max + 1}（共 ${count} 段）對話嗎？刪除後無法復原。`);
+    if (!ok) return;
+
+    const removed = list.splice(min, count);
+    saveHistory(list);
+
+    for (const item of removed) {
+      if (item && item.imageKey) {
+        await deleteImageAsset(item.imageKey);
+      }
+    }
+
+    ui.selectMode = false;
+    ui.rangeStart = null;
+    ui.rangeEnd = null;
+    app.showToast(`已刪除 ${removed.length} 段對話`);
+    await renderChat(false);
   }
 
   /* =========================
@@ -1062,7 +1095,77 @@
   }
 
   /* =========================
-     9. 主畫面渲染
+     9. 局部更新工具（避免跳回最上面與洗掉草稿）
+     ========================= */
+  function renderApartBannerHtml(ctx) {
+    if (ctx.together) return '';
+    return `
+      <div class="ch-apart-banner">
+        <span>目前你們不在同一個地方（你在「${escapeHtml(ctx.jichuLocation)}」，晏聿在「${escapeHtml(ctx.yanyuLocation)}」），他會優先用手機傳訊息給你。</span>
+        <button class="btn" type="button" id="chJumpPhoneMsg" style="padding:4px 9px; font-size:11px; flex-shrink:0;">開手機訊息</button>
+      </div>
+    `;
+  }
+
+  function bindApartBannerEvents() {
+    chShell.querySelector('#chJumpPhoneMsg')?.addEventListener('click', () => {
+      closeChat();
+      if (window.CabinPhone && typeof window.CabinPhone.open === 'function') {
+        window.CabinPhone.open('messages');
+      } else {
+        app.openModule('phone', { app: 'messages' });
+      }
+    });
+  }
+
+  function refreshSceneHeader() {
+    if (!isChatOpen) return;
+    const ctx = getSceneContext(currentParams);
+    const dotClass = ctx.sceneKey === 'date' ? 'date' : (ctx.together ? '' : 'away');
+    const dotEl = chShell.querySelector('#chSceneDot');
+    const lblEl = chShell.querySelector('#chSceneLabel');
+    const apartWrap = chShell.querySelector('#chApartWrap');
+    if (dotEl) dotEl.className = `ch-scene-dot ${dotClass}`;
+    if (lblEl) lblEl.textContent = ctx.sceneLabel;
+    if (apartWrap) {
+      apartWrap.innerHTML = renderApartBannerHtml(ctx);
+      bindApartBannerEvents();
+    }
+  }
+
+  function syncSelectionUI() {
+    const bounds = getSelectedBounds();
+    const scrollArea = chShell.querySelector('#chScrollArea');
+    if (scrollArea) {
+      scrollArea.querySelectorAll('.ch-entry[data-ch-idx]').forEach((el) => {
+        const idx = Number(el.dataset.chIdx);
+        const selected = ui.selectMode && bounds.min >= 0 && idx >= bounds.min && idx <= bounds.max;
+        el.classList.toggle('selected', selected);
+      });
+    }
+
+    const infoEl = chShell.querySelector('#chSelectInfo');
+    if (infoEl) {
+      infoEl.textContent = bounds.count > 0
+        ? `已選 #${bounds.min + 1} ～ #${bounds.max + 1}（共 ${bounds.count} 段）`
+        : '先點起始那段，再點結束那段';
+    }
+
+    const saveBtn = chShell.querySelector('#chSaveRangeBtn');
+    if (saveBtn) {
+      saveBtn.disabled = bounds.count === 0 || ui.summarizing;
+      saveBtn.textContent = ui.summarizing ? '整理中...' : '存進記憶';
+    }
+
+    const delBtn = chShell.querySelector('#chDeleteRangeBtn');
+    if (delBtn) {
+      delBtn.disabled = bounds.count === 0 || ui.summarizing;
+      delBtn.textContent = bounds.count > 0 ? `刪除 (${bounds.count})` : '刪除';
+    }
+  }
+
+  /* =========================
+     10. 主畫面渲染
      ========================= */
   async function renderChat(scrollToBottom = true) {
     const currentSeq = ++renderSeq;
@@ -1070,14 +1173,23 @@
     const ctx = getSceneContext(currentParams);
     const bounds = getSelectedBounds();
 
+    // 重繪前記住原本的捲動位置與輸入草稿，避免彈回最上面
+    const prevScroll = chShell.querySelector('#chScrollArea');
+    const savedScrollTop = prevScroll ? prevScroll.scrollTop : null;
+    const wasNearBottom = prevScroll
+      ? (prevScroll.scrollHeight - prevScroll.scrollTop - prevScroll.clientHeight) < 80
+      : false;
+    const prevInput = chShell.querySelector('#chTextInput');
+    const savedDraft = prevInput ? prevInput.value : '';
+
     const dotClass = ctx.sceneKey === 'date' ? 'date' : (ctx.together ? '' : 'away');
 
     chShell.innerHTML = `
       <div class="ch-topbar">
         <div class="ch-topbar-group">
           <span class="ch-pill scene-tag">
-            <span class="ch-scene-dot ${dotClass}"></span>
-            <span>${escapeHtml(ctx.sceneLabel)}</span>
+            <span class="ch-scene-dot ${dotClass}" id="chSceneDot"></span>
+            <span id="chSceneLabel">${escapeHtml(ctx.sceneLabel)}</span>
           </span>
         </div>
 
@@ -1090,26 +1202,26 @@
         </div>
       </div>
 
-      ${!ctx.together ? `
-        <div class="ch-apart-banner">
-          <span>目前你們不在同一個地方（你在「${escapeHtml(ctx.jichuLocation)}」，晏聿在「${escapeHtml(ctx.yanyuLocation)}」），他會優先用手機傳訊息給你。</span>
-          <button class="btn" type="button" id="chJumpPhoneMsg" style="padding:4px 9px; font-size:11px; flex-shrink:0;">開手機訊息</button>
-        </div>
-      ` : ''}
+      <div id="chApartWrap">${renderApartBannerHtml(ctx)}</div>
 
       <div class="ch-scroll" id="chScrollArea"></div>
 
       <div class="ch-bottom">
         ${ui.selectMode ? `
           <div class="ch-select-bar">
-            <div style="font-size:12px; color:#f5e9da;">
+            <div id="chSelectInfo" style="font-size:12px; color:#f5e9da;">
               ${bounds.count > 0
                 ? `已選 #${bounds.min + 1} ～ #${bounds.max + 1}（共 ${bounds.count} 段）`
                 : '先點起始那段，再點結束那段'}
             </div>
-            <button class="btn primary" type="button" id="chSaveRangeBtn" style="padding:7px 13px; font-size:12px;" ${bounds.count === 0 || ui.summarizing ? 'disabled' : ''}>
-              ${ui.summarizing ? '整理中...' : '存進記憶'}
-            </button>
+            <div class="ch-select-actions">
+              <button class="btn danger" type="button" id="chDeleteRangeBtn" style="padding:7px 11px; font-size:12px;" ${bounds.count === 0 || ui.summarizing ? 'disabled' : ''}>
+                ${bounds.count > 0 ? `刪除 (${bounds.count})` : '刪除'}
+              </button>
+              <button class="btn primary" type="button" id="chSaveRangeBtn" style="padding:7px 13px; font-size:12px;" ${bounds.count === 0 || ui.summarizing ? 'disabled' : ''}>
+                ${ui.summarizing ? '整理中...' : '存進記憶'}
+              </button>
+            </div>
           </div>
         ` : `
           ${ui.pendingImageDataUrl ? `
@@ -1142,15 +1254,7 @@
       ui.rangeEnd = null;
       renderChat(false);
     });
-
-    chShell.querySelector('#chJumpPhoneMsg')?.addEventListener('click', () => {
-      closeChat();
-      if (window.CabinPhone && typeof window.CabinPhone.open === 'function') {
-        window.CabinPhone.open('messages');
-      } else {
-        app.openModule('phone', { app: 'messages' });
-      }
-    });
+    bindApartBannerEvents();
 
     const scrollArea = chShell.querySelector('#chScrollArea');
     let lastDateStr = '';
@@ -1168,6 +1272,7 @@
 
       const isSelected = ui.selectMode && bounds.min >= 0 && i >= bounds.min && i <= bounds.max;
       const entry = document.createElement('div');
+      entry.dataset.chIdx = String(i);
       entry.className = [
         'ch-entry',
         item.sender === 'me' ? 'me' : 'yanyu',
@@ -1192,6 +1297,7 @@
 
       if (ui.selectMode) {
         entry.addEventListener('click', () => {
+          if (ui.summarizing) return;
           if (ui.rangeStart === null) {
             ui.rangeStart = i;
             ui.rangeEnd = i;
@@ -1201,7 +1307,7 @@
             ui.rangeStart = i;
             ui.rangeEnd = i;
           }
-          renderChat(false);
+          syncSelectionUI();
         });
       } else if (photoSrc) {
         entry.querySelector('.ch-photo')?.addEventListener('click', () => {
@@ -1221,22 +1327,33 @@
       scrollArea.appendChild(typing);
     }
 
-    if (scrollToBottom) {
-      requestAnimationFrame(() => {
+    // 還原捲動位置（新訊息或原本就在底部時貼底；其餘維持原本閱讀位置）
+    const restoreScroll = () => {
+      if (scrollToBottom || (wasNearBottom && savedScrollTop !== null)) {
         scrollArea.scrollTop = scrollArea.scrollHeight;
-      });
-    }
+      } else if (savedScrollTop !== null) {
+        scrollArea.scrollTop = savedScrollTop;
+      }
+    };
+    restoreScroll();
+    requestAnimationFrame(restoreScroll);
 
     if (ui.selectMode) {
       chShell.querySelector('#chSaveRangeBtn')?.addEventListener('click', async () => {
-        if (bounds.count === 0 || ui.summarizing) return;
+        const curBounds = getSelectedBounds();
+        if (curBounds.count === 0 || ui.summarizing) return;
         ui.summarizing = true;
-        renderChat(false);
+        syncSelectionUI();
         try {
           await summarizeSelectedRange();
         } finally {
           ui.summarizing = false;
         }
+      });
+
+      chShell.querySelector('#chDeleteRangeBtn')?.addEventListener('click', async () => {
+        if (ui.summarizing) return;
+        await deleteSelectedRange();
       });
       return;
     }
@@ -1277,6 +1394,11 @@
     });
 
     const textInput = chShell.querySelector('#chTextInput');
+    if (savedDraft && !ui.sending) {
+      textInput.value = savedDraft;
+      textInput.style.height = 'auto';
+      textInput.style.height = `${Math.min(118, textInput.scrollHeight)}px`;
+    }
     textInput.addEventListener('input', () => {
       textInput.style.height = 'auto';
       textInput.style.height = `${Math.min(118, textInput.scrollHeight)}px`;
@@ -1310,6 +1432,7 @@
       saveHistory(nextList);
       app.emit('chat:user_spoke', { entry: myEntry, sceneContext: latestCtx });
 
+      textInput.value = '';
       ui.sending = true;
       await renderChat(true);
 
@@ -1340,7 +1463,7 @@
   }
 
   /* =========================
-     10. 開關聊天與接收晏聿主動開口
+     11. 開關聊天與接收晏聿主動開口
      ========================= */
   function openChat(params = {}) {
     currentParams = params || {};
@@ -1385,7 +1508,7 @@
 
     if (isChatOpen) {
       setChatUnreadCount(0);
-      renderChat(true);
+      renderChat(!ui.selectMode);
     } else if (markUnread) {
       setChatUnreadCount(unreadCount + 1);
       app.showToast('晏聿對你說話了');
@@ -1394,7 +1517,7 @@
   }
 
   /* =========================
-     11. 註冊進 CabinApp 與開放 CabinChat 接口給 yanyu.js
+     12. 註冊進 CabinApp 與開放 CabinChat 接口給 yanyu.js
      ========================= */
   app.registerModule('chat', {
     title: '和晏聿說話',
@@ -1405,7 +1528,7 @@
   });
 
   app.on('presence:change', () => {
-    if (isChatOpen) renderChat(false);
+    refreshSceneHeader();
   });
 
   app.on('reading:start', syncChatUnreadBadges);
