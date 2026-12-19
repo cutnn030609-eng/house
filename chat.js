@@ -14,6 +14,7 @@
     events: 'cabin_yanyu_events' // 與 phone_messages.js 共用同一份重要事件記憶
   };
 
+  const VISIBLE_STEP = 50; // 每次預設／分段載入的對話則數，避免 iPhone Safari 顯存不足
   const imgCache = new Map();
 
   function loadJSON(key, fallback) {
@@ -258,6 +259,7 @@
       align-items: center;
       gap: 8px;
       padding: calc(14px + env(safe-area-inset-top, 0px)) 14px 10px;
+      background: linear-gradient(180deg, rgba(14, 10, 8, 0.72) 0%, rgba(14, 10, 8, 0) 100%);
       z-index: 4;
     }
 
@@ -276,20 +278,20 @@
       padding: 0 12px;
       border-radius: 999px;
       border: 1px solid rgba(250, 226, 196, 0.2);
-      background: rgba(20, 15, 12, 0.56);
+      background: rgba(20, 15, 12, 0.68);
       color: #f7efe5;
       font-size: 12px;
       font-family: inherit;
       letter-spacing: 0.05em;
       cursor: pointer;
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
       white-space: nowrap;
       transition: background 0.18s ease, border-color 0.18s ease, transform 0.15s ease;
     }
 
     .ch-pill:hover {
-      background: rgba(38, 28, 22, 0.78);
+      background: rgba(38, 28, 22, 0.82);
       border-color: rgba(229, 169, 103, 0.48);
     }
 
@@ -335,9 +337,7 @@
       padding: 8px 12px;
       border-radius: 12px;
       border: 1px solid rgba(250, 226, 196, 0.18);
-      background: rgba(24, 18, 15, 0.68);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
+      background: rgba(24, 18, 15, 0.78);
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -351,21 +351,37 @@
       min-height: 0;
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
-      padding: 36px 14px 18px;
+      overscroll-behavior: contain;
+      padding: 12px 14px 18px;
       display: flex;
       flex-direction: column;
       gap: 14px;
-      -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.75) 8%, #000 16%, #000 100%);
-      mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.75) 8%, #000 16%, #000 100%);
+    }
+
+    .ch-load-more {
+      align-self: center;
+      padding: 7px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(250, 226, 196, 0.22);
+      background: rgba(24, 18, 15, 0.76);
+      color: #e8d8c4;
+      font-size: 12px;
+      font-family: inherit;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+    }
+
+    .ch-load-more:active {
+      transform: scale(0.96);
     }
 
     .ch-date-sep {
       align-self: center;
       padding: 3px 11px;
       border-radius: 999px;
-      background: rgba(18, 14, 11, 0.56);
+      background: rgba(18, 14, 11, 0.68);
       border: 1px solid rgba(250, 226, 196, 0.14);
-      color: rgba(245, 232, 216, 0.65);
+      color: rgba(245, 232, 216, 0.68);
       font-size: 11px;
       letter-spacing: 0.06em;
     }
@@ -402,6 +418,7 @@
       border: 1px solid rgba(229, 169, 103, 0.76);
     }
 
+    /* 移除單則氣泡的 backdrop-filter，徹底解決 iPhone Safari 長列表 GPU 顯存不足白屏閃退 */
     .ch-card {
       padding: 12px 15px;
       border-radius: 18px;
@@ -410,20 +427,18 @@
       letter-spacing: 0.02em;
       word-break: break-word;
       white-space: pre-wrap;
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.28);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
     }
 
     .ch-entry.yanyu .ch-card {
-      background: rgba(24, 18, 15, 0.72);
+      background: rgba(24, 18, 15, 0.84);
       border: 1px solid rgba(250, 226, 196, 0.16);
-      color: rgba(240, 228, 213, 0.9);
+      color: rgba(242, 230, 216, 0.94);
       border-bottom-left-radius: 6px;
     }
 
     .ch-entry.me .ch-card {
-      background: rgba(86, 60, 40, 0.72);
+      background: rgba(86, 60, 40, 0.84);
       border: 1px solid rgba(242, 198, 146, 0.28);
       color: #fff7ee;
       border-bottom-right-radius: 6px;
@@ -443,7 +458,7 @@
       object-fit: cover;
       cursor: pointer;
       border: 1px solid rgba(250, 226, 196, 0.2);
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.34);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
     }
 
     .ch-meta {
@@ -451,7 +466,7 @@
       align-items: center;
       gap: 8px;
       font-size: 10px;
-      color: rgba(245, 232, 216, 0.52);
+      color: rgba(245, 232, 216, 0.56);
       margin-top: 4px;
       padding: 0 5px;
       font-variant-numeric: tabular-nums;
@@ -460,7 +475,7 @@
     .ch-del-btn {
       background: transparent;
       border: none;
-      color: rgba(243, 178, 168, 0.76);
+      color: rgba(243, 178, 168, 0.78);
       font-size: 10px;
       font-family: inherit;
       cursor: pointer;
@@ -475,9 +490,9 @@
       align-self: flex-start;
       padding: 9px 14px;
       border-radius: 16px;
-      background: rgba(24, 18, 15, 0.68);
+      background: rgba(24, 18, 15, 0.78);
       border: 1px solid rgba(250, 226, 196, 0.14);
-      color: rgba(245, 232, 216, 0.72);
+      color: rgba(245, 232, 216, 0.76);
       font-size: 12px;
       letter-spacing: 0.05em;
     }
@@ -495,7 +510,7 @@
       padding: 8px 10px;
       margin-bottom: 8px;
       border-radius: 13px;
-      background: rgba(28, 21, 17, 0.86);
+      background: rgba(28, 21, 17, 0.88);
       border: 1px solid rgba(250, 226, 196, 0.18);
     }
 
@@ -519,15 +534,13 @@
       padding: 10px 13px;
       border-radius: 20px;
       border: 1px solid rgba(250, 226, 196, 0.22);
-      background: rgba(24, 18, 14, 0.76);
+      background: rgba(24, 18, 14, 0.82);
       color: #faf3ea;
       font-size: 14px;
       font-family: inherit;
       line-height: 1.45;
       resize: none;
       outline: none;
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
     }
 
     .ch-textarea:focus {
@@ -539,7 +552,7 @@
       padding: 0 12px;
       border-radius: 999px;
       border: 1px solid rgba(250, 226, 196, 0.22);
-      background: rgba(24, 18, 14, 0.76);
+      background: rgba(24, 18, 14, 0.82);
       color: #f6ece0;
       font-size: 12px;
       font-family: inherit;
@@ -548,8 +561,6 @@
       justify-content: center;
       cursor: pointer;
       flex-shrink: 0;
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
     }
 
     .ch-icon-action.send {
@@ -573,7 +584,7 @@
       gap: 8px 10px;
       padding: 10px 13px;
       border-radius: 16px;
-      background: rgba(28, 20, 16, 0.92);
+      background: rgba(28, 20, 16, 0.94);
       border: 1px solid rgba(229, 169, 103, 0.65);
     }
 
@@ -724,7 +735,8 @@
     rangeEnd: null,
     sending: false,
     summarizing: false,
-    pendingImageDataUrl: ''
+    pendingImageDataUrl: '',
+    visibleLimit: VISIBLE_STEP
   };
 
   function getHistory() {
@@ -1165,17 +1177,25 @@
   }
 
   /* =========================
-     10. 主畫面渲染
+     10. 主畫面渲染（支援分段載入與鎖定捲動位置）
      ========================= */
-  async function renderChat(scrollToBottom = true) {
+  async function renderChat(arg = true) {
+    const opts = typeof arg === 'object' && arg !== null
+      ? arg
+      : { scrollToBottom: Boolean(arg) };
+    const scrollToBottom = Boolean(opts.scrollToBottom);
+    const keepBottomOffset = Boolean(opts.keepBottomOffset);
+
     const currentSeq = ++renderSeq;
     const list = getHistory();
     const ctx = getSceneContext(currentParams);
     const bounds = getSelectedBounds();
+    const startIdx = Math.max(0, list.length - ui.visibleLimit);
 
-    // 重繪前記住原本的捲動位置與輸入草稿，避免彈回最上面
+    // 重繪前記住原本的捲動位置與輸入草稿
     const prevScroll = chShell.querySelector('#chScrollArea');
     const savedScrollTop = prevScroll ? prevScroll.scrollTop : null;
+    const savedDistFromBottom = prevScroll ? (prevScroll.scrollHeight - prevScroll.scrollTop) : null;
     const wasNearBottom = prevScroll
       ? (prevScroll.scrollHeight - prevScroll.scrollTop - prevScroll.clientHeight) < 80
       : false;
@@ -1257,9 +1277,22 @@
     bindApartBannerEvents();
 
     const scrollArea = chShell.querySelector('#chScrollArea');
+
+    if (startIdx > 0) {
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'ch-load-more';
+      moreBtn.textContent = `載入更早的對話（還有 ${startIdx} 則）`;
+      moreBtn.addEventListener('click', () => {
+        ui.visibleLimit += VISIBLE_STEP;
+        renderChat({ scrollToBottom: false, keepBottomOffset: true });
+      });
+      scrollArea.appendChild(moreBtn);
+    }
+
     let lastDateStr = '';
 
-    for (let i = 0; i < list.length; i++) {
+    for (let i = startIdx; i < list.length; i++) {
       const item = list[i];
       const dStr = formatDateYMD(new Date(item.time || Date.now()));
       if (dStr !== lastDateStr) {
@@ -1287,7 +1320,7 @@
       }
 
       entry.innerHTML = `
-        ${photoSrc ? `<img class="ch-photo" src="${photoSrc}" alt="分享的照片" />` : ''}
+        ${photoSrc ? `<img class="ch-photo" src="${photoSrc}" alt="分享的照片" loading="lazy" decoding="async" />` : ''}
         ${item.text ? `<div class="ch-card">${formatStoryHtml(item.text)}</div>` : ''}
         <div class="ch-meta">
           <span>#${i + 1} · ${formatTimeHM(item.time)}${item.scene ? ` · ${escapeHtml(item.scene)}` : ''}</span>
@@ -1327,9 +1360,11 @@
       scrollArea.appendChild(typing);
     }
 
-    // 還原捲動位置（新訊息或原本就在底部時貼底；其餘維持原本閱讀位置）
+    // 還原捲動位置
     const restoreScroll = () => {
-      if (scrollToBottom || (wasNearBottom && savedScrollTop !== null)) {
+      if (keepBottomOffset && savedDistFromBottom !== null) {
+        scrollArea.scrollTop = Math.max(0, scrollArea.scrollHeight - savedDistFromBottom);
+      } else if (scrollToBottom || (wasNearBottom && savedScrollTop !== null)) {
         scrollArea.scrollTop = scrollArea.scrollHeight;
       } else if (savedScrollTop !== null) {
         scrollArea.scrollTop = savedScrollTop;
@@ -1468,6 +1503,7 @@
   function openChat(params = {}) {
     currentParams = params || {};
     isChatOpen = true;
+    ui.visibleLimit = VISIBLE_STEP;
     chatOverlay.style.zIndex = currentParams.from === 'video' ? '52' : '';
     document.body.classList.add('chat-open');
     setChatUnreadCount(0);
