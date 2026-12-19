@@ -465,6 +465,7 @@
         halfAwakeUntil: 0,
         wokenByCallAt: 0,
         manualHoldUntil: 0,
+        activityLockUntil: 0,
         lastJichuSleepAt: 0,
         stayUpUntil: 0,
         sleepPromptedAt: 0,
