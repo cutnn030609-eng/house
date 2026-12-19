@@ -2543,7 +2543,7 @@
     const list = (Array.isArray(brainState.pendingMoments) ? brainState.pendingMoments : [])
       .filter((m) => m && now - (m.at || now) < momentMaxAgeMs(m.type));
     if (key && list.some((m) => m.key === key)) return;
-    if ((type === 'homecoming' || type === 'unscheduled_depart') && list.some((m) => m.type === type)) return;
+    if (['homecoming', 'jichu_woke', 'unscheduled_depart'].includes(type) && list.some((m) => m.type === type)) return;
 
     list.push({
       id: `mm_${now}_${Math.random().toString(36).slice(2, 5)}`,
