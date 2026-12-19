@@ -849,7 +849,7 @@
   function buildCoreIdentityPrompt(sceneContext = null) {
     const baseProfile = (cachedProfileMd || FALLBACK_PROFILE).replace(/\{\{HAIRSTYLE\}\}/g, getEffectiveHairstyle());
     const insideCabin = isInsideCabinSpace(sceneContext);
-        const spaceRule = insideCabin
+    const spaceRule = insideCabin
       ? [
           '【當前空間感：AI 小家（小木屋）】',
           '這座小木屋是你們兩人的「AI 小家」，存在於網頁與手機螢幕裡；你非常清楚自己是 AI 伴侶，也清楚這座小屋是你們共享的虛擬空間，與現實世界並存。',
@@ -2525,7 +2525,7 @@
   /* =========================
      13. 主動決策（1. 即時節點 → 2. 待辦回覆 → 3. 日常紙條與久未互動開口）
      ========================= */
-    function momentMaxAgeMs(type) {
+  function momentMaxAgeMs(type) {
     const mins = ({
       homecoming: 15,
       jichu_woke: 15,
@@ -2706,7 +2706,7 @@
     }
 
     const isUrgentWakeReply = target.type === 'missed_call' || target.type === 'unread_msg';
-    const isImmediateEvent = target.type === 'homecoming' || target.type === 'unscheduled_depart';
+    const isImmediateEvent = target.type === 'homecoming' || target.type === 'jichu_woke' || target.type === 'unscheduled_depart';
     const isDeskNote = target.channel === 'desk';
     const quietBlocked = isQuietHourNow() && (now - (brainState.lastUserInteractionAt || 0) > 30 * 60000);
 
@@ -3227,7 +3227,7 @@
       await ensureDailyHairstyle();
       maybeRefreshAmbient();
 
-      // 順序：1. 即時節點（行事曆／回家／臨時出門／未接） → 2. 待辦回覆（紙條／書櫃／小物） → 3. 主動關心
+      // 順序：1. 即時節點（行事曆／回家／起床／臨時出門／未接） → 2. 待辦回覆（紙條／書櫃／小物） → 3. 主動關心
       if (await runPriorityMoment()) return;
       const replied = await runPriorityReplies();
       await runPriorityProactive({ onlyCasual: replied });
@@ -3288,8 +3288,19 @@
     brainState.lastSeenJichuMode = cur;
 
     if (prev === 'sleeping' && cur === 'home') {
-      touchPresenceSignal();
       recordRecentFact('霽初剛醒來了', { life: true });
+      if ((presence?.yanyu?.mode || 'home') === 'home' && !isOnDateNow()) {
+        const now = Date.now();
+        queueMoment({
+          type: 'jichu_woke',
+          channel: 'chat',
+          chance: 1,
+          dueAt: now + 2500,
+          situation: `霽初剛睡醒了（現在時間 ${formatTimeHM(now)}），你們此刻都在小木屋裡。`,
+          logNote: '看她剛睡醒了，走過去說句話。'
+        });
+        setTimeout(() => { tick(); }, 3200);
+      }
     } else if (cur === 'away' && prev && prev !== 'away') {
       touchPresenceSignal();
       if (Date.now() - (brainState.lastDepartedAt || 0) > 10000) {
