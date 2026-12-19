@@ -1,11 +1,23 @@
 (() => {
   'use strict';
 
+  const app = window.CabinApp;
+  if (!app) {
+    console.warn('garden.js 需要先載入 index.html 的 CabinApp');
+    return;
+  }
+
+  /* =========================
+     1. 常數、預設月份與狀態讀寫
+     ========================= */
   const MODULE_NAME = 'garden';
   const CFG_KEY = 'cabin_garden_config';
   const STATE_KEY = 'cabin_garden_state';
   const CARRY_NOTE_KEY = 'cabin_garden_carry_note';
+  const CHAIR_BG_DB_KEY = 'garden_chair_bg_blob';
   const STYLE_ID = 'cabin-garden-styles';
+
+  const READING_PRESETS = ['一起讀書', '看小說', '發呆', '聽音樂看書'];
 
   const DEFAULT_MONTHS = [
     { month: 1,  cn: '一月',   label: '寒梅初綻',   flowerName: '寒梅',     line: '指尖拂過枝頭薄霜，聞到一點清冷的甜香。' },
@@ -36,17 +48,10 @@
     { h: 24.0, dark: 0.62, r: 14, g: 18, b: 36, tint: [24, 38, 74, 0.18] }
   ];
 
-  /* =========================
-     1. 儲存與設定讀寫
-     ========================= */
   function createDefaultConfig() {
     const months = {};
     DEFAULT_MONTHS.forEach((m) => {
-      months[m.month] = {
-        label: m.label,
-        flowerName: m.flowerName,
-        line: m.line
-      };
+      months[m.month] = { label: m.label, flowerName: m.flowerName, line: m.line };
     });
     return {
       monthMode: 'auto',     // 'auto' | 'manual'
@@ -95,30 +100,27 @@
     try {
       const parsed = JSON.parse(localStorage.getItem(STATE_KEY) || '{}');
       return Object.assign({
-        chairActivity: null,     // null | 'reading' | 'nap'
+        chairActivity: null, // null | 'reading' | 'nap'
         reading: {
           active: false,
-          bookTitle: '',
-          startedAt: 0,
-          accumulatedSec: 0,
-          paused: false,
-          note: ''
+          activity: '一起讀書',
+          startedAt: 0
         },
         nap: {
           active: false,
           startedAt: 0,
-          alarmTime: '',         // 'HH:MM'
+          alarmTime: '',
           alarmTimestamp: 0,
           webAlarmEnabled: true,
           ringing: false
         },
         lastFlowerInteraction: null,
         lastSessionSummary: null
-      }, parsed);
+      }, parsed && typeof parsed === 'object' ? parsed : {});
     } catch {
       return {
         chairActivity: null,
-        reading: { active: false, bookTitle: '', startedAt: 0, accumulatedSec: 0, paused: false, note: '' },
+        reading: { active: false, activity: '一起讀書', startedAt: 0 },
         nap: { active: false, startedAt: 0, alarmTime: '', alarmTimestamp: 0, webAlarmEnabled: true, ringing: false },
         lastFlowerInteraction: null,
         lastSessionSummary: null
@@ -157,41 +159,6 @@
 
   function getMonthDbKey(monthNum) {
     return `garden_bg_month_${monthNum}`;
-  }
-
-  const CHAIR_BG_DB_KEY = 'garden_chair_bg_blob';
-
-  function compressImageToBlob(file, maxSide = 1600, quality = 0.85) {
-    return new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onerror = () => resolve(file);
-      reader.onload = () => {
-        const img = new Image();
-        img.onerror = () => resolve(file);
-        img.onload = () => {
-          let w = img.naturalWidth || img.width;
-          let h = img.naturalHeight || img.height;
-          if (w <= maxSide && h <= maxSide) {
-            resolve(file);
-            return;
-          }
-          if (w >= h) {
-            h = Math.round((h * maxSide) / w);
-            w = maxSide;
-          } else {
-            w = Math.round((w * maxSide) / h);
-            h = maxSide;
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-          canvas.toBlob((blob) => resolve(blob || file), 'image/jpeg', quality);
-        };
-        img.src = reader.result;
-      };
-      reader.readAsDataURL(file);
-    });
   }
 
   function escapeHtml(str) {
@@ -239,17 +206,6 @@
     return slot === 'dusk' || slot === 'night' || h >= 17.0 || h < 6.2;
   }
 
-  function formatDuration(totalSec) {
-    const s = Math.max(0, Math.floor(totalSec));
-    const hh = Math.floor(s / 3600);
-    const mm = Math.floor((s % 3600) / 60);
-    const ss = s % 60;
-    if (hh > 0) {
-      return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
-    }
-    return `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
-  }
-
   function formatClockHHMM(dateObj) {
     const d = dateObj || new Date();
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -267,6 +223,39 @@
       target.setDate(target.getDate() + 1);
     }
     return target.getTime();
+  }
+
+  function compressImageToBlob(file, maxSide = 1600, quality = 0.85) {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onerror = () => resolve(file);
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => resolve(file);
+        img.onload = () => {
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (w <= maxSide && h <= maxSide) {
+            resolve(file);
+            return;
+          }
+          if (w >= h) {
+            h = Math.round((h * maxSide) / w);
+            w = maxSide;
+          } else {
+            w = Math.round((w * maxSide) / h);
+            h = maxSide;
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+          canvas.toBlob((blob) => resolve(blob || file), 'image/jpeg', quality);
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
   }
 
   function collectBookshelfTitles() {
@@ -292,7 +281,7 @@
   }
 
   /* =========================
-     2. 吵死人的網頁電子鬧鐘引擎（Web Audio API）
+     2. 超吵網頁電子鬧鐘引擎（Web Audio API）
      ========================= */
   let alarmAudioCtx = null;
   let alarmInterval = null;
@@ -315,7 +304,6 @@
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // 4 連急促雙頻方波／鋸齒波蜂鳴，穿透力極強
     for (let i = 0; i < 4; i++) {
       const t0 = now + i * 0.14;
       const dur = 0.095;
@@ -386,1057 +374,1040 @@
     }, 820);
   }
 
+  function triggerIphoneAlarmShortcut(hhmm) {
+    const name = (config.iphoneShortcutName || '小木屋鬧鐘').trim();
+    const timeText = hhmm || formatClockHHMM(new Date(Date.now() + 30 * 60 * 1000));
+    const url = `shortcuts://run-shortcut?name=${encodeURIComponent(name)}&input=text&text=${encodeURIComponent(timeText)}`;
+    window.location.href = url;
+  }
+
   /* =========================
-     3. 全域小睡鬧鐘背景監看 & 被抱回房間彩蛋掛鉤
+     3. 注入樣式（對齊 reading.js 獨立圖層與乾淨底欄）
      ========================= */
-  let mounted = false;
-  let rootEl = null;
-  let chairOpen = false;
-  let settingsOpen = false;
+  document.getElementById(STYLE_ID)?.remove();
+  const styleEl = document.createElement('style');
+  styleEl.id = STYLE_ID;
+  styleEl.textContent = `
+    /* 進入吊椅模式時隱藏頂部 HUD 的聊天按鈕，改由畫面下方的「和他說話」負責 */
+    body.garden-chair-open #btnChat {
+      display: none !important;
+    }
+
+    /* 花園全螢幕主場景：獨立圖層 z-index 19（在客廳之上，低於頂部 HUD(20)、手機(45)、聊天與系統彈窗） */
+    .gd-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 19;
+      display: none;
+      overflow: hidden;
+      background: radial-gradient(circle at center, #221913 0%, #100c09 100%);
+      color: #f6ece0;
+      font-family: "Noto Serif TC", "PingFang TC", "Hiragino Sans CNS", "Microsoft JhengHei", sans-serif;
+    }
+
+    .gd-overlay.open {
+      display: block;
+    }
+
+    .gd-viewport {
+      position: relative;
+      width: 100%;
+      height: 100dvh;
+      overflow-x: auto;
+      overflow-y: hidden;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      display: flex;
+      align-items: center;
+      cursor: grab;
+    }
+
+    .gd-viewport::-webkit-scrollbar {
+      display: none;
+    }
+
+    .gd-viewport.dragging {
+      cursor: grabbing;
+    }
+
+    .gd-stage {
+      position: relative;
+      flex: 0 0 auto;
+      height: 100dvh;
+      width: calc(100dvh * 9 / 16);
+      margin: 0 auto;
+      overflow: hidden;
+      background: #1a130e;
+      box-shadow: 0 0 60px rgba(0, 0, 0, 0.7);
+    }
+
+    .gd-bg-img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: fill;
+      pointer-events: none;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+
+    .gd-empty-bg {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 28px;
+      text-align: center;
+      background: radial-gradient(circle at 50% 35%, #2e241b 0%, #140f0b 100%);
+      color: #cbbba7;
+      z-index: 2;
+    }
+
+    .gd-empty-bg.hidden {
+      display: none;
+    }
+
+    .gd-atmo-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 3;
+      transition: background 0.65s ease, opacity 0.65s ease;
+    }
+
+    .gd-atmo-grade {
+      mix-blend-mode: multiply;
+    }
+
+    /* 桌上提燈 + 木柱壁燈 + 屋簷小串燈暖黃微光 */
+    .gd-lantern-glow {
+      background:
+        radial-gradient(ellipse 34% 28% at 91% 66%, rgba(255, 206, 126, 0.56) 0%, rgba(238, 166, 78, 0.22) 45%, rgba(238, 166, 78, 0) 78%),
+        radial-gradient(ellipse 26% 24% at 25% 23%, rgba(255, 208, 134, 0.44) 0%, rgba(235, 164, 82, 0.16) 46%, rgba(235, 164, 82, 0) 76%),
+        radial-gradient(circle 16% at 34% 15%, rgba(255, 214, 144, 0.28) 0%, rgba(255, 198, 118, 0) 74%),
+        radial-gradient(circle 16% at 50% 12%, rgba(255, 214, 144, 0.28) 0%, rgba(255, 198, 118, 0) 74%),
+        radial-gradient(circle 18% at 63% 10%, rgba(255, 214, 144, 0.30) 0%, rgba(255, 198, 118, 0) 74%),
+        radial-gradient(circle 18% at 90% 4%,  rgba(255, 214, 144, 0.30) 0%, rgba(255, 198, 118, 0) 74%),
+        radial-gradient(ellipse 46% 36% at 72% 76%, rgba(255, 196, 118, 0.20) 0%, rgba(235, 164, 82, 0) 76%);
+      mix-blend-mode: screen;
+      opacity: 0;
+    }
+
+    .gd-weather-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 4;
+    }
+
+    /* 互動熱區 */
+    .gd-hotspot {
+      position: absolute;
+      z-index: 6;
+      border: none;
+      background: transparent;
+      cursor: pointer;
+      padding: 0;
+      border-radius: 16px;
+      touch-action: manipulation;
+    }
+
+    .gd-hotspot:hover,
+    .gd-hotspot:focus-visible {
+      outline: none;
+      background: rgba(255, 226, 182, 0.05);
+    }
+
+    .gd-dot {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: rgba(255, 236, 206, 0.92);
+      box-shadow: 0 0 9px rgba(255, 214, 150, 0.78);
+      transform: translate(-50%, -50%) scale(1);
+      animation: gdPulse 2.8s infinite ease-in-out;
+      pointer-events: none;
+    }
+
+    .gd-label {
+      position: absolute;
+      left: 50%;
+      top: calc(50% + 13px);
+      transform: translateX(-50%);
+      white-space: nowrap;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      color: #f6ece0;
+      background: rgba(20, 15, 12, 0.78);
+      border: 1px solid rgba(250, 226, 196, 0.24);
+      padding: 2px 9px;
+      border-radius: 999px;
+      pointer-events: none;
+      opacity: 0.92;
+      transition: opacity 0.2s ease;
+    }
+
+    body.hide-hints .gd-dot,
+    body.hide-hints .gd-label {
+      opacity: 0;
+      animation: none;
+    }
+
+    body.hide-hints .gd-hotspot:hover .gd-label {
+      opacity: 0.92;
+    }
+
+    @keyframes gdPulse {
+      0%, 100% { transform: translate(-50%, -50%) scale(0.92); opacity: 0.72; }
+      50%      { transform: translate(-50%, -50%) scale(1.28); opacity: 1; }
+    }
+
+    /* 桌上提燈開關按鈕 */
+    .gd-lantern-btn {
+      position: absolute;
+      left: 90.5%;
+      top: 66.5%;
+      transform: translate(-50%, -50%);
+      z-index: 7;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: 1px solid rgba(250, 226, 196, 0.22);
+      background: rgba(20, 15, 12, 0.74);
+      color: rgba(245, 232, 216, 0.8);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      touch-action: manipulation;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.38);
+      transition: background 0.2s ease, border-color 0.2s ease, transform 0.12s ease, box-shadow 0.2s ease;
+    }
+
+    .gd-lantern-btn:active {
+      transform: translate(-50%, -50%) scale(0.92);
+    }
+
+    .gd-lantern-btn.on {
+      border-color: rgba(245, 198, 128, 0.82);
+      background: rgba(66, 45, 24, 0.88);
+      color: #ffe4ac;
+      box-shadow: 0 0 16px rgba(242, 184, 96, 0.45);
+    }
+
+    /* 花園底部控制列 */
+    .gd-bottom-bar {
+      position: absolute;
+      left: 14px;
+      right: 14px;
+      bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+      z-index: 12;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .gd-bottom-group {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      pointer-events: auto;
+    }
+
+    .gd-pill {
+      height: 34px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 13px;
+      border-radius: 999px;
+      border: 1px solid rgba(250, 226, 196, 0.2);
+      background: rgba(20, 15, 12, 0.76);
+      color: #f6ece0;
+      font-size: 12px;
+      font-family: inherit;
+      letter-spacing: 0.06em;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.34);
+      transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+    }
+
+    .gd-pill:hover {
+      background: rgba(36, 26, 19, 0.9);
+      border-color: rgba(229, 169, 103, 0.46);
+    }
+
+    .gd-pill:active {
+      transform: scale(0.95);
+    }
+
+    .gd-month-tag {
+      font-size: 11px;
+      color: #ead7c2;
+      padding: 0 11px;
+    }
+
+    /* 花叢互動輕語泡 */
+    .gd-whisper {
+      position: absolute;
+      left: 50%;
+      bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+      transform: translateX(-50%) translateY(10px);
+      max-width: min(360px, calc(100vw - 32px));
+      padding: 10px 16px;
+      border-radius: 16px;
+      background: rgba(24, 18, 14, 0.9);
+      border: 1px solid rgba(229, 169, 103, 0.45);
+      color: #f8efe4;
+      font-size: 13px;
+      line-height: 1.65;
+      text-align: center;
+      z-index: 16;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.28s ease, transform 0.28s ease;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    }
+
+    .gd-whisper.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* =========================
+       吊椅乾淨全螢幕場景（與 reading.js 完全同款排版）
+       ========================= */
+    .gd-chair-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 19;
+      background: linear-gradient(180deg, #211914 0%, #120d0a 100%);
+      color: #f8f2ea;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang TC", "Noto Sans TC", sans-serif;
+      display: none;
+      flex-direction: column;
+      justify-content: flex-end;
+      overflow: hidden;
+    }
+
+    .gd-chair-overlay.open {
+      display: flex;
+    }
+
+    .gd-chair-bg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.4s ease;
+      z-index: 0;
+    }
+
+    .gd-chair-bg.loaded {
+      opacity: 1;
+    }
+
+    .gd-chair-scrim {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background: linear-gradient(
+        180deg,
+        rgba(14, 10, 8, 0.42) 0%,
+        rgba(14, 10, 8, 0.08) 36%,
+        rgba(14, 10, 8, 0.12) 66%,
+        rgba(14, 10, 8, 0.56) 100%
+      );
+      transition: background 0.45s ease;
+    }
+
+    .gd-chair-overlay.napping .gd-chair-scrim {
+      background: linear-gradient(
+        180deg,
+        rgba(10, 12, 22, 0.50) 0%,
+        rgba(10, 12, 22, 0.16) 36%,
+        rgba(10, 12, 22, 0.22) 66%,
+        rgba(8, 10, 18, 0.68) 100%
+      );
+    }
+
+    /* 未放吊椅背景圖時才出現的小提示，放圖後完全隱藏 */
+    .gd-chair-empty-hint {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 4;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding: 16px 20px;
+      border-radius: 16px;
+      background: rgba(24, 17, 13, 0.58);
+      border: 1px solid rgba(250, 226, 196, 0.18);
+      color: rgba(255, 244, 232, 0.84);
+      font-size: 13px;
+      text-align: center;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+
+    .gd-chair-empty-hint.hidden {
+      display: none;
+    }
+
+    /* 底部按鈕上方的小狀態膠囊（點可改活動／調鬧鐘／換圖，不擋畫面） */
+    .gd-chair-activity-pill {
+      position: absolute;
+      left: 50%;
+      bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+      transform: translateX(-50%);
+      z-index: 6;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(246, 214, 173, 0.34);
+      background: rgba(24, 17, 13, 0.56);
+      color: rgba(255, 244, 232, 0.94);
+      font-size: 12.5px;
+      font-family: inherit;
+      letter-spacing: 0.05em;
+      white-space: nowrap;
+      max-width: 86vw;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      cursor: pointer;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+    }
+
+    .gd-chair-activity-pill:active {
+      transform: translateX(-50%) scale(0.96);
+    }
+
+    .gd-chair-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #e5a967;
+      box-shadow: 0 0 8px rgba(229, 169, 103, 0.85);
+      flex-shrink: 0;
+    }
+
+    .gd-chair-overlay.napping .gd-chair-dot {
+      background: #9cb4f4;
+      box-shadow: 0 0 8px rgba(156, 180, 244, 0.85);
+    }
+
+    /* 最底部兩顆按鈕：結束 & 和他說話（與 reading.js 完全同規格） */
+    .gd-chair-bottom-bar {
+      position: relative;
+      z-index: 5;
+      width: 100%;
+      max-width: 420px;
+      margin: 0 auto;
+      padding: 16px 24px calc(30px + env(safe-area-inset-bottom, 0px));
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+
+    .gd-chair-action-btn {
+      position: relative;
+      height: 52px;
+      border-radius: 999px;
+      border: 1px solid rgba(250, 226, 196, 0.24);
+      background: rgba(24, 18, 14, 0.56);
+      color: #f9f3eb;
+      font-size: 15px;
+      font-weight: 500;
+      font-family: inherit;
+      letter-spacing: 0.08em;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      cursor: pointer;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+      transition: background 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+    }
+
+    .gd-chair-action-btn:hover {
+      background: rgba(42, 31, 24, 0.74);
+    }
+
+    .gd-chair-action-btn:active {
+      transform: scale(0.96);
+    }
+
+    .gd-chair-action-btn.chat-btn {
+      background: rgba(229, 169, 103, 0.28);
+      border-color: rgba(242, 198, 142, 0.62);
+      color: #fff6e8;
+    }
+
+    .gd-chair-action-btn.chat-btn:hover {
+      background: rgba(229, 169, 103, 0.4);
+    }
+
+    .gd-chair-action-btn svg {
+      width: 17px;
+      height: 17px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex-shrink: 0;
+    }
+
+    /* =========================
+       吊椅選擇彈窗 & 花園設定彈窗（掛在 body 上，z-index: 55）
+       ========================= */
+    .gd-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 55;
+      background: rgba(10, 7, 5, 0.72);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .gd-modal-backdrop.open {
+      display: flex;
+    }
+
+    .gd-mode-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .gd-mode-tab {
+      padding: 14px 12px;
+      border-radius: 14px;
+      border: 1px solid rgba(250, 226, 196, 0.16);
+      background: rgba(255, 255, 255, 0.04);
+      color: #f6ece0;
+      font-family: inherit;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      transition: background 0.16s ease, border-color 0.16s ease;
+    }
+
+    .gd-mode-tab.active {
+      background: rgba(229, 169, 103, 0.22);
+      border-color: rgba(229, 169, 103, 0.76);
+      color: #fff4e4;
+    }
+
+    .gd-mode-tab-title {
+      font-size: 14.5px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+    }
+
+    .gd-mode-tab-sub {
+      font-size: 11px;
+      color: #c6b5a2;
+    }
+
+    .gd-chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 8px;
+    }
+
+    .gd-chip {
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(250, 226, 196, 0.18);
+      background: rgba(255, 255, 255, 0.05);
+      color: #f2e5d6;
+      font-size: 12px;
+      font-family: inherit;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .gd-chip.active,
+    .gd-chip:hover {
+      background: rgba(229, 169, 103, 0.24);
+      border-color: rgba(229, 169, 103, 0.72);
+      color: #fff5e6;
+    }
+
+    /* 12 個月卡片網格 */
+    .gd-month-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+      gap: 10px;
+    }
+
+    .gd-month-card {
+      background: rgba(15, 11, 8, 0.6);
+      border: 1px solid rgba(250, 226, 196, 0.14);
+      border-radius: 14px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .gd-month-card.current {
+      border-color: rgba(229, 169, 103, 0.72);
+      background: rgba(50, 35, 23, 0.5);
+    }
+
+    .gd-month-thumb {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      border-radius: 9px;
+      overflow: hidden;
+      background: rgba(34, 25, 19, 0.85);
+      border: 1px dashed rgba(250, 226, 196, 0.18);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #9e8d7b;
+      font-size: 11px;
+    }
+
+    .gd-month-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .gd-month-badge {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(16, 12, 9, 0.82);
+      color: #f6ece0;
+      font-size: 11px;
+    }
+
+    .gd-mini-input {
+      width: 100%;
+      padding: 6px 8px;
+      border-radius: 8px;
+      border: 1px solid rgba(250, 226, 196, 0.14);
+      background: rgba(12, 9, 7, 0.65);
+      color: #f6ece0;
+      font-size: 12px;
+      font-family: inherit;
+      outline: none;
+    }
+
+    .gd-mini-input:focus {
+      border-color: #e5a967;
+    }
+
+    /* 超吵鬧鐘響鈴覆蓋層 */
+    .gd-alarm-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 95;
+      background: rgba(12, 8, 6, 0.84);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      backdrop-filter: blur(8px);
+    }
+
+    .gd-alarm-card {
+      width: min(360px, 100%);
+      padding: 26px 20px;
+      border-radius: 22px;
+      background: rgba(34, 22, 16, 0.96);
+      border: 1px solid rgba(229, 169, 103, 0.78);
+      text-align: center;
+      box-shadow: 0 20px 56px rgba(0, 0, 0, 0.66);
+      animation: gdShake 0.42s infinite ease-in-out;
+    }
+
+    @keyframes gdShake {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-4px) rotate(-0.6deg); }
+      75% { transform: translateX(4px) rotate(0.6deg); }
+    }
+
+    .gd-alarm-icon {
+      font-size: 40px;
+      margin-bottom: 8px;
+    }
+
+    .gd-alarm-title {
+      font-size: 18px;
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      color: #fff3e2;
+    }
+
+    .gd-alarm-sub {
+      font-size: 13px;
+      color: #d6c2ae;
+      margin: 8px 0 18px;
+    }
+
+    .gd-alarm-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* 抱回房間溫柔過場層 */
+    .gd-carry-veil {
+      position: fixed;
+      inset: 0;
+      z-index: 98;
+      background: rgba(12, 10, 14, 0.92);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 28px;
+      opacity: 0;
+      transition: opacity 0.45s ease;
+    }
+
+    .gd-carry-veil.show {
+      opacity: 1;
+    }
+
+    .gd-carry-text {
+      max-width: 360px;
+      text-align: center;
+    }
+
+    .gd-carry-title {
+      font-size: 17px;
+      letter-spacing: 0.12em;
+      color: #f6e7d4;
+      margin-bottom: 10px;
+    }
+
+    .gd-carry-sub {
+      font-size: 13px;
+      line-height: 1.85;
+      color: #cab9a8;
+    }
+  `;
+  document.head.appendChild(styleEl);
+
+  /* =========================
+     4. 建立獨立 DOM（花園場景、吊椅場景、選擇彈窗、設定彈窗）
+     ========================= */
+  document.getElementById('gardenSceneOverlay')?.remove();
+  document.getElementById('gardenChairOverlay')?.remove();
+  document.getElementById('gardenChairPromptModal')?.remove();
+  document.getElementById('gardenSettingsModal')?.remove();
+
+  // 4.1 花園主場景 Overlay
+  const gardenOverlay = document.createElement('div');
+  gardenOverlay.id = 'gardenSceneOverlay';
+  gardenOverlay.className = 'gd-overlay';
+  gardenOverlay.innerHTML = `
+    <div class="gd-viewport" id="gdViewport">
+      <div class="gd-stage" id="gdStage">
+        <img class="gd-bg-img" id="gdBgImg" alt="季節花園" decoding="async" />
+
+        <div class="gd-empty-bg hidden" id="gdEmptyBg">
+          <div id="gdEmptyMonthTitle" style="font-size:15px; color:#f6ece0;">還沒放入這個月的花園照片</div>
+          <div style="font-size:12px; line-height:1.7;">點右下角「花園設定」放進 1～12 月照片，就會自動隨月份換季。</div>
+          <button class="btn primary" type="button" id="gdEmptyOpenSettings">前往放照片</button>
+        </div>
+
+        <div class="gd-atmo-layer gd-atmo-grade" id="gdAtmoGrade"></div>
+        <div class="gd-atmo-layer" id="gdAtmoTint"></div>
+        <div class="gd-atmo-layer gd-lantern-glow" id="gdLanternGlow"></div>
+
+        <canvas class="gd-weather-canvas" id="gdWeatherCanvas"></canvas>
+
+        <!-- 左側藤編吊椅熱區 -->
+        <button class="gd-hotspot" type="button" id="gdBtnChair"
+          style="left: 2%; top: 34%; width: 34%; height: 48%;" aria-label="吊椅">
+          <span class="gd-dot"></span>
+          <span class="gd-label">吊椅</span>
+        </button>
+
+        <!-- 季節花叢小互動熱區 -->
+        <button class="gd-hotspot" type="button" id="gdBtnFlower"
+          style="left: 37%; top: 53%; width: 25%; height: 19%;" aria-label="季節花叢">
+          <span class="gd-dot"></span>
+          <span class="gd-label" id="gdFlowerLabel">紅白山茶</span>
+        </button>
+
+        <!-- 右下角木桌手機熱區 -->
+        <button class="gd-hotspot" type="button" id="gdBtnPhone"
+          style="left: 64%; top: 74%; width: 22%; height: 16%;" aria-label="手機">
+          <span class="gd-dot"></span>
+          <span class="gd-label">手機</span>
+        </button>
+
+        <!-- 右下角桌上提燈暖光開關 -->
+        <button class="gd-lantern-btn" type="button" id="gdLanternBtn" aria-label="開關花園提燈與串燈">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 18h6"/>
+            <path d="M10 22h4"/>
+            <path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="gd-bottom-bar">
+      <div class="gd-bottom-group">
+        <button class="gd-pill" type="button" id="gdBtnBackCabin">← 回到客廳</button>
+        <button class="gd-pill gd-month-tag" type="button" id="gdMonthTag" title="點擊查看或切換月份">十二月 · 雪裡紅山茶</button>
+      </div>
+      <div class="gd-bottom-group">
+        <button class="gd-pill" type="button" id="gdBtnSettings">花園設定</button>
+      </div>
+    </div>
+
+    <div class="gd-whisper" id="gdWhisper"></div>
+  `;
+
+  // 4.2 吊椅乾淨全螢幕場景 Overlay（無中間大彈窗，完全比照 reading.js）
+  const chairOverlay = document.createElement('div');
+  chairOverlay.id = 'gardenChairOverlay';
+  chairOverlay.className = 'gd-chair-overlay';
+  chairOverlay.innerHTML = `
+    <img id="gdChairBgImg" class="gd-chair-bg" src="./garden_chair.jpg" alt="吊椅背景" />
+    <div class="gd-chair-scrim"></div>
+
+    <!-- 未設定吊椅照片時才顯示 -->
+    <div class="gd-chair-empty-hint hidden" id="gdChairEmptyHint">
+      <div>還沒有設定吊椅背景照片</div>
+      <label class="btn primary" style="cursor:pointer;">
+        選擇背景照片
+        <input type="file" id="gdChairEmptyBgInput" accept="image/*" hidden />
+      </label>
+    </div>
+
+    <!-- 底部按鈕上方的小狀態膠囊（點可改活動／調鬧鐘／換照片） -->
+    <button class="gd-chair-activity-pill" id="gdChairActivityPill" type="button" title="點擊更改活動、調整鬧鐘或更換背景">
+      <span class="gd-chair-dot"></span>
+      <span id="gdChairActivityText">花園吊椅 · 一起讀書</span>
+    </button>
+
+    <!-- 最下方兩顆按鈕：結束 & 和他說話 -->
+    <div class="gd-chair-bottom-bar">
+      <button class="gd-chair-action-btn" id="gdChairEndBtn" type="button">
+        <svg viewBox="0 0 24 24">
+          <path d="M18 6L6 18"/>
+          <path d="M6 6l12 12"/>
+        </svg>
+        <span>結束</span>
+      </button>
+
+      <button class="gd-chair-action-btn chat-btn" id="gdChairChatBtn" type="button">
+        <svg viewBox="0 0 24 24">
+          <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
+        </svg>
+        <span>和他說話</span>
+      </button>
+    </div>
+  `;
+
+  // 4.3 點吊椅（或點狀態膠囊）時的設定彈窗
+  const chairPromptModal = document.createElement('div');
+  chairPromptModal.id = 'gardenChairPromptModal';
+  chairPromptModal.className = 'gd-modal-backdrop';
+  chairPromptModal.innerHTML = `
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title" id="gdPromptTitle">花園吊椅要做什麼？</h2>
+        <button class="close-btn" type="button" id="gdPromptClose">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="gd-mode-tabs">
+          <button class="gd-mode-tab active" type="button" id="gdTabReading" data-mode="reading">
+            <span class="gd-mode-tab-title">讀書</span>
+            <span class="gd-mode-tab-sub">像閱讀區一樣安靜陪伴</span>
+          </button>
+          <button class="gd-mode-tab" type="button" id="gdTabNap" data-mode="nap">
+            <span class="gd-mode-tab-title">小睡</span>
+            <span class="gd-mode-tab-sub">設鬧鐘在吊椅打個盹</span>
+          </button>
+        </div>
+
+        <!-- 讀書設定區 -->
+        <div id="gdReadingConfigArea">
+          <div class="field">
+            <label for="gdReadingActInput">現在想做什麼／看哪本書？</label>
+            <input class="input" id="gdReadingActInput" type="text" placeholder="例如：一起讀書、看《我是貓》、聽雨發呆..." />
+            <div class="gd-chip-row" id="gdReadingPresetRow"></div>
+            <div class="gd-chip-row" id="gdReadingBooksRow"></div>
+          </div>
+        </div>
+
+        <!-- 小睡鬧鐘設定區 -->
+        <div id="gdNapConfigArea" style="display:none;">
+          <div class="field">
+            <label for="gdAlarmTimeInput">醒來時間</label>
+            <input class="input" id="gdAlarmTimeInput" type="time" />
+            <div class="gd-chip-row">
+              <button class="gd-chip" type="button" data-add-min="15">+15 分</button>
+              <button class="gd-chip" type="button" data-add-min="30">+30 分</button>
+              <button class="gd-chip" type="button" data-add-min="45">+45 分</button>
+              <button class="gd-chip" type="button" data-add-min="60">+1 小時</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label style="display:flex; align-items:center; gap:8px; color:var(--warm-text, #f6ece0); cursor:pointer; font-size:13px;">
+              <input type="checkbox" id="gdWebAlarmToggle" checked />
+              <span>開啟超吵網頁電子鬧鐘（時間到連續大聲響鈴）</span>
+            </label>
+            <div class="row-actions" style="margin-top:8px;">
+              <button class="btn" type="button" id="gdPreviewAlarmBtn" style="font-size:12px;">試聽鬧鐘聲音</button>
+              <button class="btn" type="button" id="gdIphoneAlarmBtn" style="font-size:12px;">用 iPhone 捷徑設鬧鐘</button>
+            </div>
+            <p class="hint-text">若沒被鬧鐘吵醒、一直睡到晏聿睡覺時間，他會自動把你抱回房間床上。</p>
+          </div>
+        </div>
+
+        <div class="row-actions" style="justify-content:space-between; margin-top:16px;">
+          <label class="btn" style="cursor:pointer;">
+            換吊椅照片
+            <input type="file" id="gdPromptChairBgInput" accept="image/*" hidden />
+          </label>
+          <div class="row-actions">
+            <button class="btn" type="button" id="gdPromptCancel">取消</button>
+            <button class="btn primary" type="button" id="gdPromptConfirm">開始</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // 4.4 花園設定彈窗（12 個月背景格子）
+  const settingsModal = document.createElement('div');
+  settingsModal.id = 'gardenSettingsModal';
+  settingsModal.className = 'gd-modal-backdrop';
+  settingsModal.innerHTML = `
+    <div class="modal-card wide">
+      <div class="modal-header">
+        <h2 class="modal-title">花園設定</h2>
+        <button class="close-btn" type="button" id="gdCloseSettings">×</button>
+      </div>
+      <div class="modal-body" id="gdSettingsBody"></div>
+    </div>
+  `;
+
+  document.body.appendChild(gardenOverlay);
+  document.body.appendChild(chairOverlay);
+  document.body.appendChild(chairPromptModal);
+  document.body.appendChild(settingsModal);
+
+  /* =========================
+     5. 執行期狀態變數
+     ========================= */
+  let isGardenOpen = false;
+  let isChairOpen = false;
+  let isSettingsOpen = false;
+  let isPromptOpen = false;
+  let promptMode = 'reading'; // 'reading' | 'nap'
   let currentBgObjectUrl = null;
   let currentChairBgObjectUrl = null;
-  let activeApp = null;
-  let activeClose = null;
   let weatherRafId = null;
   let weatherParticles = [];
   let weatherW = 320;
   let weatherH = 480;
-  let uiTickTimer = null;
+  let whisperTimer = null;
+  let settingsThumbUrls = [];
   let lastKnownYanyuMode = null;
   let carryInProgress = false;
 
-  function showGlobalAlarmBanner() {
-    let banner = document.getElementById('gardenGlobalAlarmOverlay');
-    if (banner) return;
-    banner = document.createElement('div');
-    banner.id = 'gardenGlobalAlarmOverlay';
-    banner.className = 'gd-alarm-overlay';
-    banner.innerHTML = `
-      <div class="gd-alarm-card">
-        <div class="gd-alarm-icon">⏰</div>
-        <div class="gd-alarm-title">小睡時間到啦！</div>
-        <div class="gd-alarm-sub">快起床，別再賴在吊椅上了（${escapeHtml(runtime.nap.alarmTime || formatClockHHMM())}）</div>
-        <div class="gd-alarm-actions">
-          <button class="gd-btn gd-btn-primary gd-btn-lg" type="button" id="gdBtnStopAlarmNow">我醒了 · 關閉鬧鐘</button>
-          <button class="gd-btn" type="button" id="gdBtnSnooze5">再賴 5 分鐘</button>
-        </div>
-      </div>
-    `;
-    document.body.appendChild(banner);
+  const gdViewport = document.getElementById('gdViewport');
+  const gdStage = document.getElementById('gdStage');
+  const gdBgImg = document.getElementById('gdBgImg');
+  const gdEmptyBg = document.getElementById('gdEmptyBg');
+  const gdWeatherCanvas = document.getElementById('gdWeatherCanvas');
+  const gdAtmoGrade = document.getElementById('gdAtmoGrade');
+  const gdAtmoTint = document.getElementById('gdAtmoTint');
+  const gdLanternGlow = document.getElementById('gdLanternGlow');
+  const gdLanternBtn = document.getElementById('gdLanternBtn');
+  const gdMonthTag = document.getElementById('gdMonthTag');
+  const gdFlowerLabel = document.getElementById('gdFlowerLabel');
+  const gdEmptyMonthTitle = document.getElementById('gdEmptyMonthTitle');
+  const gdWhisper = document.getElementById('gdWhisper');
 
-    banner.querySelector('#gdBtnStopAlarmNow').addEventListener('click', () => {
-      dismissNapAlarm(true);
-    });
-    banner.querySelector('#gdBtnSnooze5').addEventListener('click', () => {
-      stopAlarmSound();
-      const nextTs = Date.now() + 5 * 60 * 1000;
-      const nextD = new Date(nextTs);
-      runtime.nap.ringing = false;
-      runtime.nap.alarmTimestamp = nextTs;
-      runtime.nap.alarmTime = formatClockHHMM(nextD);
-      saveRuntimeState(runtime);
-      removeGlobalAlarmBanner();
-      if (mounted) renderChairView();
-      window.CabinApp?.showToast?.(`已延後 5 分鐘（${runtime.nap.alarmTime} 再叫你）`);
-    });
-  }
-
-  function removeGlobalAlarmBanner() {
-    document.getElementById('gardenGlobalAlarmOverlay')?.remove();
-  }
-
-  function triggerNapAlarm() {
-    runtime.nap.ringing = true;
-    saveRuntimeState(runtime);
-    if (runtime.nap.webAlarmEnabled) {
-      startAlarmSound();
-    }
-    showGlobalAlarmBanner();
-    if (mounted) renderChairView();
-  }
-
-  function dismissNapAlarm(finishNap = false) {
-    stopAlarmSound();
-    removeGlobalAlarmBanner();
-    runtime.nap.ringing = false;
-    if (finishNap) {
-      finishChairActivity('nap', { wakeReason: 'alarm' });
-    } else {
-      saveRuntimeState(runtime);
-      if (mounted) renderChairView();
-    }
-  }
-
-  function startBackgroundAlarmWatcher() {
-    if (alarmCheckTimer) return;
-    alarmCheckTimer = setInterval(() => {
-      if (!runtime.nap.active || !runtime.nap.alarmTimestamp || runtime.nap.ringing) return;
-      if (Date.now() >= runtime.nap.alarmTimestamp) {
-        triggerNapAlarm();
-      }
-    }, 1000);
-  }
-
-  function triggerCarryBackToBedroom(reasonText = '') {
-    if (carryInProgress) return;
-    if (!runtime.nap.active) return;
-    carryInProgress = true;
-
-    stopAlarmSound();
-    removeGlobalAlarmBanner();
-
-    const now = Date.now();
-    const napMinutes = runtime.nap.startedAt ? Math.max(1, Math.round((now - runtime.nap.startedAt) / 60000)) : 0;
-    const notePayload = {
-      at: now,
-      napMinutes,
-      month: getEffectiveMonth(),
-      monthLabel: getMonthMeta(getEffectiveMonth()).label,
-      message: reasonText || '看你在花園吊椅上睡到這麼晚還沒醒，外面起風了，怕你著涼就先把你抱回房間床上了。',
-      unread: true
-    };
-
-    try {
-      localStorage.setItem(CARRY_NOTE_KEY, JSON.stringify(notePayload));
-    } catch {}
-
-    runtime.chairActivity = null;
-    runtime.nap = {
-      active: false,
-      startedAt: 0,
-      alarmTime: '',
-      alarmTimestamp: 0,
-      webAlarmEnabled: runtime.nap.webAlarmEnabled,
-      ringing: false
-    };
-    runtime.lastSessionSummary = {
-      type: 'nap_carried_to_bedroom',
-      at: now,
-      durationMinutes: napMinutes
-    };
-    saveRuntimeState(runtime);
-
-    // 顯示溫柔過場，隨即切換回房間並維持睡覺狀態
-    const veil = document.createElement('div');
-    veil.className = 'gd-carry-veil';
-    veil.innerHTML = `
-      <div class="gd-carry-text">
-        <div class="gd-carry-title">外面起風了……</div>
-        <div class="gd-carry-sub">晏聿輕手輕腳將你從花園吊椅上抱起，帶回房間的床上蓋好被子。</div>
-      </div>
-    `;
-    document.body.appendChild(veil);
-    requestAnimationFrame(() => veil.classList.add('show'));
-
-    const app = window.CabinApp;
-    if (app) {
-      app.emit('garden:carried_to_bedroom', notePayload);
-    }
-
-    setTimeout(() => {
-      if (app) {
-        app.setJichuPresence('sleeping', false);
-        app.openModule('bedroom', { carriedFromGarden: true, carryNote: notePayload });
-      }
-      setTimeout(() => {
-        veil.classList.remove('show');
-        setTimeout(() => {
-          veil.remove();
-          carryInProgress = false;
-        }, 450);
-      }, 350);
-    }, 1500);
-  }
+  const gdChairBgImg = document.getElementById('gdChairBgImg');
+  const gdChairEmptyHint = document.getElementById('gdChairEmptyHint');
+  const gdChairActivityText = document.getElementById('gdChairActivityText');
 
   /* =========================
-     4. 樣式注入
-     ========================= */
-  function injectStyles() {
-    if (document.getElementById(STYLE_ID)) return;
-    const style = document.createElement('style');
-    style.id = STYLE_ID;
-    style.textContent = `
-      body.garden-chair-open #btnChat {
-        display: none !important;
-      }
-
-      .gd-root {
-        position: relative;
-        width: 100%;
-        height: 100dvh;
-        overflow: hidden;
-        background: radial-gradient(circle at center, #221913 0%, #100c09 100%);
-        color: #f6ece0;
-        font-family: "Noto Serif TC", "PingFang TC", "Hiragino Sans CNS", "Microsoft JhengHei", sans-serif;
-      }
-
-      .gd-viewport {
-        position: relative;
-        width: 100%;
-        height: 100dvh;
-        overflow-x: auto;
-        overflow-y: hidden;
-        -webkit-overflow-scrolling: touch;
-        scrollbar-width: none;
-        display: flex;
-        align-items: center;
-        cursor: grab;
-      }
-
-      .gd-viewport::-webkit-scrollbar {
-        display: none;
-      }
-
-      .gd-viewport.dragging {
-        cursor: grabbing;
-      }
-
-      .gd-stage {
-        position: relative;
-        flex: 0 0 auto;
-        height: 100dvh;
-        width: calc(100dvh * 9 / 16);
-        margin: 0 auto;
-        overflow: hidden;
-        background: #1a130e;
-        box-shadow: 0 0 60px rgba(0, 0, 0, 0.7);
-      }
-
-      .gd-bg-img {
-        display: block;
-        width: 100%;
-        height: 100%;
-        object-fit: fill;
-        pointer-events: none;
-        user-select: none;
-        -webkit-user-drag: none;
-      }
-
-      .gd-empty-bg {
-        position: absolute;
-        inset: 0;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 12px;
-        padding: 28px;
-        text-align: center;
-        background: radial-gradient(circle at 50% 35%, #2e241b 0%, #140f0b 100%);
-        color: #cbbba7;
-        z-index: 2;
-      }
-
-      .gd-empty-bg.hidden {
-        display: none;
-      }
-
-      .gd-atmo-layer {
-        position: absolute;
-        inset: 0;
-        pointer-events: none;
-        z-index: 3;
-        transition: background 0.65s ease, opacity 0.65s ease;
-      }
-
-      .gd-atmo-grade {
-        mix-blend-mode: multiply;
-      }
-
-      /* 提燈 + 木柱壁燈 + 屋簷串燈暖黃暈光 */
-      .gd-lantern-glow {
-        background:
-          radial-gradient(ellipse 34% 28% at 91% 66%, rgba(255, 206, 126, 0.56) 0%, rgba(238, 166, 78, 0.22) 45%, rgba(238, 166, 78, 0) 78%),
-          radial-gradient(ellipse 26% 24% at 25% 23%, rgba(255, 208, 134, 0.44) 0%, rgba(235, 164, 82, 0.16) 46%, rgba(235, 164, 82, 0) 76%),
-          radial-gradient(circle 16% at 34% 15%, rgba(255, 214, 144, 0.28) 0%, rgba(255, 198, 118, 0) 74%),
-          radial-gradient(circle 16% at 50% 12%, rgba(255, 214, 144, 0.28) 0%, rgba(255, 198, 118, 0) 74%),
-          radial-gradient(circle 18% at 63% 10%, rgba(255, 214, 144, 0.30) 0%, rgba(255, 198, 118, 0) 74%),
-          radial-gradient(circle 18% at 90% 4%,  rgba(255, 214, 144, 0.30) 0%, rgba(255, 198, 118, 0) 74%),
-          radial-gradient(ellipse 46% 36% at 72% 76%, rgba(255, 196, 118, 0.20) 0%, rgba(235, 164, 82, 0) 76%);
-        mix-blend-mode: screen;
-        opacity: 0;
-      }
-
-      .gd-weather-canvas {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        pointer-events: none;
-        z-index: 4;
-      }
-
-      /* 互動熱區 */
-      .gd-hotspot {
-        position: absolute;
-        z-index: 6;
-        border: none;
-        background: transparent;
-        cursor: pointer;
-        padding: 0;
-        border-radius: 16px;
-        touch-action: manipulation;
-      }
-
-      .gd-hotspot:hover,
-      .gd-hotspot:focus-visible {
-        outline: none;
-        background: rgba(255, 226, 182, 0.05);
-      }
-
-      .gd-dot {
-        position: absolute;
-        left: 50%;
-        top: 50%;
-        width: 9px;
-        height: 9px;
-        border-radius: 50%;
-        background: rgba(255, 236, 206, 0.92);
-        box-shadow: 0 0 9px rgba(255, 214, 150, 0.78);
-        transform: translate(-50%, -50%) scale(1);
-        animation: gdPulse 2.8s infinite ease-in-out;
-        pointer-events: none;
-      }
-
-      .gd-label {
-        position: absolute;
-        left: 50%;
-        top: calc(50% + 13px);
-        transform: translateX(-50%);
-        white-space: nowrap;
-        font-size: 11px;
-        letter-spacing: 0.08em;
-        color: #f6ece0;
-        background: rgba(20, 15, 12, 0.78);
-        border: 1px solid rgba(250, 226, 196, 0.24);
-        padding: 2px 9px;
-        border-radius: 999px;
-        pointer-events: none;
-        opacity: 0.92;
-        transition: opacity 0.2s ease;
-      }
-
-      body.hide-hints .gd-dot,
-      body.hide-hints .gd-label {
-        opacity: 0;
-        animation: none;
-      }
-
-      body.hide-hints .gd-hotspot:hover .gd-label {
-        opacity: 0.92;
-      }
-
-      @keyframes gdPulse {
-        0%, 100% { transform: translate(-50%, -50%) scale(0.92); opacity: 0.72; }
-        50%      { transform: translate(-50%, -50%) scale(1.28); opacity: 1; }
-      }
-
-      /* 桌上提燈開關按鈕 */
-      .gd-lantern-btn {
-        position: absolute;
-        left: 90.5%;
-        top: 66.5%;
-        transform: translate(-50%, -50%);
-        z-index: 7;
-        width: 36px;
-        height: 36px;
-        border-radius: 50%;
-        border: 1px solid rgba(250, 226, 196, 0.22);
-        background: rgba(20, 15, 12, 0.74);
-        color: rgba(245, 232, 216, 0.8);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
-        touch-action: manipulation;
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.38);
-        transition: background 0.2s ease, border-color 0.2s ease, transform 0.12s ease, box-shadow 0.2s ease;
-      }
-
-      .gd-lantern-btn:active {
-        transform: translate(-50%, -50%) scale(0.92);
-      }
-
-      .gd-lantern-btn.on {
-        border-color: rgba(245, 198, 128, 0.82);
-        background: rgba(66, 45, 24, 0.88);
-        color: #ffe4ac;
-        box-shadow: 0 0 16px rgba(242, 184, 96, 0.45);
-      }
-
-      /* 底部浮動控制列（回客廳、月度標籤、花園設定） */
-      .gd-bottom-bar {
-        position: fixed;
-        left: 14px;
-        right: 14px;
-        bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-        z-index: 18;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        pointer-events: none;
-      }
-
-      .gd-bottom-group {
-        display: flex;
-        align-items: center;
-        gap: 7px;
-        pointer-events: auto;
-      }
-
-      .gd-pill {
-        height: 34px;
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        padding: 0 13px;
-        border-radius: 999px;
-        border: 1px solid rgba(250, 226, 196, 0.2);
-        background: rgba(20, 15, 12, 0.76);
-        color: #f6ece0;
-        font-size: 12px;
-        font-family: inherit;
-        letter-spacing: 0.06em;
-        cursor: pointer;
-        backdrop-filter: blur(8px);
-        -webkit-backdrop-filter: blur(8px);
-        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.34);
-        transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
-      }
-
-      .gd-pill:hover {
-        background: rgba(36, 26, 19, 0.9);
-        border-color: rgba(229, 169, 103, 0.46);
-      }
-
-      .gd-pill:active {
-        transform: scale(0.95);
-      }
-
-      .gd-month-tag {
-        font-size: 11px;
-        color: #ead7c2;
-        padding: 0 11px;
-      }
-
-      /* 花叢互動輕語泡 */
-      .gd-whisper {
-        position: fixed;
-        left: 50%;
-        bottom: calc(64px + env(safe-area-inset-bottom, 0px));
-        transform: translateX(-50%) translateY(10px);
-        max-width: min(360px, calc(100vw - 32px));
-        padding: 10px 16px;
-        border-radius: 16px;
-        background: rgba(24, 18, 14, 0.9);
-        border: 1px solid rgba(229, 169, 103, 0.45);
-        color: #f8efe4;
-        font-size: 13px;
-        line-height: 1.65;
-        text-align: center;
-        z-index: 25;
-        opacity: 0;
-        pointer-events: none;
-        transition: opacity 0.28s ease, transform 0.28s ease;
-        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
-      }
-
-      .gd-whisper.show {
-        opacity: 1;
-        transform: translateX(-50%) translateY(0);
-      }
-
-      /* =========================
-         吊椅視角全螢幕層
-         ========================= */
-      .gd-chair-view {
-        position: fixed;
-        inset: 0;
-        z-index: 30;
-        display: none;
-        flex-direction: column;
-        justify-content: space-between;
-        background: #140f0b;
-      }
-
-      .gd-chair-view.open {
-        display: flex;
-      }
-
-      .gd-chair-bg-wrap {
-        position: absolute;
-        inset: 0;
-        overflow: hidden;
-        z-index: 0;
-      }
-
-      .gd-chair-bg-img {
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-        display: block;
-        user-select: none;
-        -webkit-user-drag: none;
-      }
-
-      .gd-chair-fallback {
-        position: absolute;
-        inset: 0;
-        background:
-          radial-gradient(circle at 28% 24%, rgba(229, 169, 103, 0.22) 0%, rgba(229, 169, 103, 0) 52%),
-          radial-gradient(circle at 75% 75%, rgba(164, 118, 76, 0.16) 0%, rgba(20, 15, 11, 0) 60%),
-          linear-gradient(180deg, #271d16 0%, #15100c 100%);
-      }
-
-      .gd-chair-scrim {
-        position: absolute;
-        inset: 0;
-        background: linear-gradient(180deg, rgba(12, 9, 7, 0.42) 0%, rgba(12, 9, 7, 0.18) 45%, rgba(12, 9, 7, 0.72) 100%);
-        pointer-events: none;
-        z-index: 1;
-        transition: background 0.5s ease;
-      }
-
-      .gd-chair-view.napping .gd-chair-scrim {
-        background: linear-gradient(180deg, rgba(10, 11, 20, 0.58) 0%, rgba(10, 12, 22, 0.44) 48%, rgba(8, 10, 18, 0.82) 100%);
-      }
-
-      .gd-chair-content {
-        position: relative;
-        z-index: 3;
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        padding: calc(68px + env(safe-area-inset-top, 0px)) 18px 18px;
-        overflow-y: auto;
-      }
-
-      .gd-chair-panel {
-        width: min(400px, 100%);
-        background: rgba(24, 18, 14, 0.82);
-        border: 1px solid rgba(250, 226, 196, 0.2);
-        border-radius: 22px;
-        padding: 20px 18px;
-        backdrop-filter: blur(12px);
-        -webkit-backdrop-filter: blur(12px);
-        box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
-      }
-
-      .gd-chair-title {
-        margin: 0 0 6px 0;
-        font-size: 16px;
-        font-weight: 500;
-        letter-spacing: 0.08em;
-        color: #f9efe3;
-      }
-
-      .gd-chair-sub {
-        margin: 0 0 16px 0;
-        font-size: 12px;
-        line-height: 1.65;
-        color: #c8b6a2;
-      }
-
-      .gd-choice-grid {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 10px;
-      }
-
-      .gd-choice-card {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 8px;
-        padding: 20px 12px;
-        border-radius: 16px;
-        border: 1px solid rgba(250, 226, 196, 0.2);
-        background: rgba(16, 12, 9, 0.58);
-        color: #f8efe4;
-        font-family: inherit;
-        cursor: pointer;
-        transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
-      }
-
-      .gd-choice-card:hover {
-        background: rgba(54, 38, 25, 0.72);
-        border-color: rgba(229, 169, 103, 0.65);
-      }
-
-      .gd-choice-card:active {
-        transform: scale(0.97);
-      }
-
-      .gd-choice-emoji {
-        font-size: 24px;
-        line-height: 1;
-      }
-
-      .gd-choice-name {
-        font-size: 14px;
-        letter-spacing: 0.08em;
-      }
-
-      .gd-choice-desc {
-        font-size: 11px;
-        color: #bfb09e;
-      }
-
-      .gd-field {
-        margin-bottom: 12px;
-      }
-
-      .gd-field label {
-        display: block;
-        font-size: 12px;
-        color: #c8b6a2;
-        margin-bottom: 6px;
-      }
-
-      .gd-input, .gd-select, .gd-textarea {
-        width: 100%;
-        padding: 10px 12px;
-        border-radius: 11px;
-        border: 1px solid rgba(250, 226, 196, 0.2);
-        background: rgba(12, 9, 7, 0.66);
-        color: #f6ece0;
-        font-size: 14px;
-        font-family: inherit;
-        outline: none;
-      }
-
-      .gd-textarea {
-        resize: vertical;
-        min-height: 68px;
-        line-height: 1.6;
-      }
-
-      .gd-input:focus, .gd-select:focus, .gd-textarea:focus {
-        border-color: #e5a967;
-      }
-
-      .gd-preset-row {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-        margin-top: 8px;
-      }
-
-      .gd-chip {
-        padding: 6px 10px;
-        border-radius: 999px;
-        border: 1px solid rgba(250, 226, 196, 0.18);
-        background: rgba(255, 255, 255, 0.05);
-        color: #efe2d3;
-        font-size: 12px;
-        font-family: inherit;
-        cursor: pointer;
-      }
-
-      .gd-chip.active, .gd-chip:hover {
-        background: rgba(229, 169, 103, 0.24);
-        border-color: rgba(229, 169, 103, 0.72);
-      }
-
-      .gd-timer-display {
-        text-align: center;
-        padding: 12px 0 8px;
-      }
-
-      .gd-timer-big {
-        font-size: 40px;
-        font-variant-numeric: tabular-nums;
-        letter-spacing: 0.06em;
-        color: #fff2e1;
-        text-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
-      }
-
-      .gd-timer-meta {
-        font-size: 12px;
-        color: #cdbba7;
-        margin-top: 6px;
-      }
-
-      .gd-row {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-        align-items: center;
-      }
-
-      .gd-btn {
-        padding: 9px 14px;
-        border-radius: 11px;
-        border: 1px solid rgba(250, 226, 196, 0.2);
-        background: rgba(255, 255, 255, 0.06);
-        color: #f6ece0;
-        font-size: 13px;
-        font-family: inherit;
-        cursor: pointer;
-        transition: background 0.16s ease, border-color 0.16s ease, transform 0.1s ease;
-      }
-
-      .gd-btn:hover {
-        background: rgba(255, 255, 255, 0.13);
-      }
-
-      .gd-btn:active {
-        transform: scale(0.97);
-      }
-
-      .gd-btn-primary {
-        background: rgba(229, 169, 103, 0.24);
-        border-color: rgba(229, 169, 103, 0.76);
-        color: #fff4e4;
-      }
-
-      .gd-btn-primary:hover {
-        background: rgba(229, 169, 103, 0.36);
-      }
-
-      .gd-btn-danger {
-        border-color: rgba(217, 122, 108, 0.48);
-        color: #f3b2a8;
-      }
-
-      .gd-btn-lg {
-        padding: 11px 20px;
-        font-size: 14px;
-      }
-
-      /* 吊椅模式最下方：固定兩顆按鈕（結束 ＆ 和他說話） */
-      .gd-chair-footer {
-        position: relative;
-        z-index: 4;
-        padding: 14px 18px calc(22px + env(safe-area-inset-bottom, 0px));
-        display: flex;
-        justify-content: center;
-        gap: 12px;
-      }
-
-      .gd-chair-footer .gd-footer-btn {
-        min-width: 128px;
-        height: 42px;
-        border-radius: 999px;
-        border: 1px solid rgba(250, 226, 196, 0.24);
-        background: rgba(22, 16, 12, 0.84);
-        color: #f6ece0;
-        font-size: 13px;
-        font-family: inherit;
-        letter-spacing: 0.08em;
-        cursor: pointer;
-        backdrop-filter: blur(10px);
-        -webkit-backdrop-filter: blur(10px);
-        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
-        transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
-      }
-
-      .gd-chair-footer .gd-footer-btn.primary {
-        background: rgba(229, 169, 103, 0.26);
-        border-color: rgba(229, 169, 103, 0.78);
-        color: #fff4e4;
-      }
-
-      .gd-chair-footer .gd-footer-btn:active {
-        transform: scale(0.96);
-      }
-
-      /* =========================
-         花園設定彈窗（12 個月背景格子）
-         ========================= */
-      .gd-modal-backdrop {
-        position: fixed;
-        inset: 0;
-        z-index: 80;
-        background: rgba(10, 7, 5, 0.76);
-        display: none;
-        align-items: center;
-        justify-content: center;
-        padding: 14px;
-      }
-
-      .gd-modal-backdrop.open {
-        display: flex;
-      }
-
-      .gd-modal-card {
-        width: min(680px, 100%);
-        max-height: 88dvh;
-        display: flex;
-        flex-direction: column;
-        background: rgba(27, 20, 16, 0.97);
-        border: 1px solid rgba(250, 226, 196, 0.18);
-        border-radius: 20px;
-        overflow: hidden;
-        box-shadow: 0 22px 54px rgba(0, 0, 0, 0.62);
-      }
-
-      .gd-modal-head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 14px 18px;
-        border-bottom: 1px solid rgba(250, 226, 196, 0.12);
-      }
-
-      .gd-modal-head h3 {
-        margin: 0;
-        font-size: 15px;
-        font-weight: 500;
-        letter-spacing: 0.08em;
-      }
-
-      .gd-close-x {
-        width: 30px;
-        height: 30px;
-        border-radius: 50%;
-        border: 1px solid rgba(250, 226, 196, 0.18);
-        background: rgba(255, 255, 255, 0.05);
-        color: #f6ece0;
-        font-size: 17px;
-        cursor: pointer;
-      }
-
-      .gd-modal-body {
-        padding: 16px 18px 22px;
-        overflow-y: auto;
-        -webkit-overflow-scrolling: touch;
-      }
-
-      .gd-sec {
-        margin-bottom: 18px;
-        padding-bottom: 18px;
-        border-bottom: 1px solid rgba(250, 226, 196, 0.1);
-      }
-
-      .gd-sec:last-child {
-        margin-bottom: 0;
-        padding-bottom: 0;
-        border-bottom: none;
-      }
-
-      .gd-sec-title {
-        font-size: 12px;
-        color: #e5a967;
-        letter-spacing: 0.1em;
-        margin: 0 0 10px 0;
-      }
-
-      .gd-month-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
-        gap: 10px;
-      }
-
-      .gd-month-card {
-        background: rgba(15, 11, 8, 0.6);
-        border: 1px solid rgba(250, 226, 196, 0.14);
-        border-radius: 14px;
-        padding: 10px;
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-      }
-
-      .gd-month-card.current {
-        border-color: rgba(229, 169, 103, 0.72);
-        background: rgba(50, 35, 23, 0.5);
-      }
-
-      .gd-month-thumb {
-        position: relative;
-        width: 100%;
-        aspect-ratio: 16 / 10;
-        border-radius: 9px;
-        overflow: hidden;
-        background: rgba(34, 25, 19, 0.85);
-        border: 1px dashed rgba(250, 226, 196, 0.18);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        color: #9e8d7b;
-        font-size: 11px;
-      }
-
-      .gd-month-thumb img {
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-        display: block;
-      }
-
-      .gd-month-badge {
-        position: absolute;
-        top: 6px;
-        left: 6px;
-        padding: 2px 7px;
-        border-radius: 999px;
-        background: rgba(16, 12, 9, 0.82);
-        color: #f6ece0;
-        font-size: 11px;
-      }
-
-      .gd-mini-input {
-        width: 100%;
-        padding: 6px 8px;
-        border-radius: 8px;
-        border: 1px solid rgba(250, 226, 196, 0.14);
-        background: rgba(12, 9, 7, 0.65);
-        color: #f6ece0;
-        font-size: 12px;
-        font-family: inherit;
-        outline: none;
-      }
-
-      .gd-mini-input:focus {
-        border-color: #e5a967;
-      }
-
-      .gd-hint {
-        font-size: 12px;
-        color: #bca995;
-        line-height: 1.65;
-        margin: 6px 0 0 0;
-      }
-
-      /* 吵死人鬧鐘響鈴覆蓋層 */
-      .gd-alarm-overlay {
-        position: fixed;
-        inset: 0;
-        z-index: 95;
-        background: rgba(12, 8, 6, 0.84);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 20px;
-        backdrop-filter: blur(8px);
-      }
-
-      .gd-alarm-card {
-        width: min(360px, 100%);
-        padding: 26px 20px;
-        border-radius: 22px;
-        background: rgba(34, 22, 16, 0.96);
-        border: 1px solid rgba(229, 169, 103, 0.78);
-        text-align: center;
-        box-shadow: 0 20px 56px rgba(0, 0, 0, 0.66);
-        animation: gdShake 0.42s infinite ease-in-out;
-      }
-
-      @keyframes gdShake {
-        0%, 100% { transform: translateX(0); }
-        25% { transform: translateX(-4px) rotate(-0.6deg); }
-        75% { transform: translateX(4px) rotate(0.6deg); }
-      }
-
-      .gd-alarm-icon {
-        font-size: 40px;
-        margin-bottom: 8px;
-      }
-
-      .gd-alarm-title {
-        font-size: 18px;
-        font-weight: 500;
-        letter-spacing: 0.08em;
-        color: #fff3e2;
-      }
-
-      .gd-alarm-sub {
-        font-size: 13px;
-        color: #d6c2ae;
-        margin: 8px 0 18px;
-      }
-
-      .gd-alarm-actions {
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-      }
-
-      /* 抱回房間溫柔轉場層 */
-      .gd-carry-veil {
-        position: fixed;
-        inset: 0;
-        z-index: 98;
-        background: rgba(12, 10, 14, 0.92);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 28px;
-        opacity: 0;
-        transition: opacity 0.45s ease;
-      }
-
-      .gd-carry-veil.show {
-        opacity: 1;
-      }
-
-      .gd-carry-text {
-        max-width: 360px;
-        text-align: center;
-      }
-
-      .gd-carry-title {
-        font-size: 17px;
-        letter-spacing: 0.12em;
-        color: #f6e7d4;
-        margin-bottom: 10px;
-      }
-
-      .gd-carry-sub {
-        font-size: 13px;
-        line-height: 1.85;
-        color: #cab9a8;
-      }
-    `;
-    document.head.appendChild(style);
-  }
-
-  /* =========================
-     5. 舞台縮放、光影與全螢幕天氣粒子
+     6. 舞台縮放、光影與全螢幕天氣粒子
      ========================= */
   function syncGardenStageSize(centerView = false) {
-    if (!mounted || !rootEl) return;
-    const viewport = rootEl.querySelector('#gdViewport');
-    const stage = rootEl.querySelector('#gdStage');
-    const img = rootEl.querySelector('#gdBgImg');
-    if (!viewport || !stage || !img) return;
-
-    const ratio = (img.naturalWidth && img.naturalHeight)
-      ? (img.naturalWidth / img.naturalHeight)
+    if (!isGardenOpen) return;
+    const ratio = (gdBgImg.naturalWidth && gdBgImg.naturalHeight)
+      ? (gdBgImg.naturalWidth / gdBgImg.naturalHeight)
       : (9 / 16);
     const vh = window.innerHeight;
     const stageW = Math.round(vh * ratio);
-    stage.style.height = `${vh}px`;
-    stage.style.width = `${stageW}px`;
+    gdStage.style.height = `${vh}px`;
+    gdStage.style.width = `${stageW}px`;
 
     resizeGardenWeatherCanvas();
 
-    if (centerView && viewport.scrollWidth > viewport.clientWidth) {
-      viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2;
+    if (centerView && gdViewport.scrollWidth > gdViewport.clientWidth) {
+      gdViewport.scrollLeft = (gdViewport.scrollWidth - gdViewport.clientWidth) / 2;
     }
   }
 
   function resizeGardenWeatherCanvas() {
-    if (!mounted || !rootEl) return;
-    const canvas = rootEl.querySelector('#gdWeatherCanvas');
-    const stage = rootEl.querySelector('#gdStage');
-    if (!canvas || !stage) return;
-    const rect = stage.getBoundingClientRect();
+    if (!isGardenOpen) return;
+    const rect = gdStage.getBoundingClientRect();
     weatherW = Math.max(120, Math.round(rect.width));
     weatherH = Math.max(120, Math.round(rect.height));
-    canvas.width = weatherW;
-    canvas.height = weatherH;
+    gdWeatherCanvas.width = weatherW;
+    gdWeatherCanvas.height = weatherH;
     resetGardenWeatherParticles();
   }
 
   function resetGardenWeatherParticles() {
     weatherParticles = [];
-    const env = activeApp?.getEnvState?.() || { weather: 'clear', effectiveTime: 'afternoon' };
+    const env = app.getEnvState ? app.getEnvState() : { weather: 'clear', effectiveTime: 'afternoon' };
     const w = env.weather || 'clear';
 
     if (w === 'rain') {
@@ -1486,10 +1457,10 @@
   }
 
   function shouldAnimateGardenWeather() {
-    if (!mounted || !rootEl) return false;
+    if (!isGardenOpen || isChairOpen || isSettingsOpen || isPromptOpen) return false;
     if (document.visibilityState !== 'visible') return false;
-    if (chairOpen || settingsOpen) return false;
-    const env = activeApp?.getEnvState?.() || { weather: 'clear', effectiveTime: 'afternoon' };
+    if (document.body.classList.contains('chat-open')) return false;
+    const env = app.getEnvState ? app.getEnvState() : { weather: 'clear', effectiveTime: 'afternoon' };
     if (env.weather === 'clear' && env.effectiveTime !== 'night') return false;
     return true;
   }
@@ -1504,24 +1475,19 @@
         cancelAnimationFrame(weatherRafId);
         weatherRafId = null;
       }
-      const canvas = rootEl?.querySelector('#gdWeatherCanvas');
-      if (canvas) {
-        const ctx = canvas.getContext('2d');
-        ctx && ctx.clearRect(0, 0, weatherW, weatherH);
-      }
+      const ctx = gdWeatherCanvas.getContext('2d');
+      ctx && ctx.clearRect(0, 0, weatherW, weatherH);
     }
   }
 
   function renderGardenWeatherFrame() {
     weatherRafId = null;
     if (!shouldAnimateGardenWeather()) return;
-    const canvas = rootEl?.querySelector('#gdWeatherCanvas');
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
+    const ctx = gdWeatherCanvas.getContext('2d');
     if (!ctx) return;
 
     ctx.clearRect(0, 0, weatherW, weatherH);
-    const env = activeApp?.getEnvState?.() || { weather: 'clear', effectiveTime: 'afternoon' };
+    const env = app.getEnvState ? app.getEnvState() : { weather: 'clear', effectiveTime: 'afternoon' };
     const w = env.weather || 'clear';
 
     if (w === 'rain') {
@@ -1580,8 +1546,8 @@
   }
 
   function applyGardenEnvironment() {
-    if (!mounted || !rootEl) return;
-    const env = activeApp?.getEnvState?.() || {
+    if (!isGardenOpen) return;
+    const env = app.getEnvState ? app.getEnvState() : {
       minutes: new Date().getHours() * 60 + new Date().getMinutes(),
       effectiveTime: 'afternoon',
       weather: 'clear'
@@ -1591,63 +1557,35 @@
     const baseDark = Math.min(0.68, light.dark + weatherBonus);
     const lit = isLanternLit(env);
 
-    const gradeEl = rootEl.querySelector('#gdAtmoGrade');
-    const tintEl = rootEl.querySelector('#gdAtmoTint');
-    const glowEl = rootEl.querySelector('#gdLanternGlow');
-    const lanternBtn = rootEl.querySelector('#gdLanternBtn');
-
-    if (gradeEl) {
-      if (lit) {
-        const topDark = (baseDark * 0.72).toFixed(3);
-        const bottomDark = (baseDark * 0.34).toFixed(3);
-        gradeEl.style.background = `linear-gradient(180deg, rgba(${light.r},${light.g},${light.b},${topDark}) 0%, rgba(${light.r},${light.g},${light.b},${bottomDark}) 100%)`;
-      } else {
-        gradeEl.style.background = `rgba(${light.r},${light.g},${light.b},${baseDark.toFixed(3)})`;
-      }
+    if (lit) {
+      const topDark = (baseDark * 0.72).toFixed(3);
+      const bottomDark = (baseDark * 0.34).toFixed(3);
+      gdAtmoGrade.style.background = `linear-gradient(180deg, rgba(${light.r},${light.g},${light.b},${topDark}) 0%, rgba(${light.r},${light.g},${light.b},${bottomDark}) 100%)`;
+    } else {
+      gdAtmoGrade.style.background = `rgba(${light.r},${light.g},${light.b},${baseDark.toFixed(3)})`;
     }
 
-    if (tintEl) {
-      const [tr, tg, tb, ta] = light.tint;
-      tintEl.style.background = ta > 0.005 ? `rgba(${tr},${tg},${tb},${ta.toFixed(3)})` : 'transparent';
-    }
+    const [tr, tg, tb, ta] = light.tint;
+    gdAtmoTint.style.background = ta > 0.005 ? `rgba(${tr},${tg},${tb},${ta.toFixed(3)})` : 'transparent';
 
-    if (glowEl) {
-      // 晚上或暗天色時小燈光暈會更柔和明顯；白天手動開也會有淡淡暖光
-      glowEl.style.opacity = lit ? (0.34 + baseDark * 0.62).toFixed(2) : '0';
-    }
-
-    if (lanternBtn) {
-      lanternBtn.classList.toggle('on', lit);
-      lanternBtn.title = lit ? '提燈與串燈已點亮（點擊切換）' : '點亮桌上提燈與串燈';
-    }
+    gdLanternGlow.style.opacity = lit ? (0.34 + baseDark * 0.62).toFixed(2) : '0';
+    gdLanternBtn.classList.toggle('on', lit);
+    gdLanternBtn.title = lit ? '提燈與串燈已點亮（點擊切換）' : '點亮桌上提燈與串燈';
 
     resetGardenWeatherParticles();
     syncGardenWeatherLoop();
   }
 
   /* =========================
-     6. 圖片載入（依 12 個月自動切換 + 吊椅圖）
+     7. 圖片載入（12 個月自動切換 + 吊椅照片）
      ========================= */
   async function loadCurrentMonthBg() {
-    if (!mounted || !rootEl) return;
     const monthNum = getEffectiveMonth();
     const meta = getMonthMeta(monthNum);
 
-    const imgEl = rootEl.querySelector('#gdBgImg');
-    const emptyEl = rootEl.querySelector('#gdEmptyBg');
-    const monthTagEl = rootEl.querySelector('#gdMonthTag');
-    const flowerLabelEl = rootEl.querySelector('#gdFlowerLabel');
-    const emptyMonthTitle = rootEl.querySelector('#gdEmptyMonthTitle');
-
-    if (monthTagEl) {
-      monthTagEl.textContent = `${meta.cn} · ${meta.label}`;
-    }
-    if (flowerLabelEl) {
-      flowerLabelEl.textContent = meta.flowerName;
-    }
-    if (emptyMonthTitle) {
-      emptyMonthTitle.textContent = `還沒放入「${meta.cn}」的花園照片`;
-    }
+    gdMonthTag.textContent = `${meta.cn} · ${meta.label}`;
+    gdFlowerLabel.textContent = meta.flowerName;
+    gdEmptyMonthTitle.textContent = `還沒放入「${meta.cn}」的花園照片`;
 
     if (currentBgObjectUrl) {
       URL.revokeObjectURL(currentBgObjectUrl);
@@ -1655,140 +1593,256 @@
     }
 
     try {
-      const blob = await activeApp?.db?.get?.('kv', getMonthDbKey(monthNum));
+      const blob = await app.db.get('kv', getMonthDbKey(monthNum));
       if (blob instanceof Blob) {
         currentBgObjectUrl = URL.createObjectURL(blob);
-        imgEl.src = currentBgObjectUrl;
-        emptyEl.classList.add('hidden');
+        gdBgImg.src = currentBgObjectUrl;
+        gdEmptyBg.classList.add('hidden');
         return;
       }
     } catch (err) {
       console.warn('[garden] 讀取月份圖片失敗：', err);
     }
 
-    // 若 IndexedDB 還沒放圖，嘗試載入資料夾預設圖 ./garden_<month>.jpg
-    imgEl.dataset.fallbackStep = 'month';
-    imgEl.src = `./garden_${monthNum}.jpg`;
+    gdBgImg.dataset.fallbackStep = 'month';
+    gdBgImg.src = `./garden_${monthNum}.jpg`;
   }
 
   async function loadChairBg() {
-    if (!mounted || !rootEl) return;
-    const imgEl = rootEl.querySelector('#gdChairBgImg');
-    const fallbackEl = rootEl.querySelector('#gdChairFallback');
-    if (!imgEl || !fallbackEl) return;
-
     if (currentChairBgObjectUrl) {
       URL.revokeObjectURL(currentChairBgObjectUrl);
       currentChairBgObjectUrl = null;
     }
-
     try {
-      const blob = await activeApp?.db?.get?.('kv', CHAIR_BG_DB_KEY);
+      const blob = await app.db.get('kv', CHAIR_BG_DB_KEY);
       if (blob instanceof Blob) {
         currentChairBgObjectUrl = URL.createObjectURL(blob);
-        imgEl.style.display = 'block';
-        imgEl.src = currentChairBgObjectUrl;
-        fallbackEl.style.display = 'none';
+        gdChairBgImg.src = currentChairBgObjectUrl;
         return;
       }
     } catch {}
+    gdChairBgImg.src = './garden_chair.jpg';
+  }
 
-    imgEl.style.display = 'block';
-    imgEl.src = './garden_chair.jpg';
+  async function saveChairBgFile(file) {
+    if (!file) return;
+    try {
+      const blob = await compressImageToBlob(file, 1600, 0.85);
+      await app.db.set('kv', blob, CHAIR_BG_DB_KEY);
+      await loadChairBg();
+      app.showToast('吊椅背景照片已更新並儲存');
+    } catch {
+      app.showToast('吊椅照片儲存失敗，請再試一次');
+    }
+  }
+
+  gdBgImg.addEventListener('load', () => {
+    gdEmptyBg.classList.add('hidden');
+    syncGardenStageSize(true);
+  });
+
+  gdBgImg.addEventListener('error', () => {
+    if (gdBgImg.dataset.fallbackStep === 'month') {
+      gdBgImg.dataset.fallbackStep = 'default';
+      gdBgImg.src = './garden.jpg';
+      return;
+    }
+    gdEmptyBg.classList.remove('hidden');
+    syncGardenStageSize(true);
+  });
+
+  gdChairBgImg.addEventListener('load', () => {
+    gdChairBgImg.classList.add('loaded');
+    gdChairEmptyHint.classList.add('hidden');
+  });
+
+  gdChairBgImg.addEventListener('error', () => {
+    gdChairBgImg.classList.remove('loaded');
+    gdChairEmptyHint.classList.remove('hidden');
+  });
+
+  /* =========================
+     8. 花園與吊椅開關控制（獨立圖層，開手機／聊天關閉後絕不跳出花園）
+     ========================= */
+  function openGardenScreen(params = {}) {
+    config = loadConfig();
+    runtime = loadRuntimeState();
+    isGardenOpen = true;
+    gardenOverlay.classList.add('open');
+
+    loadCurrentMonthBg();
+    applyGardenEnvironment();
+    syncGardenStageSize(true);
+
+    if (params?.openChair || runtime.reading.active || runtime.nap.active) {
+      openChairScreen();
+    }
+  }
+
+  function closeGardenScreen() {
+    closeChairScreenOnly();
+    closeChairPrompt();
+    closeSettingsModal();
+    isGardenOpen = false;
+    gardenOverlay.classList.remove('open');
+    syncGardenWeatherLoop();
+  }
+
+  function updateChairActivityPill() {
+    if (runtime.chairActivity === 'nap' && runtime.nap.active) {
+      const alarmStr = runtime.nap.alarmTime ? ` · 鬧鐘 ${runtime.nap.alarmTime}` : '';
+      gdChairActivityText.textContent = `花園吊椅 · 小睡中${alarmStr}`;
+      chairOverlay.classList.add('napping');
+    } else {
+      const act = (runtime.reading.activity || '一起讀書').trim();
+      gdChairActivityText.textContent = `花園吊椅 · ${act}`;
+      chairOverlay.classList.remove('napping');
+    }
+  }
+
+  function openChairScreen() {
+    isChairOpen = true;
+    document.body.classList.add('garden-chair-open');
+    updateChairActivityPill();
+    chairOverlay.classList.add('open');
+    loadChairBg();
+    syncGardenWeatherLoop();
+  }
+
+  function closeChairScreenOnly() {
+    isChairOpen = false;
+    document.body.classList.remove('garden-chair-open');
+    chairOverlay.classList.remove('open', 'napping');
+    syncGardenWeatherLoop();
   }
 
   /* =========================
-     7. 吊椅讀書與小睡流程
+     9. 吊椅選擇彈窗（讀書 / 小睡鬧鐘）
      ========================= */
-  let chairStep = 'choose'; // 'choose' | 'setup_reading' | 'setup_nap' | 'active_reading' | 'active_nap'
+  const gdPromptTitle = document.getElementById('gdPromptTitle');
+  const gdPromptConfirm = document.getElementById('gdPromptConfirm');
+  const gdTabReading = document.getElementById('gdTabReading');
+  const gdTabNap = document.getElementById('gdTabNap');
+  const gdReadingConfigArea = document.getElementById('gdReadingConfigArea');
+  const gdNapConfigArea = document.getElementById('gdNapConfigArea');
+  const gdReadingActInput = document.getElementById('gdReadingActInput');
+  const gdReadingPresetRow = document.getElementById('gdReadingPresetRow');
+  const gdReadingBooksRow = document.getElementById('gdReadingBooksRow');
+  const gdAlarmTimeInput = document.getElementById('gdAlarmTimeInput');
+  const gdWebAlarmToggle = document.getElementById('gdWebAlarmToggle');
 
-  function openChairView() {
-    if (!mounted || !rootEl) return;
-    chairOpen = true;
-    document.body.classList.add('garden-chair-open');
-    rootEl.querySelector('#gdChairView')?.classList.add('open');
-    syncGardenWeatherLoop();
+  function syncPromptModeUI() {
+    const isNap = promptMode === 'nap';
+    gdTabReading.classList.toggle('active', !isNap);
+    gdTabNap.classList.toggle('active', isNap);
+    gdReadingConfigArea.style.display = isNap ? 'none' : 'block';
+    gdNapConfigArea.style.display = isNap ? 'block' : 'none';
+    gdPromptConfirm.textContent = isChairOpen ? '套用' : (isNap ? '開始小睡' : '開始讀書');
+  }
 
-    if (runtime.reading.active) {
-      chairStep = 'active_reading';
-    } else if (runtime.nap.active) {
-      chairStep = 'active_nap';
+  function openChairPrompt(defaultMode = '') {
+    isPromptOpen = true;
+    promptMode = defaultMode || (runtime.chairActivity === 'nap' ? 'nap' : 'reading');
+    gdPromptTitle.textContent = isChairOpen ? '調整吊椅活動或鬧鐘' : '花園吊椅要做什麼？';
+
+    // 讀書預設按鈕與書櫃快捷
+    gdReadingActInput.value = runtime.reading.activity || '一起讀書';
+    gdReadingPresetRow.innerHTML = READING_PRESETS.map((act) => `
+      <button class="gd-chip" type="button" data-rd-preset="${escapeHtml(act)}">${escapeHtml(act)}</button>
+    `).join('');
+    gdReadingPresetRow.querySelectorAll('[data-rd-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        gdReadingActInput.value = btn.dataset.rdPreset;
+      });
+    });
+
+    const books = collectBookshelfTitles();
+    if (books.length) {
+      gdReadingBooksRow.innerHTML = books.slice(0, 6).map((b) => `
+        <button class="gd-chip" type="button" data-rd-book="${escapeHtml(b)}">《${escapeHtml(b)}》</button>
+      `).join('');
+      gdReadingBooksRow.querySelectorAll('[data-rd-book]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          gdReadingActInput.value = `看《${btn.dataset.rdBook}》`;
+        });
+      });
     } else {
-      chairStep = 'choose';
+      gdReadingBooksRow.innerHTML = '';
     }
 
-    loadChairBg();
-    renderChairView();
-  }
+    // 小睡鬧鐘預設時間
+    gdAlarmTimeInput.value = runtime.nap.alarmTime || formatClockHHMM(new Date(Date.now() + 30 * 60 * 1000));
+    gdWebAlarmToggle.checked = runtime.nap.webAlarmEnabled !== false;
 
-  function closeChairViewOnly() {
-    chairOpen = false;
-    document.body.classList.remove('garden-chair-open');
-    rootEl?.querySelector('#gdChairView')?.classList.remove('open', 'napping');
+    syncPromptModeUI();
+    chairPromptModal.classList.add('open');
     syncGardenWeatherLoop();
   }
 
-  function getReadingElapsedSec() {
-    const r = runtime.reading;
-    if (!r.active) return 0;
-    if (r.paused || !r.startedAt) return r.accumulatedSec || 0;
-    return (r.accumulatedSec || 0) + Math.floor((Date.now() - r.startedAt) / 1000);
+  function closeChairPrompt() {
+    isPromptOpen = false;
+    stopAlarmSound();
+    chairPromptModal.classList.remove('open');
+    syncGardenWeatherLoop();
   }
 
-  function startReadingSession(bookTitle) {
+  function startOrUpdateChairReading(activityText) {
+    const act = String(activityText || '').trim() || '一起讀書';
+    const wasNap = runtime.nap.active;
+    if (wasNap) {
+      stopAlarmSound();
+      removeGlobalAlarmBanner();
+      runtime.nap = {
+        active: false,
+        startedAt: 0,
+        alarmTime: '',
+        alarmTimestamp: 0,
+        webAlarmEnabled: runtime.nap.webAlarmEnabled,
+        ringing: false
+      };
+      if (app.getPresence?.()?.jichu?.mode === 'sleeping') {
+        app.setJichuPresence('home', false);
+      }
+    }
+
     runtime.chairActivity = 'reading';
     runtime.reading = {
       active: true,
-      bookTitle: (bookTitle || '').trim() || '手邊的書',
-      startedAt: Date.now(),
-      accumulatedSec: 0,
-      paused: false,
-      note: ''
+      activity: act,
+      startedAt: runtime.reading.active && runtime.reading.startedAt ? runtime.reading.startedAt : Date.now()
     };
     saveRuntimeState(runtime);
-    chairStep = 'active_reading';
-    activeApp?.emit?.('garden:reading_start', { bookTitle: runtime.reading.bookTitle });
-    renderChairView();
+
+    app.emit('garden:reading_start', { activity: act });
+    openChairScreen();
+    app.showToast(`開始在花園吊椅「${act}」`);
   }
 
-  function startNapSession(alarmHHMM, webAlarmEnabled) {
+  function startOrUpdateChairNap(alarmHHMM, webAlarmEnabled) {
     ensureAudioCtx();
     const ts = alarmHHMM ? computeNextTimestampForHHMM(alarmHHMM) : 0;
+
+    runtime.reading = { active: false, activity: runtime.reading.activity || '一起讀書', startedAt: 0 };
     runtime.chairActivity = 'nap';
     runtime.nap = {
       active: true,
-      startedAt: Date.now(),
+      startedAt: runtime.nap.active && runtime.nap.startedAt ? runtime.nap.startedAt : Date.now(),
       alarmTime: alarmHHMM || '',
       alarmTimestamp: ts,
       webAlarmEnabled: Boolean(webAlarmEnabled),
       ringing: false
     };
     saveRuntimeState(runtime);
-    chairStep = 'active_nap';
 
-    activeApp?.setJichuPresence?.('sleeping', false);
-    activeApp?.emit?.('garden:nap_start', { alarmTime: runtime.nap.alarmTime });
-    renderChairView();
-    activeApp?.showToast?.(alarmHHMM ? `已在吊椅上開始小睡，鬧鐘設在 ${alarmHHMM}` : '已在吊椅上開始小睡');
+    app.setJichuPresence('sleeping', false);
+    app.emit('garden:nap_start', { alarmTime: runtime.nap.alarmTime });
+    openChairScreen();
+    app.showToast(alarmHHMM ? `已在吊椅開始小睡，鬧鐘設在 ${alarmHHMM}` : '已在吊椅開始小睡');
   }
 
-  function finishChairActivity(type, extra = {}) {
+  function endChairSession(extra = {}) {
     const now = Date.now();
-    if (type === 'reading') {
-      const sec = getReadingElapsedSec();
-      runtime.lastSessionSummary = {
-        type: 'reading',
-        bookTitle: runtime.reading.bookTitle,
-        durationMinutes: Math.max(1, Math.round(sec / 60)),
-        note: runtime.reading.note || '',
-        at: now
-      };
-      runtime.reading = { active: false, bookTitle: '', startedAt: 0, accumulatedSec: 0, paused: false, note: '' };
-      if (runtime.chairActivity === 'reading') runtime.chairActivity = null;
-      saveRuntimeState(runtime);
-      activeApp?.emit?.('garden:reading_end', runtime.lastSessionSummary);
-      activeApp?.showToast?.(`結束閱讀（共 ${formatDuration(sec)}）`);
-    } else if (type === 'nap') {
+    if (runtime.chairActivity === 'nap' || runtime.nap.active) {
       stopAlarmSound();
       removeGlobalAlarmBanner();
       const mins = runtime.nap.startedAt ? Math.max(1, Math.round((now - runtime.nap.startedAt) / 60000)) : 0;
@@ -1806,352 +1860,182 @@
         webAlarmEnabled: runtime.nap.webAlarmEnabled,
         ringing: false
       };
-      if (runtime.chairActivity === 'nap') runtime.chairActivity = null;
+      runtime.chairActivity = null;
       saveRuntimeState(runtime);
 
-      const presence = activeApp?.getPresence?.();
-      if (presence?.jichu?.mode === 'sleeping') {
-        activeApp?.setJichuPresence?.('home', false);
+      if (app.getPresence?.()?.jichu?.mode === 'sleeping') {
+        app.setJichuPresence('home', false);
       }
-      activeApp?.emit?.('garden:nap_end', runtime.lastSessionSummary);
-      activeApp?.showToast?.('小睡結束，伸個懶腰吧');
+      app.emit('garden:nap_end', runtime.lastSessionSummary);
+      app.showToast('結束小睡，回到花園');
+    } else {
+      const mins = runtime.reading.startedAt ? Math.max(1, Math.round((now - runtime.reading.startedAt) / 60000)) : 0;
+      runtime.lastSessionSummary = {
+        type: 'reading',
+        activity: runtime.reading.activity || '一起讀書',
+        durationMinutes: mins,
+        at: now
+      };
+      runtime.reading = { active: false, activity: runtime.reading.activity || '一起讀書', startedAt: 0 };
+      runtime.chairActivity = null;
+      saveRuntimeState(runtime);
+      app.emit('garden:reading_end', runtime.lastSessionSummary);
+      app.showToast('結束吊椅閱讀，回到花園');
     }
 
-    chairStep = 'choose';
-    if (mounted) closeChairViewOnly();
-  }
-
-  function openGardenChatFromChair() {
-    const modeLabel = chairStep === 'active_nap'
-      ? `正在花園吊椅上小睡（鬧鐘 ${runtime.nap.alarmTime || '未設定'}）`
-      : chairStep === 'active_reading'
-        ? `正在花園吊椅上看《${runtime.reading.bookTitle}》`
-        : '正窩在花園吊椅上';
-
-    const payload = {
-      source: 'garden',
-      scene: '花園 · 吊椅',
-      contextHint: modeLabel
-    };
-
-    if (window.CabinChat && typeof window.CabinChat.open === 'function') {
-      window.CabinChat.open(payload);
-      return;
-    }
-    activeApp?.openModule?.('chat', payload);
-  }
-
-  function triggerIphoneAlarmShortcut(hhmm) {
-    const name = (config.iphoneShortcutName || '小木屋鬧鐘').trim();
-    const timeText = hhmm || formatClockHHMM(new Date(Date.now() + 30 * 60 * 1000));
-    const url = `shortcuts://run-shortcut?name=${encodeURIComponent(name)}&input=text&text=${encodeURIComponent(timeText)}`;
-    window.location.href = url;
-  }
-
-  function renderChairView() {
-    if (!mounted || !rootEl) return;
-    const viewEl = rootEl.querySelector('#gdChairView');
-    const bodyEl = rootEl.querySelector('#gdChairContent');
-    const footerEl = rootEl.querySelector('#gdChairFooter');
-    if (!viewEl || !bodyEl || !footerEl) return;
-
-    viewEl.classList.toggle('napping', chairStep === 'active_nap');
-
-    if (chairStep === 'choose') {
-      bodyEl.innerHTML = `
-        <div class="gd-chair-panel">
-          <h3 class="gd-chair-title">花園吊椅</h3>
-          <p class="gd-chair-sub">裹上毛毯窩進吊椅裡，現在想做什麼？</p>
-          <div class="gd-choice-grid">
-            <button class="gd-choice-card" type="button" id="gdPickReading">
-              <span class="gd-choice-emoji">📖</span>
-              <span class="gd-choice-name">讀書</span>
-              <span class="gd-choice-desc">安靜看書與計時</span>
-            </button>
-            <button class="gd-choice-card" type="button" id="gdPickNap">
-              <span class="gd-choice-emoji">💤</span>
-              <span class="gd-choice-name">小睡</span>
-              <span class="gd-choice-desc">設定鬧鐘打個盹</span>
-            </button>
-          </div>
-          <div class="gd-row" style="justify-content:space-between; margin-top:14px;">
-            <label class="gd-btn" style="cursor:pointer; font-size:12px;">
-              更換吊椅背景圖
-              <input type="file" id="gdQuickChairBgInput" accept="image/*" hidden />
-            </label>
-            <button class="gd-btn" type="button" id="gdBackToGarden" style="font-size:12px;">回到花園</button>
-          </div>
-        </div>
-      `;
-      footerEl.innerHTML = '';
-      footerEl.style.display = 'none';
-
-      bodyEl.querySelector('#gdPickReading').addEventListener('click', () => {
-        chairStep = 'setup_reading';
-        renderChairView();
-      });
-      bodyEl.querySelector('#gdPickNap').addEventListener('click', () => {
-        chairStep = 'setup_nap';
-        renderChairView();
-      });
-      bodyEl.querySelector('#gdBackToGarden').addEventListener('click', closeChairViewOnly);
-      bodyEl.querySelector('#gdQuickChairBgInput').addEventListener('change', async (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        const blob = await compressImageToBlob(file, 1600, 0.85);
-        await activeApp?.db?.set?.('kv', blob, CHAIR_BG_DB_KEY);
-        await loadChairBg();
-        activeApp?.showToast?.('吊椅背景圖已更新');
-        e.target.value = '';
-      });
-      return;
-    }
-
-    if (chairStep === 'setup_reading') {
-      const shelfBooks = collectBookshelfTitles();
-      const chipsHtml = shelfBooks.length
-        ? `<div class="gd-preset-row">${shelfBooks.slice(0, 8).map((t) => `<button class="gd-chip" type="button" data-book="${escapeHtml(t)}">${escapeHtml(t)}</button>`).join('')}</div>`
-        : '';
-
-      bodyEl.innerHTML = `
-        <div class="gd-chair-panel">
-          <h3 class="gd-chair-title">在吊椅上讀書</h3>
-          <p class="gd-chair-sub">挑一本要看的書，開始後會安靜幫你計時陪伴。</p>
-          <div class="gd-field">
-            <label for="gdBookInput">書名（選填）</label>
-            <input class="gd-input" id="gdBookInput" type="text" placeholder="輸入書名，或點下方書櫃裡的書" value="${escapeHtml(runtime.reading.bookTitle || '')}" />
-            ${chipsHtml}
-          </div>
-          <div class="gd-row" style="justify-content:flex-end; margin-top:14px;">
-            <button class="gd-btn" type="button" id="gdReadingCancel">返回</button>
-            <button class="gd-btn gd-btn-primary" type="button" id="gdReadingBegin">開始讀書</button>
-          </div>
-        </div>
-      `;
-      footerEl.innerHTML = '';
-      footerEl.style.display = 'none';
-
-      const inputEl = bodyEl.querySelector('#gdBookInput');
-      bodyEl.querySelectorAll('[data-book]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          inputEl.value = btn.dataset.book;
-        });
-      });
-      bodyEl.querySelector('#gdReadingCancel').addEventListener('click', () => {
-        chairStep = 'choose';
-        renderChairView();
-      });
-      bodyEl.querySelector('#gdReadingBegin').addEventListener('click', () => {
-        startReadingSession(inputEl.value);
-      });
-      return;
-    }
-
-    if (chairStep === 'setup_nap') {
-      const defaultWake = formatClockHHMM(new Date(Date.now() + 30 * 60 * 1000));
-      const webOn = runtime.nap.webAlarmEnabled !== false;
-
-      bodyEl.innerHTML = `
-        <div class="gd-chair-panel">
-          <h3 class="gd-chair-title">在吊椅上小睡</h3>
-          <p class="gd-chair-sub">設好醒來時間，如果真的睡過頭到了晚安時間，晏聿會把你抱回房間。</p>
-
-          <div class="gd-field">
-            <label for="gdAlarmTimeInput">醒來時間</label>
-            <input class="gd-input" id="gdAlarmTimeInput" type="time" value="${escapeHtml(runtime.nap.alarmTime || defaultWake)}" />
-            <div class="gd-preset-row">
-              <button class="gd-chip" type="button" data-add-min="15">+15 分</button>
-              <button class="gd-chip" type="button" data-add-min="30">+30 分</button>
-              <button class="gd-chip" type="button" data-add-min="45">+45 分</button>
-              <button class="gd-chip" type="button" data-add-min="60">+1 小時</button>
-            </div>
-          </div>
-
-          <div class="gd-field">
-            <label style="display:flex; align-items:center; gap:8px; color:#f6ece0; cursor:pointer; font-size:13px;">
-              <input type="checkbox" id="gdWebAlarmToggle" ${webOn ? 'checked' : ''} />
-              <span>開啟超吵網頁電子鬧鐘（時間到連續大聲響鈴）</span>
-            </label>
-            <div class="gd-row" style="margin-top:8px;">
-              <button class="gd-btn" type="button" id="gdPreviewAlarm" style="font-size:12px;">試聽鬧鐘聲音</button>
-              <button class="gd-btn" type="button" id="gdOpenIphoneAlarm" style="font-size:12px;">用 iPhone 捷徑設鬧鐘</button>
-            </div>
-            <p class="gd-hint">註：網頁鬧鐘需保持頁面開啟；若要鎖屏穩響，可點「用 iPhone 捷徑設鬧鐘」（捷徑名稱可在花園設定修改）。</p>
-          </div>
-
-          <div class="gd-row" style="justify-content:flex-end; margin-top:14px;">
-            <button class="gd-btn" type="button" id="gdNapCancel">返回</button>
-            <button class="gd-btn gd-btn-primary" type="button" id="gdNapBegin">開始小睡</button>
-          </div>
-        </div>
-      `;
-      footerEl.innerHTML = '';
-      footerEl.style.display = 'none';
-
-      const timeInput = bodyEl.querySelector('#gdAlarmTimeInput');
-      const webToggle = bodyEl.querySelector('#gdWebAlarmToggle');
-
-      bodyEl.querySelectorAll('[data-add-min]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const mins = Number(btn.dataset.addMin) || 30;
-          timeInput.value = formatClockHHMM(new Date(Date.now() + mins * 60 * 1000));
-        });
-      });
-
-      bodyEl.querySelector('#gdPreviewAlarm').addEventListener('click', () => {
-        previewAlarmSound();
-        activeApp?.showToast?.('已試播超吵鬧鐘聲');
-      });
-
-      bodyEl.querySelector('#gdOpenIphoneAlarm').addEventListener('click', () => {
-        triggerIphoneAlarmShortcut(timeInput.value);
-      });
-
-      bodyEl.querySelector('#gdNapCancel').addEventListener('click', () => {
-        stopAlarmSound();
-        chairStep = 'choose';
-        renderChairView();
-      });
-
-      bodyEl.querySelector('#gdNapBegin').addEventListener('click', () => {
-        stopAlarmSound();
-        startNapSession(timeInput.value, webToggle.checked);
-      });
-      return;
-    }
-
-    if (chairStep === 'active_reading') {
-      const elapsed = getReadingElapsedSec();
-      bodyEl.innerHTML = `
-        <div class="gd-chair-panel">
-          <div style="font-size:12px; color:#e5a967; letter-spacing:0.1em; text-align:center;">花園吊椅 · 閱讀中</div>
-          <div style="font-size:15px; color:#f9efe3; text-align:center; margin-top:6px;">《${escapeHtml(runtime.reading.bookTitle)}》</div>
-          <div class="gd-timer-display">
-            <div class="gd-timer-big" id="gdReadingClock">${formatDuration(elapsed)}</div>
-            <div class="gd-timer-meta">${runtime.reading.paused ? '已暫停計時' : '安靜陪伴閱讀中'}</div>
-          </div>
-          <div class="gd-row" style="justify-content:center; margin-bottom:12px;">
-            <button class="gd-btn" type="button" id="gdToggleReadingPause">${runtime.reading.paused ? '繼續計時' : '暫停計時'}</button>
-          </div>
-          <div class="gd-field" style="margin-bottom:0;">
-            <label for="gdReadingNote">隨手記一句心得（可留白）</label>
-            <textarea class="gd-textarea" id="gdReadingNote" placeholder="看到哪一段想記下來...">${escapeHtml(runtime.reading.note || '')}</textarea>
-          </div>
-        </div>
-      `;
-
-      footerEl.style.display = 'flex';
-      footerEl.innerHTML = `
-        <button class="gd-footer-btn" type="button" id="gdFooterEnd">結束</button>
-        <button class="gd-footer-btn primary" type="button" id="gdFooterChat">和他說話</button>
-      `;
-
-      bodyEl.querySelector('#gdToggleReadingPause').addEventListener('click', () => {
-        if (runtime.reading.paused) {
-          runtime.reading.startedAt = Date.now();
-          runtime.reading.paused = false;
-        } else {
-          runtime.reading.accumulatedSec = getReadingElapsedSec();
-          runtime.reading.startedAt = 0;
-          runtime.reading.paused = true;
-        }
-        saveRuntimeState(runtime);
-        renderChairView();
-      });
-
-      bodyEl.querySelector('#gdReadingNote').addEventListener('input', (e) => {
-        runtime.reading.note = e.target.value;
-        saveRuntimeState(runtime);
-      });
-
-      footerEl.querySelector('#gdFooterEnd').addEventListener('click', () => finishChairActivity('reading'));
-      footerEl.querySelector('#gdFooterChat').addEventListener('click', openGardenChatFromChair);
-      return;
-    }
-
-    if (chairStep === 'active_nap') {
-      const remainSec = runtime.nap.alarmTimestamp
-        ? Math.max(0, Math.ceil((runtime.nap.alarmTimestamp - Date.now()) / 1000))
-        : 0;
-      const alarmInfo = runtime.nap.alarmTime
-        ? `鬧鐘設定：${runtime.nap.alarmTime}${remainSec > 0 ? `（還有 ${formatDuration(remainSec)}）` : '（時間已到）'}`
-        : '未設定網頁鬧鐘 · 安心小睡中';
-
-      bodyEl.innerHTML = `
-        <div class="gd-chair-panel" style="text-align:center;">
-          <div style="font-size:12px; color:#9cb4f4; letter-spacing:0.12em;">花園吊椅 · 小睡中</div>
-          <div class="gd-timer-display">
-            <div class="gd-timer-big" id="gdNapNowClock">${formatClockHHMM()}</div>
-            <div class="gd-timer-meta" id="gdNapRemainText">${escapeHtml(alarmInfo)}</div>
-          </div>
-          <div class="gd-row" style="justify-content:center; margin-top:8px;">
-            <button class="gd-btn" type="button" id="gdActiveIphoneBtn" style="font-size:12px;">開啟 iPhone 鬧鐘捷徑</button>
-          </div>
-        </div>
-      `;
-
-      footerEl.style.display = 'flex';
-      footerEl.innerHTML = `
-        <button class="gd-footer-btn" type="button" id="gdFooterEnd">結束</button>
-        <button class="gd-footer-btn primary" type="button" id="gdFooterChat">和他說話</button>
-      `;
-
-      bodyEl.querySelector('#gdActiveIphoneBtn').addEventListener('click', () => {
-        triggerIphoneAlarmShortcut(runtime.nap.alarmTime);
-      });
-      footerEl.querySelector('#gdFooterEnd').addEventListener('click', () => finishChairActivity('nap', { wakeReason: 'manual' }));
-      footerEl.querySelector('#gdFooterChat').addEventListener('click', openGardenChatFromChair);
-    }
-  }
-
-  function tickChairTimers() {
-    if (!mounted || !rootEl || !chairOpen) return;
-    if (chairStep === 'active_reading' && !runtime.reading.paused) {
-      const el = rootEl.querySelector('#gdReadingClock');
-      if (el) el.textContent = formatDuration(getReadingElapsedSec());
-    }
-    if (chairStep === 'active_nap') {
-      const nowEl = rootEl.querySelector('#gdNapNowClock');
-      const remEl = rootEl.querySelector('#gdNapRemainText');
-      if (nowEl) nowEl.textContent = formatClockHHMM();
-      if (remEl && runtime.nap.alarmTime) {
-        const remainSec = runtime.nap.alarmTimestamp
-          ? Math.max(0, Math.ceil((runtime.nap.alarmTimestamp - Date.now()) / 1000))
-          : 0;
-        remEl.textContent = `鬧鐘設定：${runtime.nap.alarmTime}${remainSec > 0 ? `（還有 ${formatDuration(remainSec)}）` : '（時間已到）'}`;
-      }
-    }
+    closeChairScreenOnly();
   }
 
   /* =========================
-     8. 花園設定彈窗（12 個月背景格子 + 標籤 + 吊椅圖 + 捷徑）
+     10. 全域小睡鬧鐘響鈴 & 睡過頭抱回房間彩蛋
      ========================= */
-  let settingsThumbUrls = [];
+  function showGlobalAlarmBanner() {
+    if (document.getElementById('gardenGlobalAlarmOverlay')) return;
+    const banner = document.createElement('div');
+    banner.id = 'gardenGlobalAlarmOverlay';
+    banner.className = 'gd-alarm-overlay';
+    banner.innerHTML = `
+      <div class="gd-alarm-card">
+        <div class="gd-alarm-icon">⏰</div>
+        <div class="gd-alarm-title">小睡時間到啦！</div>
+        <div class="gd-alarm-sub">快起床，別再賴在吊椅上了（${escapeHtml(runtime.nap.alarmTime || formatClockHHMM())}）</div>
+        <div class="gd-alarm-actions">
+          <button class="btn primary" type="button" id="gdBtnStopAlarmNow" style="padding:12px 18px; font-size:14px;">我醒了 · 關閉鬧鐘</button>
+          <button class="btn" type="button" id="gdBtnSnooze5">再賴 5 分鐘</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(banner);
 
+    banner.querySelector('#gdBtnStopAlarmNow').addEventListener('click', () => {
+      endChairSession({ wakeReason: 'alarm' });
+    });
+
+    banner.querySelector('#gdBtnSnooze5').addEventListener('click', () => {
+      stopAlarmSound();
+      const nextTs = Date.now() + 5 * 60 * 1000;
+      runtime.nap.ringing = false;
+      runtime.nap.alarmTimestamp = nextTs;
+      runtime.nap.alarmTime = formatClockHHMM(new Date(nextTs));
+      saveRuntimeState(runtime);
+      removeGlobalAlarmBanner();
+      if (isChairOpen) updateChairActivityPill();
+      app.showToast(`已延後 5 分鐘（${runtime.nap.alarmTime} 再叫你）`);
+    });
+  }
+
+  function removeGlobalAlarmBanner() {
+    document.getElementById('gardenGlobalAlarmOverlay')?.remove();
+  }
+
+  function triggerNapAlarm() {
+    runtime.nap.ringing = true;
+    saveRuntimeState(runtime);
+    if (runtime.nap.webAlarmEnabled) {
+      startAlarmSound();
+    }
+    showGlobalAlarmBanner();
+  }
+
+  function startBackgroundAlarmWatcher() {
+    if (alarmCheckTimer) return;
+    alarmCheckTimer = setInterval(() => {
+      if (!runtime.nap.active || !runtime.nap.alarmTimestamp || runtime.nap.ringing) return;
+      if (Date.now() >= runtime.nap.alarmTimestamp) {
+        triggerNapAlarm();
+      }
+    }, 1000);
+  }
+
+  function triggerCarryBackToBedroom(reasonText = '') {
+    if (carryInProgress || !runtime.nap.active) return;
+    carryInProgress = true;
+
+    stopAlarmSound();
+    removeGlobalAlarmBanner();
+
+    const now = Date.now();
+    const napMinutes = runtime.nap.startedAt ? Math.max(1, Math.round((now - runtime.nap.startedAt) / 60000)) : 0;
+    const notePayload = {
+      at: now,
+      napMinutes,
+      month: getEffectiveMonth(),
+      monthLabel: getMonthMeta(getEffectiveMonth()).label,
+      message: reasonText || '看你在花園吊椅上睡到這麼晚還沒醒，外面起風了，怕你著涼就先把你抱回房間床上了。',
+      unread: true
+    };
+
+    try {
+      localStorage.setItem(CARRY_NOTE_KEY, JSON.stringify(notePayload));
+    } catch {}
+
+    runtime.chairActivity = null;
+    runtime.nap = {
+      active: false,
+      startedAt: 0,
+      alarmTime: '',
+      alarmTimestamp: 0,
+      webAlarmEnabled: runtime.nap.webAlarmEnabled,
+      ringing: false
+    };
+    runtime.lastSessionSummary = {
+      type: 'nap_carried_to_bedroom',
+      at: now,
+      durationMinutes: napMinutes
+    };
+    saveRuntimeState(runtime);
+
+    const veil = document.createElement('div');
+    veil.className = 'gd-carry-veil';
+    veil.innerHTML = `
+      <div class="gd-carry-text">
+        <div class="gd-carry-title">外面起風了……</div>
+        <div class="gd-carry-sub">晏聿輕手輕腳將你從花園吊椅上抱起，帶回房間的床上蓋好被子。</div>
+      </div>
+    `;
+    document.body.appendChild(veil);
+    requestAnimationFrame(() => veil.classList.add('show'));
+
+    app.emit('garden:carried_to_bedroom', notePayload);
+
+    setTimeout(() => {
+      closeGardenScreen();
+      app.setJichuPresence('sleeping', false);
+      app.openModule('bedroom', { carriedFromGarden: true, carryNote: notePayload });
+      setTimeout(() => {
+        veil.classList.remove('show');
+        setTimeout(() => {
+          veil.remove();
+          carryInProgress = false;
+        }, 450);
+      }, 350);
+    }, 1500);
+  }
+
+  /* =========================
+     11. 花園設定彈窗（12 個月背景格子 + 標籤 + 吊椅照片 + 捷徑）
+     ========================= */
   function revokeSettingsThumbs() {
     settingsThumbUrls.forEach((u) => URL.revokeObjectURL(u));
     settingsThumbUrls = [];
   }
 
   async function openSettingsModal() {
-    if (!mounted || !rootEl) return;
-    settingsOpen = true;
-    const modal = rootEl.querySelector('#gdSettingsModal');
-    modal.classList.add('open');
+    isSettingsOpen = true;
+    settingsModal.classList.add('open');
     syncGardenWeatherLoop();
     await renderSettingsModalBody();
   }
 
   function closeSettingsModal() {
-    settingsOpen = false;
+    isSettingsOpen = false;
     revokeSettingsThumbs();
-    rootEl?.querySelector('#gdSettingsModal')?.classList.remove('open');
+    settingsModal.classList.remove('open');
     syncGardenWeatherLoop();
   }
 
   async function renderSettingsModalBody() {
-    if (!mounted || !rootEl) return;
-    const body = rootEl.querySelector('#gdSettingsBody');
+    const body = document.getElementById('gdSettingsBody');
     if (!body) return;
     revokeSettingsThumbs();
 
@@ -2159,18 +2043,18 @@
     const realMonth = new Date().getMonth() + 1;
 
     body.innerHTML = `
-      <div class="gd-sec">
-        <h4 class="gd-sec-title">月份切換與燈光模式</h4>
-        <div class="gd-row" style="margin-bottom:10px;">
+      <div class="section-block">
+        <h3 class="section-title">月份切換與燈光模式</h3>
+        <div class="row-actions" style="margin-bottom:10px;">
           <button class="gd-chip ${config.monthMode === 'auto' ? 'active' : ''}" type="button" id="gdModeAuto">自動跟隨現在月份（${realMonth}月）</button>
           <button class="gd-chip ${config.monthMode === 'manual' ? 'active' : ''}" type="button" id="gdModeManual">手動預覽指定月份</button>
         </div>
-        <div class="gd-row" id="gdManualMonthPicker" style="display:${config.monthMode === 'manual' ? 'flex' : 'none'}; margin-bottom:10px;">
+        <div class="gd-chip-row" style="display:${config.monthMode === 'manual' ? 'flex' : 'none'}; margin-bottom:10px;">
           ${DEFAULT_MONTHS.map((m) => `
             <button class="gd-chip ${config.previewMonth === m.month ? 'active' : ''}" type="button" data-preview-m="${m.month}">${m.month}月</button>
           `).join('')}
         </div>
-        <div class="gd-row">
+        <div class="row-actions">
           <span style="font-size:12px; color:#c8b6a2;">提燈與串燈：</span>
           <button class="gd-chip ${config.lanternMode === 'auto' ? 'active' : ''}" type="button" data-lantern="auto">傍晚自動點亮</button>
           <button class="gd-chip ${config.lanternMode === 'on' ? 'active' : ''}" type="button" data-lantern="on">常亮</button>
@@ -2178,28 +2062,28 @@
         </div>
       </div>
 
-      <div class="gd-sec">
-        <h4 class="gd-sec-title">12 個月季節花園背景與花叢文案</h4>
-        <p class="gd-hint" style="margin-bottom:12px;">每個月放一張照片就會自動依現實月份切換，標籤與點花叢的互動短句也可以隨時改成你喜歡的樣子。</p>
+      <div class="section-block">
+        <h3 class="section-title">12 個月季節花園背景與花叢文案</h3>
+        <p class="hint-text" style="margin:0 0 12px 0;">每個月放一張照片就會自動依現實月份切換，標籤與點花叢的互動短句也可以隨時修改。</p>
         <div class="gd-month-grid" id="gdMonthGrid"></div>
       </div>
 
-      <div class="gd-sec">
-        <h4 class="gd-sec-title">吊椅專屬背景圖 ＆ iPhone 鬧鐘捷徑</h4>
-        <div class="gd-row" style="margin-bottom:12px;">
-          <label class="gd-btn gd-btn-primary" style="cursor:pointer;">
+      <div class="section-block">
+        <h3 class="section-title">吊椅專屬背景圖 ＆ iPhone 鬧鐘捷徑</h3>
+        <div class="row-actions" style="margin-bottom:12px;">
+          <label class="btn primary" style="cursor:pointer;">
             選擇吊椅背景圖
             <input type="file" id="gdSettingsChairBg" accept="image/*" hidden />
           </label>
-          <button class="gd-btn" type="button" id="gdResetChairBg">清除吊椅背景</button>
+          <button class="btn" type="button" id="gdResetChairBg">清除吊椅背景</button>
         </div>
-        <div class="gd-field" style="margin-bottom:0;">
+        <div class="field" style="margin-bottom:0;">
           <label for="gdShortcutNameInput">iPhone 捷徑名稱（用來一鍵開啟手機鬧鐘）</label>
-          <div class="gd-row">
-            <input class="gd-input" id="gdShortcutNameInput" type="text" style="flex:1;" value="${escapeHtml(config.iphoneShortcutName)}" />
-            <button class="gd-btn gd-btn-primary" type="button" id="gdSaveShortcutName">儲存</button>
+          <div class="row-actions">
+            <input class="input" id="gdShortcutNameInput" type="text" style="flex:1;" value="${escapeHtml(config.iphoneShortcutName)}" />
+            <button class="btn primary" type="button" id="gdSaveShortcutName">儲存</button>
           </div>
-          <p class="gd-hint">在 iPhone「捷徑」App 新增一個同名捷徑，加入「從輸入取得日期」→「加入鬧鐘」動作，點網頁按鈕就能把設好的時間直接丟給手機鬧鐘。</p>
+          <p class="hint-text">在 iPhone「捷徑」App 新增同名捷徑，加入「從輸入取得日期」→「加入鬧鐘」動作，點網頁按鈕就能直接設定手機鬧鐘。</p>
         </div>
       </div>
     `;
@@ -2238,29 +2122,23 @@
     });
 
     body.querySelector('#gdSettingsChairBg').addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const blob = await compressImageToBlob(file, 1600, 0.85);
-      await activeApp?.db?.set?.('kv', blob, CHAIR_BG_DB_KEY);
-      if (chairOpen) await loadChairBg();
-      activeApp?.showToast?.('吊椅背景圖已儲存');
+      await saveChairBgFile(e.target.files?.[0]);
       e.target.value = '';
     });
 
     body.querySelector('#gdResetChairBg').addEventListener('click', async () => {
-      await activeApp?.db?.delete?.('kv', CHAIR_BG_DB_KEY);
-      if (chairOpen) await loadChairBg();
-      activeApp?.showToast?.('已清除吊椅自訂背景');
+      await app.db.delete('kv', CHAIR_BG_DB_KEY);
+      await loadChairBg();
+      app.showToast('已清除吊椅自訂背景');
     });
 
     body.querySelector('#gdSaveShortcutName').addEventListener('click', () => {
       const val = body.querySelector('#gdShortcutNameInput').value.trim() || '小木屋鬧鐘';
       config.iphoneShortcutName = val;
       saveConfig(config);
-      activeApp?.showToast?.(`已儲存捷徑名稱：${val}`);
+      app.showToast(`已儲存捷徑名稱：${val}`);
     });
 
-    // 建立 12 個月卡片
     const grid = body.querySelector('#gdMonthGrid');
     for (let m = 1; m <= 12; m++) {
       const meta = getMonthMeta(m);
@@ -2269,7 +2147,7 @@
 
       let thumbHtml = `<span>尚未放照片</span>`;
       try {
-        const blob = await activeApp?.db?.get?.('kv', getMonthDbKey(m));
+        const blob = await app.db.get('kv', getMonthDbKey(m));
         if (blob instanceof Blob) {
           const url = URL.createObjectURL(blob);
           settingsThumbUrls.push(url);
@@ -2282,12 +2160,12 @@
           ${thumbHtml}
           <span class="gd-month-badge">${meta.cn}${m === activeMonth ? ' · 顯示中' : ''}</span>
         </div>
-        <div class="gd-row" style="gap:6px;">
-          <label class="gd-btn gd-btn-primary" style="flex:1; text-align:center; padding:6px 8px; font-size:12px; cursor:pointer;">
+        <div class="row-actions" style="gap:6px;">
+          <label class="btn primary" style="flex:1; text-align:center; padding:6px 8px; font-size:12px; cursor:pointer;">
             選照片
             <input type="file" accept="image/*" hidden data-upload-m="${m}" />
           </label>
-          <button class="gd-btn" type="button" style="padding:6px 8px; font-size:12px;" data-clear-m="${m}">清除</button>
+          <button class="btn" type="button" style="padding:6px 8px; font-size:12px;" data-clear-m="${m}">清除</button>
         </div>
         <input class="gd-mini-input" type="text" data-label-m="${m}" placeholder="月度標籤（如：雪裡紅山茶）" value="${escapeHtml(meta.label)}" />
         <input class="gd-mini-input" type="text" data-flower-m="${m}" placeholder="花叢按鈕名（如：紅白山茶）" value="${escapeHtml(meta.flowerName)}" />
@@ -2298,16 +2176,16 @@
         const file = e.target.files?.[0];
         if (!file) return;
         const blob = await compressImageToBlob(file, 1600, 0.85);
-        await activeApp?.db?.set?.('kv', blob, getMonthDbKey(m));
+        await app.db.set('kv', blob, getMonthDbKey(m));
         if (m === getEffectiveMonth()) await loadCurrentMonthBg();
-        activeApp?.showToast?.(`已儲存 ${meta.cn} 的花園照片`);
+        app.showToast(`已儲存 ${meta.cn} 的花園照片`);
         await renderSettingsModalBody();
       });
 
       card.querySelector(`[data-clear-m="${m}"]`).addEventListener('click', async () => {
-        await activeApp?.db?.delete?.('kv', getMonthDbKey(m));
+        await app.db.delete('kv', getMonthDbKey(m));
         if (m === getEffectiveMonth()) await loadCurrentMonthBg();
-        activeApp?.showToast?.(`已清除 ${meta.cn} 的照片`);
+        app.showToast(`已清除 ${meta.cn} 的照片`);
         await renderSettingsModalBody();
       });
 
@@ -2317,10 +2195,8 @@
         saveConfig(config);
         if (m === getEffectiveMonth()) {
           const updated = getMonthMeta(m);
-          const tagEl = rootEl.querySelector('#gdMonthTag');
-          const flEl = rootEl.querySelector('#gdFlowerLabel');
-          if (tagEl) tagEl.textContent = `${updated.cn} · ${updated.label}`;
-          if (flEl) flEl.textContent = updated.flowerName;
+          gdMonthTag.textContent = `${updated.cn} · ${updated.label}`;
+          gdFlowerLabel.textContent = updated.flowerName;
         }
       };
 
@@ -2333,21 +2209,67 @@
   }
 
   /* =========================
-     9. 花叢互動輕語
+     12. 事件綁定（拖曳、互動熱區、吊椅按鈕、設定）
      ========================= */
-  let whisperTimer = null;
+  let isDown = false;
+  let startX = 0;
+  let startScroll = 0;
+  let moved = 0;
+
+  gdViewport.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    isDown = true;
+    moved = 0;
+    startX = e.pageX;
+    startScroll = gdViewport.scrollLeft;
+    gdViewport.classList.add('dragging');
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!isDown) return;
+    const dx = e.pageX - startX;
+    moved = Math.abs(dx);
+    gdViewport.scrollLeft = startScroll - dx;
+  });
+
+  window.addEventListener('mouseup', () => {
+    isDown = false;
+    gdViewport.classList.remove('dragging');
+  });
+
+  gdViewport.addEventListener('click', (e) => {
+    if (moved > 8) {
+      e.preventDefault();
+      e.stopPropagation();
+      moved = 0;
+    }
+  }, true);
 
   function showGardenWhisper(text) {
-    if (!mounted || !rootEl) return;
-    const el = rootEl.querySelector('#gdWhisper');
-    if (!el) return;
-    el.textContent = text;
-    el.classList.add('show');
+    gdWhisper.textContent = text;
+    gdWhisper.classList.add('show');
     clearTimeout(whisperTimer);
-    whisperTimer = setTimeout(() => el.classList.remove('show'), 3200);
+    whisperTimer = setTimeout(() => gdWhisper.classList.remove('show'), 3200);
   }
 
-  function handleFlowerClick() {
+  document.getElementById('gdBtnBackCabin').addEventListener('click', closeGardenScreen);
+  document.getElementById('gdBtnSettings').addEventListener('click', openSettingsModal);
+  document.getElementById('gdMonthTag').addEventListener('click', openSettingsModal);
+  document.getElementById('gdEmptyOpenSettings').addEventListener('click', openSettingsModal);
+  document.getElementById('gdCloseSettings').addEventListener('click', closeSettingsModal);
+  settingsModal.addEventListener('click', (e) => {
+    if (e.target === settingsModal) closeSettingsModal();
+  });
+
+  document.getElementById('gdBtnChair').addEventListener('click', () => {
+    if (runtime.reading.active || runtime.nap.active) {
+      openChairScreen();
+    } else {
+      openChairPrompt();
+    }
+  });
+
+  document.getElementById('gdBtnFlower').addEventListener('click', () => {
     const monthNum = getEffectiveMonth();
     const meta = getMonthMeta(monthNum);
     runtime.lastFlowerInteraction = {
@@ -2358,360 +2280,202 @@
     };
     saveRuntimeState(runtime);
     showGardenWhisper(meta.line);
-    activeApp?.emit?.('garden:flower_touch', runtime.lastFlowerInteraction);
-  }
+    app.emit('garden:flower_touch', runtime.lastFlowerInteraction);
+  });
 
-  /* =========================
-     10. 主模組開啟與卸載
-     ========================= */
-  function bindStageDrag(viewport) {
-    let isDown = false;
-    let startX = 0;
-    let startScroll = 0;
-    let moved = 0;
+  // 打開手機時：花園保持在底層 z-index 19，收起手機後就會直接回到花園！
+  document.getElementById('gdBtnPhone').addEventListener('click', () => {
+    app.openModule('phone');
+  });
 
-    const onMove = (e) => {
-      if (!isDown) return;
-      const dx = e.pageX - startX;
-      moved = Math.abs(dx);
-      viewport.scrollLeft = startScroll - dx;
-    };
-    const onUp = () => {
-      isDown = false;
-      viewport.classList.remove('dragging');
-    };
-
-    viewport.addEventListener('mousedown', (e) => {
-      if (e.button !== 0) return;
-      isDown = true;
-      moved = 0;
-      startX = e.pageX;
-      startScroll = viewport.scrollLeft;
-      viewport.classList.add('dragging');
-    });
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-    viewport.addEventListener('click', (e) => {
-      if (moved > 8) {
-        e.preventDefault();
-        e.stopPropagation();
-        moved = 0;
-      }
-    }, true);
-
-    return () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-  }
-
-  let cleanupDrag = null;
-  let onResizeBound = null;
-  let onVisBound = null;
-
-  function openGarden(container, { app, close, params } = {}) {
-    injectStyles();
-    config = loadConfig();
-    runtime = loadRuntimeState();
-    activeApp = app || window.CabinApp;
-    activeClose = close;
-    mounted = true;
-    chairOpen = false;
-    settingsOpen = false;
-
-    activeApp?.setKeepTopHud?.(true);
-
-    container.style.padding = '0';
-    container.style.overflow = 'hidden';
-
-    rootEl = document.createElement('div');
-    rootEl.className = 'gd-root';
-    rootEl.innerHTML = `
-      <div class="gd-viewport" id="gdViewport">
-        <div class="gd-stage" id="gdStage">
-          <img class="gd-bg-img" id="gdBgImg" alt="季節花園" decoding="async" />
-
-          <div class="gd-empty-bg hidden" id="gdEmptyBg">
-            <div id="gdEmptyMonthTitle" style="font-size:15px; color:#f6ece0;">還沒放入這個月的花園照片</div>
-            <div style="font-size:12px; line-height:1.7;">點右下角「花園設定」放進 1～12 月照片，就會自動隨月份換季。</div>
-            <button class="gd-btn gd-btn-primary" type="button" id="gdEmptyOpenSettings">前往放照片</button>
-          </div>
-
-          <div class="gd-atmo-layer gd-atmo-grade" id="gdAtmoGrade"></div>
-          <div class="gd-atmo-layer" id="gdAtmoTint"></div>
-          <div class="gd-atmo-layer gd-lantern-glow" id="gdLanternGlow"></div>
-
-          <canvas class="gd-weather-canvas" id="gdWeatherCanvas"></canvas>
-
-          <!-- 左側藤編吊椅熱區 -->
-          <button class="gd-hotspot" type="button" id="gdBtnChair"
-            style="left: 2%; top: 34%; width: 34%; height: 48%;" aria-label="吊椅">
-            <span class="gd-dot"></span>
-            <span class="gd-label">吊椅</span>
-          </button>
-
-          <!-- 季節花叢小互動熱區 -->
-          <button class="gd-hotspot" type="button" id="gdBtnFlower"
-            style="left: 37%; top: 53%; width: 25%; height: 19%;" aria-label="季節花叢">
-            <span class="gd-dot"></span>
-            <span class="gd-label" id="gdFlowerLabel">紅白山茶</span>
-          </button>
-
-          <!-- 右下角木桌手機熱區 -->
-          <button class="gd-hotspot" type="button" id="gdBtnPhone"
-            style="left: 64%; top: 74%; width: 22%; height: 16%;" aria-label="手機">
-            <span class="gd-dot"></span>
-            <span class="gd-label">手機</span>
-          </button>
-
-          <!-- 右下角桌上提燈暖光開關 -->
-          <button class="gd-lantern-btn" type="button" id="gdLanternBtn" aria-label="開關花園提燈與串燈">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M9 18h6"/>
-              <path d="M10 22h4"/>
-              <path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>
-            </svg>
-          </button>
-        </div>
-      </div>
-
-      <!-- 底部極簡控制列 -->
-      <div class="gd-bottom-bar">
-        <div class="gd-bottom-group">
-          <button class="gd-pill" type="button" id="gdBtnBackCabin">← 回到客廳</button>
-          <button class="gd-pill gd-month-tag" type="button" id="gdMonthTag" title="點擊查看或切換月份">十二月 · 雪裡紅山茶</button>
-        </div>
-        <div class="gd-bottom-group">
-          <button class="gd-pill" type="button" id="gdBtnSettings">花園設定</button>
-        </div>
-      </div>
-
-      <div class="gd-whisper" id="gdWhisper"></div>
-
-      <!-- 吊椅全螢幕視角 -->
-      <div class="gd-chair-view" id="gdChairView">
-        <div class="gd-chair-bg-wrap">
-          <div class="gd-chair-fallback" id="gdChairFallback"></div>
-          <img class="gd-chair-bg-img" id="gdChairBgImg" alt="吊椅視角" style="display:none;" />
-        </div>
-        <div class="gd-chair-scrim"></div>
-        <div class="gd-chair-content" id="gdChairContent"></div>
-        <div class="gd-chair-footer" id="gdChairFooter"></div>
-      </div>
-
-      <!-- 花園設定彈窗 -->
-      <div class="gd-modal-backdrop" id="gdSettingsModal">
-        <div class="gd-modal-card">
-          <div class="gd-modal-head">
-            <h3>花園設定</h3>
-            <button class="gd-close-x" type="button" id="gdCloseSettings">×</button>
-          </div>
-          <div class="gd-modal-body" id="gdSettingsBody"></div>
-        </div>
-      </div>
-    `;
-
-    container.innerHTML = '';
-    container.appendChild(rootEl);
-
-    const bgImg = rootEl.querySelector('#gdBgImg');
-    const emptyBg = rootEl.querySelector('#gdEmptyBg');
-    const chairBgImg = rootEl.querySelector('#gdChairBgImg');
-    const chairFallback = rootEl.querySelector('#gdChairFallback');
-
-    bgImg.addEventListener('load', () => {
-      emptyBg.classList.add('hidden');
-      syncGardenStageSize(true);
-    });
-
-    bgImg.addEventListener('error', () => {
-      if (bgImg.dataset.fallbackStep === 'month') {
-        bgImg.dataset.fallbackStep = 'default';
-        bgImg.src = './garden.jpg';
-        return;
-      }
-      emptyBg.classList.remove('hidden');
-      syncGardenStageSize(true);
-    });
-
-    chairBgImg.addEventListener('load', () => {
-      chairFallback.style.display = 'none';
-      chairBgImg.style.display = 'block';
-    });
-
-    chairBgImg.addEventListener('error', () => {
-      chairBgImg.style.display = 'none';
-      chairFallback.style.display = 'block';
-    });
-
-    cleanupDrag = bindStageDrag(rootEl.querySelector('#gdViewport'));
-
-    rootEl.querySelector('#gdBtnBackCabin').addEventListener('click', () => {
-      if (typeof activeClose === 'function') activeClose();
-    });
-    rootEl.querySelector('#gdBtnSettings').addEventListener('click', openSettingsModal);
-    rootEl.querySelector('#gdMonthTag').addEventListener('click', openSettingsModal);
-    rootEl.querySelector('#gdEmptyOpenSettings').addEventListener('click', openSettingsModal);
-    rootEl.querySelector('#gdCloseSettings').addEventListener('click', closeSettingsModal);
-    rootEl.querySelector('#gdSettingsModal').addEventListener('click', (e) => {
-      if (e.target.id === 'gdSettingsModal') closeSettingsModal();
-    });
-
-    rootEl.querySelector('#gdBtnChair').addEventListener('click', openChairView);
-    rootEl.querySelector('#gdBtnFlower').addEventListener('click', handleFlowerClick);
-    rootEl.querySelector('#gdBtnPhone').addEventListener('click', () => {
-      activeApp?.openModule?.('phone');
-    });
-
-    rootEl.querySelector('#gdLanternBtn').addEventListener('click', () => {
-      const env = activeApp?.getEnvState?.();
-      const currentlyLit = isLanternLit(env);
-      config.lanternMode = currentlyLit ? 'off' : 'on';
-      saveConfig(config);
-      applyGardenEnvironment();
-      activeApp?.showToast?.(currentlyLit ? '熄掉了花園提燈與串燈' : '點亮了桌上提燈與屋簷小燈');
-    });
-
-    onResizeBound = () => syncGardenStageSize(false);
-    onVisBound = () => syncGardenWeatherLoop();
-    window.addEventListener('resize', onResizeBound);
-    document.addEventListener('visibilitychange', onVisBound);
-
-    uiTickTimer = setInterval(tickChairTimers, 1000);
-
-    loadCurrentMonthBg();
+  gdLanternBtn.addEventListener('click', () => {
+    const env = app.getEnvState ? app.getEnvState() : {};
+    const currentlyLit = isLanternLit(env);
+    config.lanternMode = currentlyLit ? 'off' : 'on';
+    saveConfig(config);
     applyGardenEnvironment();
+    app.showToast(currentlyLit ? '熄掉了花園提燈與串燈' : '點亮了桌上提燈與屋簷小燈');
+  });
 
-    // 若原本正在吊椅讀書或小睡（例如去聊天室聊完回來），自動接回吊椅視角
-    if (params?.openChair || runtime.reading.active || runtime.nap.active) {
-      openChairView();
-    }
-  }
+  // 吊椅場景互動按鈕
+  document.getElementById('gdChairEmptyBgInput').addEventListener('change', async (e) => {
+    await saveChairBgFile(e.target.files?.[0]);
+    e.target.value = '';
+  });
 
-  function closeGarden() {
-    mounted = false;
-    chairOpen = false;
-    settingsOpen = false;
-    document.body.classList.remove('garden-chair-open');
-    activeApp?.setKeepTopHud?.(false);
+  document.getElementById('gdChairActivityPill').addEventListener('click', () => {
+    openChairPrompt();
+  });
 
-    if (weatherRafId) {
-      cancelAnimationFrame(weatherRafId);
-      weatherRafId = null;
+  document.getElementById('gdChairEndBtn').addEventListener('click', () => {
+    endChairSession({ wakeReason: 'manual' });
+  });
+
+  document.getElementById('gdChairChatBtn').addEventListener('click', () => {
+    const actText = runtime.chairActivity === 'nap'
+      ? `在花園吊椅上小睡${runtime.nap.alarmTime ? `（鬧鐘 ${runtime.nap.alarmTime}）` : ''}`
+      : `在花園吊椅上「${runtime.reading.activity || '一起讀書'}」`;
+
+    app.openModule('chat', {
+      from: 'garden',
+      presentation: 'gradient',
+      inPerson: true,
+      scene: '花園 · 吊椅',
+      activity: actText
+    });
+  });
+
+  // 吊椅選擇彈窗事件
+  gdTabReading.addEventListener('click', () => {
+    promptMode = 'reading';
+    syncPromptModeUI();
+  });
+
+  gdTabNap.addEventListener('click', () => {
+    promptMode = 'nap';
+    syncPromptModeUI();
+  });
+
+  chairPromptModal.querySelectorAll('[data-add-min]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mins = Number(btn.dataset.addMin) || 30;
+      gdAlarmTimeInput.value = formatClockHHMM(new Date(Date.now() + mins * 60 * 1000));
+    });
+  });
+
+  document.getElementById('gdPreviewAlarmBtn').addEventListener('click', () => {
+    previewAlarmSound();
+    app.showToast('已試播超吵鬧鐘聲');
+  });
+
+  document.getElementById('gdIphoneAlarmBtn').addEventListener('click', () => {
+    triggerIphoneAlarmShortcut(gdAlarmTimeInput.value);
+  });
+
+  document.getElementById('gdPromptChairBgInput').addEventListener('change', async (e) => {
+    await saveChairBgFile(e.target.files?.[0]);
+    e.target.value = '';
+  });
+
+  document.getElementById('gdPromptClose').addEventListener('click', closeChairPrompt);
+  document.getElementById('gdPromptCancel').addEventListener('click', closeChairPrompt);
+  chairPromptModal.addEventListener('click', (e) => {
+    if (e.target === chairPromptModal) closeChairPrompt();
+  });
+
+  const handleConfirmChairPrompt = () => {
+    if (promptMode === 'nap') {
+      const timeVal = gdAlarmTimeInput.value;
+      const webOn = gdWebAlarmToggle.checked;
+      closeChairPrompt();
+      startOrUpdateChairNap(timeVal, webOn);
+    } else {
+      const actVal = gdReadingActInput.value.trim();
+      closeChairPrompt();
+      startOrUpdateChairReading(actVal);
     }
-    if (uiTickTimer) {
-      clearInterval(uiTickTimer);
-      uiTickTimer = null;
+  };
+
+  gdPromptConfirm.addEventListener('click', handleConfirmChairPrompt);
+  gdReadingActInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleConfirmChairPrompt();
     }
-    if (cleanupDrag) {
-      cleanupDrag();
-      cleanupDrag = null;
-    }
-    if (onResizeBound) {
-      window.removeEventListener('resize', onResizeBound);
-      onResizeBound = null;
-    }
-    if (onVisBound) {
-      document.removeEventListener('visibilitychange', onVisBound);
-      onVisBound = null;
-    }
-    if (currentBgObjectUrl) {
-      URL.revokeObjectURL(currentBgObjectUrl);
-      currentBgObjectUrl = null;
-    }
-    if (currentChairBgObjectUrl) {
-      URL.revokeObjectURL(currentChairBgObjectUrl);
-      currentChairBgObjectUrl = null;
-    }
-    revokeSettingsThumbs();
-    rootEl = null;
-  }
+  });
 
   /* =========================
-     11. 註冊模組與全域橋接（給 yanyu.js 讀取）
+     13. 註冊模組、事件監聽與全域橋接
      ========================= */
-  function initGardenModule() {
-    const app = window.CabinApp;
-    if (!app) return;
+  app.registerModule(MODULE_NAME, {
+    title: '花園',
+    open(_mount, { close, params }) {
+      // 比照 reading.js：先關掉共用 moduleModal，再開啟花園獨立圖層
+      close();
+      openGardenScreen(params);
+    }
+  });
 
-    startBackgroundAlarmWatcher();
+  window.addEventListener('resize', () => {
+    if (isGardenOpen) syncGardenStageSize(false);
+  });
 
-    app.registerModule(MODULE_NAME, {
-      title: '花園',
-      fullscreen: true,
-      hideHeader: true,
-      open: openGarden,
-      close: closeGarden
-    });
+  document.addEventListener('visibilitychange', syncGardenWeatherLoop);
 
-    app.on('env:change', () => {
-      if (mounted) applyGardenEnvironment();
-    });
+  app.on('env:change', () => {
+    if (isGardenOpen) applyGardenEnvironment();
+  });
 
-    // 監聽晏聿狀態：若霽初還在花園小睡，而晏聿進入睡覺排程 → 觸發抱回房間彩蛋
-    const initPresence = app.getPresence?.();
-    lastKnownYanyuMode = initPresence?.yanyu?.mode || null;
+  app.on('chat:open', syncGardenWeatherLoop);
+  app.on('chat:close', syncGardenWeatherLoop);
 
-    app.on('presence:change', (presence) => {
-      const nextYanyuMode = presence?.yanyu?.mode || null;
-      if (nextYanyuMode === 'sleeping' && lastKnownYanyuMode !== 'sleeping') {
-        if (runtime.nap.active) {
-          triggerCarryBackToBedroom();
-        }
-      }
-      lastKnownYanyuMode = nextYanyuMode;
-    });
+  const initPresence = app.getPresence ? app.getPresence() : null;
+  lastKnownYanyuMode = initPresence?.yanyu?.mode || null;
 
-    app.on('yanyu:carry_to_bedroom', (payload) => {
+  app.on('presence:change', (presence) => {
+    const jMode = presence?.jichu?.mode || 'home';
+    const nextYanyuMode = presence?.yanyu?.mode || null;
+
+    // 霽初出門或約會時自動收起花園
+    if (isGardenOpen && (jMode === 'away' || jMode === 'together')) {
+      closeGardenScreen();
+    }
+
+    // 睡過頭抱回房間彩蛋：霽初還在吊椅小睡，而晏聿進入睡覺狀態
+    if (nextYanyuMode === 'sleeping' && lastKnownYanyuMode !== 'sleeping') {
       if (runtime.nap.active) {
-        triggerCarryBackToBedroom(payload?.message || '');
+        triggerCarryBackToBedroom();
       }
-    });
+    }
+    lastKnownYanyuMode = nextYanyuMode;
+  });
 
-    window.CabinGarden = {
-      getMonthTheme(monthNum) {
-        return getMonthMeta(monthNum || getEffectiveMonth());
-      },
-      getState() {
-        return {
-          month: getEffectiveMonth(),
-          theme: getMonthMeta(getEffectiveMonth()),
-          lanternMode: config.lanternMode,
-          reading: { ...runtime.reading },
-          nap: { ...runtime.nap },
-          lastFlowerInteraction: runtime.lastFlowerInteraction,
-          lastSessionSummary: runtime.lastSessionSummary
-        };
-      },
-      isNapping() {
-        return Boolean(runtime.nap.active);
-      },
-      isReading() {
-        return Boolean(runtime.reading.active);
-      },
-      carryToBedroom(reasonText) {
-        triggerCarryBackToBedroom(reasonText);
-      },
-      consumeCarryNote() {
-        try {
-          const raw = localStorage.getItem(CARRY_NOTE_KEY);
-          if (!raw) return null;
-          const note = JSON.parse(raw);
-          if (note && note.unread) {
-            note.unread = false;
-            localStorage.setItem(CARRY_NOTE_KEY, JSON.stringify(note));
-          }
-          return note;
-        } catch {
-          return null;
+  app.on('yanyu:carry_to_bedroom', (payload) => {
+    if (runtime.nap.active) {
+      triggerCarryBackToBedroom(payload?.message || '');
+    }
+  });
+
+  startBackgroundAlarmWatcher();
+  loadChairBg();
+
+  window.CabinGarden = {
+    isOpen: () => isGardenOpen,
+    isChairOpen: () => isChairOpen,
+    isNapping: () => Boolean(runtime.nap.active),
+    isReading: () => Boolean(runtime.reading.active),
+    getMonthTheme(monthNum) {
+      return getMonthMeta(monthNum || getEffectiveMonth());
+    },
+    getState() {
+      return {
+        open: isGardenOpen,
+        chairOpen: isChairOpen,
+        month: getEffectiveMonth(),
+        theme: getMonthMeta(getEffectiveMonth()),
+        lanternMode: config.lanternMode,
+        reading: { ...runtime.reading },
+        nap: { ...runtime.nap },
+        lastFlowerInteraction: runtime.lastFlowerInteraction,
+        lastSessionSummary: runtime.lastSessionSummary
+      };
+    },
+    open: (params) => openGardenScreen(params),
+    close: closeGardenScreen,
+    carryToBedroom: (reasonText) => triggerCarryBackToBedroom(reasonText),
+    consumeCarryNote() {
+      try {
+        const raw = localStorage.getItem(CARRY_NOTE_KEY);
+        if (!raw) return null;
+        const note = JSON.parse(raw);
+        if (note && note.unread) {
+          note.unread = false;
+          localStorage.setItem(CARRY_NOTE_KEY, JSON.stringify(note));
         }
+        return note;
+      } catch {
+        return null;
       }
-    };
-  }
-
-  if (window.CabinApp) {
-    initGardenModule();
-  } else {
-    window.addEventListener('DOMContentLoaded', initGardenModule);
-  }
+    }
+  };
 })();
