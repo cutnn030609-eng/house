@@ -146,6 +146,44 @@
       display: block;
     }
 
+    /* 頂部置中「↑ 上閣樓」入口膠囊（位在頂部 HUD 正下方，不擋視線與按鈕） */
+    .br-attic-btn {
+      position: fixed;
+      top: calc(56px + env(safe-area-inset-top, 0px));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 9;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(250, 226, 196, 0.2);
+      background: rgba(20, 15, 12, 0.72);
+      color: var(--warm-text, #f6ece0);
+      font-size: 11.5px;
+      font-family: inherit;
+      letter-spacing: 0.12em;
+      white-space: nowrap;
+      cursor: pointer;
+      touch-action: manipulation;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
+      transition: transform 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+    }
+
+    .br-attic-btn:hover {
+      background: rgba(38, 28, 21, 0.88);
+      border-color: rgba(229, 169, 103, 0.55);
+      transform: translateX(-50%) translateY(-2px);
+    }
+
+    .br-attic-btn:active {
+      transform: translateX(-50%) scale(0.95);
+    }
+
     /* 回到客廳按鈕 */
     .br-exit-btn {
       position: absolute;
@@ -459,6 +497,11 @@
   bedroomOverlay.innerHTML = `
     <div class="br-ambient-backdrop" id="brAmbientBackdrop"></div>
 
+    <!-- 頂部置中：上二樓閣樓入口 -->
+    <button class="br-attic-btn" id="brAtticBtn" type="button" aria-label="前往二樓閣樓">
+      ↑ 上閣樓
+    </button>
+
     <div class="br-viewport" id="brViewport">
       <div class="br-stage" id="brStage">
         <img id="brBg" class="br-bg" src="./bedroom.jpg" alt="臥室主畫面" decoding="async" />
@@ -662,6 +705,19 @@
   let bedroomBgUrl = null;
   let sleepBgUrl = null;
   let weatherRafId = null;
+
+  /* 檢查目前是否正在花園吊椅小睡（避免花園小睡時房間搶開睡眠畫面） */
+  function isNappingInGarden() {
+    if (window.CabinGarden && typeof window.CabinGarden.isNapping === 'function') {
+      return window.CabinGarden.isNapping();
+    }
+    try {
+      const raw = JSON.parse(localStorage.getItem('cabin_garden_state') || '{}');
+      return Boolean(raw?.nap?.active);
+    } catch {
+      return false;
+    }
+  }
 
   /* =========================
      5. 照片永久儲存（房間背景 + 睡眠背景）
@@ -1322,10 +1378,14 @@
   });
 
   /* =========================
-     10. 床頭櫃打開手機 & 進出房間控制
+     10. 床頭櫃打開手機、上閣樓 & 進出房間控制
      ========================= */
   document.getElementById('brHotspotNightstand').addEventListener('click', () => {
     app.openModule('phone', { from: 'bedroom' });
+  });
+
+  document.getElementById('brAtticBtn').addEventListener('click', () => {
+    app.openModule('attic', { from: 'bedroom' });
   });
 
   function openBedroomScene() {
@@ -1350,9 +1410,12 @@
 
   app.registerModule('bedroom', {
     title: '房間',
-    open(_mount, { close }) {
+    open(_mount, { close, params }) {
       close();
       openBedroomScene();
+      if (params?.carriedFromGarden && !sleepState.jichuSleeping) {
+        setJichuSleeping(true, false);
+      }
     }
   });
 
@@ -1378,11 +1441,12 @@
   };
 
   /* =========================
-     11. 同步頂部狀態燈 & 初始化載入（重整自動鎖定睡覺畫面）
+     11. 同步頂部狀態燈 & 初始化載入（重整自動鎖定睡覺畫面，但不搶花園小睡）
      ========================= */
   app.on('presence:change', (presence) => {
     const jMode = presence?.jichu?.mode;
     if (jMode === 'sleeping' && !sleepState.jichuSleeping) {
+      if (isNappingInGarden()) return;
       if (!isBedroomOpen) openBedroomScene();
       setJichuSleeping(true, false);
     } else if (jMode && jMode !== 'sleeping' && sleepState.jichuSleeping) {
@@ -1393,9 +1457,9 @@
   loadSavedBedroomImages();
   renderJellyfishUI(false);
 
-  // 若上次進入睡覺還沒按起床，重整後自動回到房間並鎖定在睡覺畫面
+  // 若上次進入房間睡覺還沒按起床，重整後自動回到房間並鎖定在睡覺畫面（花園小睡時不介入）
   const initPresence = app.getPresence ? app.getPresence() : null;
-  if (sleepState.jichuSleeping || initPresence?.jichu?.mode === 'sleeping') {
+  if (!isNappingInGarden() && (sleepState.jichuSleeping || initPresence?.jichu?.mode === 'sleeping')) {
     openBedroomScene();
     sleepState.jichuSleeping = true;
     sleepOverlay.classList.add('open');
