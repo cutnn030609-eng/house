@@ -3648,6 +3648,12 @@
     const now = Date.now();
     brainState.activityAt = now;
     brainState.nextWanderAt = now + randomInt(45, 90) * 60000;
+    brainState.activityLockUntil = now + 15 * 60000;
+(brainState.plannedOutings || []).forEach((o) => {
+  if (o && !o.departLogged && !o.returnLogged && !o.skipped && o.startAt <= brainState.activityLockUntil) {
+    o.skipped = true;
+  }
+});
     if (!managedBySpaces || !spacesModule) {
       pushTimeline(`結束${meta.label}的「${act}」`, '陪伴');
     } else {
