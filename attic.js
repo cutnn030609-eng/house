@@ -1258,6 +1258,18 @@
 
         <!-- 列表內容 -->
         <div class="at-list" id="atListContainer"></div>
+
+        <!-- 一鍵打包備份與還原 -->
+        <div class="at-backup-bar" style="margin-top:16px; padding-top:12px; border-top:1px solid rgba(250,226,196,0.12); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+          <span class="hint-text" style="margin:0; font-size:11.5px;">清單本機自動存檔，也可手動打包留一份備份</span>
+          <div class="row-actions" style="gap:6px;">
+            <button class="at-mini-btn primary" type="button" id="atBtnExportLists">打包匯出</button>
+            <label class="at-mini-btn" style="cursor:pointer;">
+              匯入還原
+              <input type="file" id="atInputImportLists" accept=".json,application/json" hidden />
+            </label>
+          </div>
+        </div>
       </div>
     </div>
   `;
@@ -2169,6 +2181,59 @@
     if (e.key === 'Enter') {
       e.preventDefault();
       handleAddListItem();
+    }
+  });
+
+  // 一鍵打包匯出 / 匯入還原（動漫、電影、遊戲清單 + 晏聿每月精選）
+  document.getElementById('atBtnExportLists').addEventListener('click', () => {
+    const payload = {
+      type: 'cabin_attic_lists_backup',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      lists: listsData,
+      monthlyPicks
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const d = new Date();
+    const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+    a.href = url;
+    a.download = `閣樓清單備份_${stamp}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    app.showToast('已打包匯出閣樓清單備份');
+  });
+
+  document.getElementById('atInputImportLists').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const nextLists = parsed?.lists;
+      if (!nextLists || typeof nextLists !== 'object') {
+        throw new Error('檔案格式不是閣樓清單備份');
+      }
+      listsData = {
+        anime: Array.isArray(nextLists.anime) ? nextLists.anime : [],
+        movie: Array.isArray(nextLists.movie) ? nextLists.movie : [],
+        game:  Array.isArray(nextLists.game)  ? nextLists.game  : []
+      };
+      saveLists(listsData);
+      if (parsed.monthlyPicks && typeof parsed.monthlyPicks === 'object') {
+        monthlyPicks = parsed.monthlyPicks;
+        saveMonthlyPicks(monthlyPicks);
+      }
+      renderMonthlyPickCard();
+      renderListModal();
+      app.showToast('已還原閣樓清單備份');
+    } catch (err) {
+      app.showToast(`匯入失敗：${err.message || '檔案格式有誤'}`);
+    } finally {
+      e.target.value = '';
     }
   });
 
