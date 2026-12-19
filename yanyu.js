@@ -2007,9 +2007,10 @@
 
     if (forced && brainState.stayUpUntil > Date.now() && !jichuAlreadySleeping) return false;
 
-    if (gardenNapping && activeCompanion?.space === 'garden_nap') {
-      activeCompanion = null;
-    }
+    if (gardenNapping) {
+  if (activeCompanion?.space === 'garden_nap') activeCompanion = null;
+  window.CabinGarden?.carryToBedroom?.();
+}
 
     setSleeping({
       activity: gardenNapping ? '把在花園吊椅睡著的霽初抱回房間床上後，一起躺下睡覺了。' : '在房間裡休息睡覺。',
