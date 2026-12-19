@@ -2353,7 +2353,7 @@
   async function syncPlannedOutings() {
     if (!settings.autoSchedule || isOnDateNow() || isInCompanionActivityNow() || hasDateEventToday()) return;
     const now = Date.now();
-    if (now < (brainState.manualHoldUntil || 0)) return;
+    if (now < (brainState.manualHoldUntil || 0) || now < (brainState.activityLockUntil || 0)) return;
 
     const yMode = getP().yanyu?.mode || 'home';
     if (yMode === 'sleeping' || yMode === 'together') return;
