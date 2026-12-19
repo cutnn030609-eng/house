@@ -1147,10 +1147,10 @@
         <span class="hotspot-label">書櫃</span>
       </button>
 
-      <button class="hotspot" type="button" id="btnWindow"
-        style="left: 36%; top: 16%; width: 25%; height: 35%;" aria-label="窗戶與天氣">
+      <button class="hotspot" type="button" id="btnGarden" data-module="garden"
+        style="left: 36%; top: 16%; width: 25%; height: 35%;" aria-label="花園">
         <span class="hotspot-dot"></span>
-        <span class="hotspot-label" id="windowBadgeLabel">窗戶 · 晴朗</span>
+        <span class="hotspot-label">花園</span>
       </button>
 
       <button class="hotspot" type="button" data-module="desk"
@@ -1337,7 +1337,7 @@
     </div>
   </div>
 
-  <!-- 窗戶時間與天氣彈窗 -->
+  <!-- 時間與天氣彈窗 -->
   <div class="modal-backdrop system-modal" id="weatherModal">
     <div class="modal-card">
       <div class="modal-header">
@@ -1737,6 +1737,11 @@
          5. 晏聿 & 霽初 在家/睡覺/出門狀態燈系統
          ========================= */
       const VALID_MODES = ['home', 'away', 'together', 'sleeping'];
+      const SCENE_LOCATIONS = {
+        bedroom: '小木屋 · 房間',
+        garden: '小木屋 · 花園',
+        attic: '小木屋 · 閣樓'
+      };
       const yanyuLightEl = document.getElementById('yanyuLight');
       const jichuLightEl = document.getElementById('jichuLight');
       const jichuModalLight = document.getElementById('jichuModalLight');
@@ -1813,9 +1818,9 @@
             presenceState.yanyu.location = '小木屋 · 客廳';
           }
         } else if (mode === 'sleeping') {
-          presenceState.jichu.location = '小木屋 · 房間';
+          presenceState.jichu.location = activeModuleName === 'garden' ? '小木屋 · 花園' : '小木屋 · 房間';
         } else {
-          presenceState.jichu.location = activeModuleName === 'bedroom' ? '小木屋 · 房間' : '小木屋 · 客廳';
+          presenceState.jichu.location = SCENE_LOCATIONS[activeModuleName] || '小木屋 · 客廳';
           if (prevJichuMode === 'together' && presenceState.yanyu.mode === 'together') {
             presenceState.yanyu.mode = 'home';
             presenceState.yanyu.location = '小木屋 · 客廳';
@@ -1867,7 +1872,6 @@
       const weatherLayer = document.getElementById('weatherLayer');
       const weatherCanvas = document.getElementById('weatherCanvas');
       const weatherCtx = weatherCanvas.getContext('2d');
-      const windowBadgeLabel = document.getElementById('windowBadgeLabel');
       const timeCurrentInfo = document.getElementById('timeCurrentInfo');
       const timeSlider = document.getElementById('timeSlider');
       const timeSliderLabel = document.getElementById('timeSliderLabel');
@@ -2304,8 +2308,6 @@
         btnFloorLamp.classList.toggle('on', lampOn);
         localStorage.setItem('cabin_lamp_on', String(lampOn));
 
-        const tempBadge = rw ? ` · ${Math.round(rw.temp)}°C` : '';
-        windowBadgeLabel.textContent = `窗戶 · ${TIME_NAMES[slot]} · ${WEATHER_NAMES[weather]}${tempBadge}`;
         timeSlider.value = Math.round(mins);
         timeSliderLabel.textContent = formatMinutes(mins);
         updateRealClock();
@@ -2348,7 +2350,6 @@
         showToast(lampOn ? '屋裡開燈了' : '關上了房裡的燈');
       });
 
-      document.getElementById('btnWindow').addEventListener('click', () => openModal('weatherModal'));
       document.getElementById('btnClock').addEventListener('click', () => openModal('weatherModal'));
 
       document.getElementById('timeModeGrid').addEventListener('click', (e) => {
@@ -3755,6 +3756,8 @@
         desk:      { title: '書桌', file: 'desk.js' },
         reading:   { title: '閱讀區', file: 'reading.js' },
         bedroom:   { title: '房間', file: 'bedroom.js' },
+        garden:    { title: '花園', file: 'garden.js' },
+        attic:     { title: '閣樓', file: 'attic.js' },
         status:    { title: '晏聿的狀態', file: 'status.js' },
         chat:      { title: '和晏聿說話', file: 'chat.js' },
         phone:     { title: '手機', file: 'phone.js' },
@@ -3827,7 +3830,7 @@
         moduleHeader.style.display = 'flex';
         document.body.classList.remove('keep-top-hud');
 
-        if (prevName === 'bedroom' && presenceState.jichu.mode === 'home') {
+        if (SCENE_LOCATIONS[prevName] && presenceState.jichu.mode === 'home') {
           presenceState.jichu.location = '小木屋 · 客廳';
           renderPresenceUI(true);
         }
@@ -3871,8 +3874,8 @@
           moduleHeader.style.display = mod.hideHeader ? 'none' : 'flex';
         }
 
-        if (name === 'bedroom' && (presenceState.jichu.mode === 'home' || presenceState.jichu.mode === 'sleeping')) {
-          presenceState.jichu.location = '小木屋 · 房間';
+        if (SCENE_LOCATIONS[name] && (presenceState.jichu.mode === 'home' || ((name === 'bedroom' || name === 'garden') && presenceState.jichu.mode === 'sleeping'))) {
+          presenceState.jichu.location = SCENE_LOCATIONS[name];
           renderPresenceUI(true);
         }
 
@@ -4023,5 +4026,7 @@
   <script src="./phone_messages.js" defer></script>
   <script src="./outside.js" defer></script>
   <script src="./date.js" defer></script>
+  <script src="./garden.js" defer></script>
+  <!-- <script src="./attic.js" defer></script> -->
 </body>
 </html>
