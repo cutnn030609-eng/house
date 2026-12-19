@@ -2525,9 +2525,10 @@
   /* =========================
      13. 主動決策（1. 即時節點 → 2. 待辦回覆 → 3. 日常紙條與久未互動開口）
      ========================= */
-  function momentMaxAgeMs(type) {
+    function momentMaxAgeMs(type) {
     const mins = ({
       homecoming: 15,
+      jichu_woke: 15,
       unscheduled_depart: 30,
       cal_start: 30,
       cal_overdue: 90
