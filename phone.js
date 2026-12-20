@@ -794,6 +794,7 @@
     closeSheet();
     activeApp = null;
     phAppView.classList.remove('open');
+    phoneOverlay.classList.remove('app-open');
     phAppView.innerHTML = '';
     updateBottomBarLabel();
     try { updatePhoneHomeWidget(); } catch {}
