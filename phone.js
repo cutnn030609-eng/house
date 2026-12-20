@@ -804,6 +804,7 @@
     closeSheet();
     activeApp = name;
     phAppView.classList.add('open');
+    phoneOverlay.classList.add('app-open');
     updateBottomBarLabel();
 
     const handler = subApps.get(name);
