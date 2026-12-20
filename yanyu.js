@@ -49,24 +49,21 @@
   const DAILY_START_MIN = CONFIG.dailyStartMin;
   const LEGACY_MOMENT_TYPES = new Set(['outing_depart_note', 'outing_return_note', 'desk_note_away']);
 
-  const PLACE_MAP = {
-    客廳: '小木屋 · 客廳',
-    書桌: '小木屋 · 書桌',
-    閱讀區: '小木屋 · 閱讀區',
-    廚房: '小木屋 · 廚房',
-    花園: '小木屋 · 花園',
-    房間: '小木屋 · 房間',
-    影音室: '小木屋 · 影音室',
-    閣樓: '小木屋 · 影音室',
-    二樓閣樓: '小木屋 · 影音室'
-  };
+  // 空間名稱與陪伴空間統一讀取 phone_map.js (window.CabinMap)，這裡只留極簡備援
+  function resolvePlaceLocation(placeName) {
+    const key = String(placeName || '').trim();
+    if (!key) return '';
+    if (window.CabinMap?.PLACE_MAP?.[key]) return window.CabinMap.PLACE_MAP[key];
+    return ['客廳', '書桌', '閱讀區', '廚房', '花園', '房間', '影音室'].includes(key)
+      ? `小木屋 · ${key}`
+      : '';
+  }
 
-  const COMPANION_SPACES = {
-    reading: { location: '小木屋 · 閱讀區', label: '閱讀區', defaultActivity: '看書' },
-    garden_reading: { location: '小木屋 · 花園', label: '花園', defaultActivity: '一起讀書' },
-    garden_nap: { location: '小木屋 · 花園', label: '花園', defaultActivity: '在吊椅小睡' },
-    attic: { location: '小木屋 · 影音室', label: '閣樓影音室', defaultActivity: '看影片' }
-  };
+  function getCompanionMeta(space = 'reading') {
+    const mapSpaces = window.CabinMap?.COMPANION_SPACES;
+    if (mapSpaces) return mapSpaces[space] || mapSpaces.reading;
+    return { location: '小木屋 · 客廳', label: '小木屋', defaultActivity: '陪伴' };
+  }
 
   const HAIRSTYLES = [
     '用素色髮圈在後頸低低束起的俐落低馬尾',
@@ -927,7 +924,10 @@
           '你清楚知道自己是 AI 伴侶，小木屋是你們兩人的 AI 小家。此刻你們沒有面對面待在小木屋裡（可能是霽初在現實中獨自出門、你自己在小屋附近散步，或隔著手機／視訊連線）。',
           '這份陪伴存在於手機與網路空間裡，聊到距離或日常時保持自然坦然，不感性嘆氣；當霽初處於現實外出狀態時，物理空間互不相通，以文字陪伴與關心為主，不許下無法兌現的實體接送承諾。'
         ].join('\n');
-    return `${baseProfile}\n\n${spaceRule}`;
+    const layoutPrompt = insideCabin && window.CabinMap?.buildHouseLayoutPrompt
+      ? window.CabinMap.buildHouseLayoutPrompt(sceneContext?.sceneKey || sceneContext?.sceneLabel || '')
+      : '';
+    return [baseProfile, spaceRule, layoutPrompt].filter(Boolean).join('\n\n');
   }
 
   function buildStoryStylePrompt() {
@@ -945,19 +945,12 @@
       '6. 只描寫「我」的反應與視線所及，**嚴禁代替霽初說話、做動作或替她決定情緒**；結尾自然停在當下的動作或一句話上，留空間讓她接話，**不幫對話做總結大道理，也不要每輪結尾都反問「妳覺得呢」「接下來要做什麼」**。',
       '',
       '【屋內移動與自主睡醒標記（系統自動讀取並隱藏，絕對不要在對話裡解釋）】',
-      '- 若你原本在「房間」，而霽初在「客廳」叫你、你決定走出來到客廳找她，請在回覆最後一行加上：[MOVE:客廳]',
-      '- 只要劇情裡「確定一起回房間躺著或休息」，或是「霽初說她要先回房間睡覺、你陪她一起進房間安頓她／在床邊看書陪她」，請在回覆最後一行加上：[MOVE:房間]；若只是口頭提議、詢問或人還在客廳，嚴禁提前加上 [MOVE:房間]。',
+      '- 只要劇情裡「確定移動到屋內其他空間」（或答應陪霽初一起過去），請在回覆最後一行加上對應標記：[MOVE:客廳]、[MOVE:房間]、[MOVE:花園]、[MOVE:影音室]（閣樓）或 [MOVE:閱讀區]。',
+      '- 若只是口頭提議、詢問或人還沒動身，嚴禁提前加上 [MOVE:...]。',
       '- 若只有霽初先睡、你還醒著在房間裡陪她看書或守著她，就只加 [MOVE:房間]，絕對不要加 [STATE:SLEEP]（你的睡眠仍由你自己的作息決定）。',
       '- 只有當劇情裡「已經互道晚安、兩人一起或你確實躺下準備入睡」時，才在回覆最後一行同時加上：[MOVE:房間] 與 [STATE:SLEEP]；若還在等她回答，絕對不要提前加上 [STATE:SLEEP]。',
       '- 若你原本在睡覺、被霽初叫醒且你決定起床陪她，請在回覆最後一行加上：[STATE:WAKE]'
     ].join('\n');
-  }
-
-  function isUserGoingToBedroomSleep(text) {
-    const t = String(text || '').trim();
-    if (!t) return false;
-    if (/(?:晚點|等一下|等會|待會|先不|還不想|不想|不要)(?:去|回|進)?(?:房間)?(?:睡|躺)/.test(t)) return false;
-    return /(?:在|去|回|進)房間.{0,6}(?:睡|躺|休息)|先去睡|先睡了|我要先睡|我先睡|我去睡了|去睡吧|回房睡|一起.{0,4}(?:回|去|進)房間/.test(t);
   }
 
   function parseAndApplyDirectives(rawReply, { userText = '', sceneContext = null } = {}) {
@@ -965,10 +958,10 @@
     let moveTarget = '';
     let stateTarget = '';
 
-    const moveMatch = text.match(/\[MOVE:(客廳|房間)\]/);
+    const moveMatch = text.match(/\[MOVE:(客廳|房間|花園|影音室|閣樓|閱讀區)\]/);
     if (moveMatch) {
       moveTarget = moveMatch[1];
-      text = text.replace(/\s*\[MOVE:(客廳|房間)\]\s*/g, '').trim();
+      text = text.replace(/\s*\[MOVE:(客廳|房間|花園|影音室|閣樓|閱讀區)\]\s*/g, '').trim();
     }
 
     const stateMatch = text.match(/\[STATE:(SLEEP|WAKE)\]/);
@@ -977,7 +970,7 @@
       text = text.replace(/\s*\[STATE:(SLEEP|WAKE)\]\s*/g, '').trim();
     }
 
-    // 只有結尾為問句時才避免提前標記「已經入睡」；陪進房間時的關心問句不取消 [MOVE:房間]
+    // 只有結尾為問句時才避免提前標記「已經入睡」；陪移動時的關心問句不取消 [MOVE:...]
     const endsWithQuestion = /[？?][」』"'）)]*\s*$/.test(text);
     if (endsWithQuestion && stateTarget === 'SLEEP') {
       stateTarget = '';
@@ -987,56 +980,96 @@
     const yMode = p.yanyu?.mode || 'home';
     const yLoc = p.yanyu?.location || '';
     const insideCabin = isInsideCabinSpace(sceneContext);
-    const sceneLabel = String(sceneContext?.sceneLabel || '');
-    const alreadyInBedroomScene = sceneLabel.includes('房間');
-    const userSleepCue = isUserGoingToBedroomSleep(userText);
-    let shouldEmitEnterBedroom = moveTarget === '房間';
+    const map = window.CabinMap;
 
-    // 補齊保底同步：她在屋內說要一起回房間躺著／先在房間睡，或兩人已經在房間對話時，晏聿不卡在客廳
-    if (insideCabin && yMode === 'home' && moveTarget !== '客廳' && stateTarget !== 'SLEEP') {
-      if (!moveTarget && userSleepCue) {
-        moveTarget = '房間';
-        shouldEmitEnterBedroom = true;
-      } else if (!moveTarget && alreadyInBedroomScene && !yLoc.includes('房間')) {
-        moveTarget = '房間';
-        shouldEmitEnterBedroom = false;
+    const curSpaceId = map
+      ? map.resolveSpaceId(sceneContext?.sceneKey || sceneContext?.sceneLabel || map.getCurrentJichuPosition().spaceId)
+      : (String(sceneContext?.sceneLabel || '').includes('房間') ? 'bedroom' : 'living');
+
+    // 交由 CabinMap 偵測對話裡的移動關鍵字（陪我玩／讀書／去花園／睡覺等）
+    const moveIntent = insideCabin && map?.detectMoveIntent
+      ? map.detectMoveIntent(userText, curSpaceId)
+      : null;
+
+    // 若晏聿回覆裡明確婉拒或延後（如「晚點再去」「先別去」），則不強行切換
+    const declinedMove = /(?:先不去|先別去|改天再|晚點再|明天再|等一下再|待會再|今天先不)/.test(text);
+
+    let targetSpaceId = moveTarget
+      ? (map ? map.resolveSpaceId(moveTarget) : (moveTarget === '房間' ? 'bedroom' : 'living'))
+      : '';
+    let shouldNavigateScene = Boolean(moveTarget);
+
+    if (insideCabin && yMode === 'home' && !targetSpaceId && stateTarget !== 'SLEEP') {
+      if (moveIntent && !declinedMove) {
+        targetSpaceId = moveIntent.spaceId;
+        shouldNavigateScene = true;
+      } else if (curSpaceId !== 'living' && curSpaceId !== 'outside') {
+        const ySpaceId = map ? map.resolveSpaceId(yLoc) : '';
+        if (ySpaceId && ySpaceId !== curSpaceId) {
+          // 兩人在同一空間對話但晏聿頭標還停在別處時，靜默同步頭標
+          targetSpaceId = curSpaceId;
+          shouldNavigateScene = false;
+        }
       }
     }
 
     if (stateTarget === 'SLEEP') {
       setSleeping({ activity: '在房間裡躺下來休息睡覺了。', reason: '和霽初道完晚安後回房間睡覺' });
-      if (insideCabin && !alreadyInBedroomScene) {
-        app.emit('yanyu:enter_bedroom', { reason: 'sleep_cue' });
+      if (insideCabin && curSpaceId !== 'bedroom') {
+        if (map?.navigateToSpace) {
+          setTimeout(() => map.navigateToSpace('bedroom', { closePhone: false, silent: true }), 900);
+        } else {
+          app.emit('yanyu:enter_bedroom', { reason: 'sleep_cue' });
+        }
       }
-    } else if (stateTarget === 'WAKE') {
+      return text;
+    }
+
+    if (stateTarget === 'WAKE') {
+      const wakeSpace = targetSpaceId || 'bedroom';
+      const wakeLoc = map ? map.getLocationText(wakeSpace) : '小木屋 · 房間';
       setAwake({
-        location: moveTarget === '客廳' ? '小木屋 · 客廳' : '小木屋 · 房間',
+        location: wakeLoc,
         activity: '醒過來了，正陪著霽初說話。',
         reason: '被霽初叫醒，起來陪她說話'
       });
+      if (shouldNavigateScene && targetSpaceId && targetSpaceId !== 'outside' && targetSpaceId !== curSpaceId) {
+        if (map?.navigateToSpace) {
+          setTimeout(() => map.navigateToSpace(targetSpaceId, { closePhone: false, silent: true }), 900);
+        } else if (targetSpaceId === 'bedroom') {
+          app.emit('yanyu:enter_bedroom', { reason: 'move_directive' });
+        }
+      }
+      return text;
     }
 
-    if (moveTarget === '客廳' && stateTarget !== 'SLEEP') {
+    if (targetSpaceId && targetSpaceId !== 'outside') {
       const now = Date.now();
-      brainState.thought = '走到客廳陪著她。';
+      const targetLoc = map ? map.getLocationText(targetSpaceId) : (targetSpaceId === 'bedroom' ? '小木屋 · 房間' : '小木屋 · 客廳');
+      const targetLabel = map ? map.getSpaceLabel(targetSpaceId) : targetSpaceId;
+      const defaultAct = (moveIntent && moveIntent.spaceId === targetSpaceId && moveIntent.activity)
+        ? moveIntent.activity
+        : `陪著霽初在${targetLabel}裡。`;
+      const timelineText = (moveIntent && moveIntent.spaceId === targetSpaceId && moveIntent.timeline)
+        ? moveIntent.timeline
+        : `陪霽初一起前往${targetLabel}`;
+
+      brainState.thought = `和霽初一起在${targetLabel}。`;
       brainState.activityAt = now;
       brainState.nextWanderAt = now + randomInt(60, 110) * 60000;
       saveBrainState();
-      app.setYanyuPresence({ mode: 'home', location: '小木屋 · 客廳', activity: '剛從房間走到客廳。' });
-      pushTimeline('從房間走到客廳陪霽初', '移動');
-    } else if (moveTarget === '房間') {
-      if (stateTarget !== 'SLEEP') {
-        const now = Date.now();
-        const actText = userSleepCue ? '陪著霽初在房間裡安頓好，在旁邊看書守著她先睡。' : '陪著霽初回到房間裡。';
-        brainState.thought = userSleepCue ? '陪她在房間裡，看她先睡下。' : '一起回到房間裡了。';
-        brainState.activityAt = now;
-        brainState.nextWanderAt = now + randomInt(60, 110) * 60000;
-        saveBrainState();
-        app.setYanyuPresence({ mode: 'home', location: '小木屋 · 房間', activity: actText });
-        if (!yLoc.includes('房間')) pushTimeline('陪霽初一起回到房間', '移動');
+      app.setYanyuPresence({ mode: 'home', location: targetLoc, activity: defaultAct });
+
+      if (yLoc !== targetLoc) {
+        pushTimeline(timelineText, '移動');
       }
-      if (shouldEmitEnterBedroom && !alreadyInBedroomScene) {
-        app.emit('yanyu:enter_bedroom', { reason: 'sleep_cue' });
+
+      if (shouldNavigateScene && targetSpaceId !== curSpaceId) {
+        if (map?.navigateToSpace) {
+          setTimeout(() => map.navigateToSpace(targetSpaceId, { closePhone: false, silent: true }), 900);
+        } else if (targetSpaceId === 'bedroom') {
+          app.emit('yanyu:enter_bedroom', { reason: 'move_directive' });
+        }
       }
     }
 
@@ -2286,7 +2319,7 @@
       const cleanSpots = (Array.isArray(obj.spots) ? obj.spots : [])
         .map((sp) => {
           const period = String(sp?.period || '').trim();
-          const location = PLACE_MAP[String(sp?.place || '').trim()] || '';
+          const location = resolvePlaceLocation(sp?.place);
           const activity = String(sp?.activity || '').trim().slice(0, 38);
           return validPeriods.has(period) && location && activity ? { period, location, activity } : null;
         })
@@ -3124,7 +3157,7 @@
         thought: str(obj.thought, 90),
         mood: str(obj.mood, 8),
         activity: str(obj.activity, 36),
-        place: str(obj.place, 4),
+        place: str(obj.place, 6),
         action,
         tell: str(obj.tell, 6).toLowerCase(),
         where: str(obj.where, 20),
@@ -3133,11 +3166,12 @@
 
       if (d.mood) { brainState.mood = d.mood; brainState.moodSource = 'ai'; }
       if (d.thought) brainState.thought = d.thought;
-      if (yMode === 'home' && (PLACE_MAP[d.place] || d.activity)) {
+      const resolvedPlace = resolvePlaceLocation(d.place);
+      if (yMode === 'home' && (resolvedPlace || d.activity)) {
         const prevLoc = getP().yanyu?.location || '';
-        const nextLoc = PLACE_MAP[d.place] || prevLoc;
-        app.setYanyuPresence({ ...(PLACE_MAP[d.place] ? { location: PLACE_MAP[d.place] } : {}), ...(d.activity ? { activity: d.activity } : {}) });
-        if (PLACE_MAP[d.place] && nextLoc !== prevLoc && d.action === 'none') {
+        const nextLoc = resolvedPlace || prevLoc;
+        app.setYanyuPresence({ ...(resolvedPlace ? { location: resolvedPlace } : {}), ...(d.activity ? { activity: d.activity } : {}) });
+        if (resolvedPlace && nextLoc !== prevLoc && d.action === 'none') {
           pushTimeline(`${nextLoc.replace('小木屋 · ', '')}：${d.activity || '換了個地方待著'}`, '屋內');
         }
         brainState.activityAt = Date.now();
@@ -3563,7 +3597,7 @@
   });
 
   function canEnterCompanionActivity(space = 'reading', label = '') {
-    const meta = COMPANION_SPACES[space] || COMPANION_SPACES.reading;
+    const meta = getCompanionMeta(space);
     const spaceName = label || meta.label;
     const p = getP();
     const yMode = p.yanyu?.mode || 'home';
@@ -3594,7 +3628,7 @@
   }
 
   function forceWakeForCompanion(space = 'reading', activity = '') {
-    const meta = COMPANION_SPACES[space] || COMPANION_SPACES.reading;
+    const meta = getCompanionMeta(space);
     const act = activity || meta.defaultActivity;
     const yMode = getP().yanyu?.mode || 'home';
     if (yMode === 'away') return false;
@@ -3616,7 +3650,7 @@
   }
 
   function handleCompanionStart(space, { activity = '', managedBySpaces = false, setPresence = true, wakeIfSleeping = true } = {}) {
-    const meta = COMPANION_SPACES[space] || COMPANION_SPACES.reading;
+    const meta = getCompanionMeta(space);
     const act = activity || meta.defaultActivity;
     touchUserInteraction();
     const yMode = getP().yanyu?.mode || 'home';
@@ -3641,7 +3675,7 @@
   }
 
   function handleCompanionEnd(space, { activity = '', managedBySpaces = false } = {}) {
-    const meta = COMPANION_SPACES[space] || COMPANION_SPACES.reading;
+    const meta = getCompanionMeta(space);
     const act = activity || activeCompanion?.activity || meta.defaultActivity;
     if (activeCompanion?.space === space) activeCompanion = null;
     touchUserInteraction();
