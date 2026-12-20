@@ -508,6 +508,25 @@
       padding: 14px 16px; border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     }
     .ph-sheet-body { padding: 14px 16px 24px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+    /* 打開任一 App 時：隱藏手機狀態列與底部按鈕，讓 App 變成滿版全螢幕 */
+    .ph-overlay.app-open .ph-statusbar,
+    .ph-overlay.app-open .ph-homebar-wrap {
+      display: none;
+    }
+
+    .ph-overlay.app-open .ph-app-view {
+      border-radius: 0;
+    }
+
+    /* 幫頂部導覽列補上 iPhone 瀏海／動態島的安全距離，才不會擋到「‹ 主畫面」 */
+    .ph-overlay.app-open .ph-nav {
+      padding-top: calc(10px + env(safe-area-inset-top, 0px));
+    }
+
+    /* 底部內容區補一點安全留白，滑到底比較好按 */
+    .ph-overlay.app-open .ph-content {
+      padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+    }
   `;
   document.head.appendChild(styleEl);
 
