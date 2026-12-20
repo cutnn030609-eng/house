@@ -523,9 +523,6 @@
       background: rgba(255, 226, 178, 0.16);
       border-color: rgba(255, 224, 172, 0.52);
     }
-    .pm-hotspot.is-here {
-      border-color: rgba(123, 224, 163, 0.34);
-    }
 
     .pm-hotspot-tag {
       font-size: 10px;
