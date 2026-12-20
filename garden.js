@@ -2438,6 +2438,15 @@
 
   startBackgroundAlarmWatcher();
   loadChairBg();
+  // 重整網頁後，若正在花園吊椅讀書或小睡，自動恢復並鎖在吊椅畫面
+  if (runtime.reading.active || runtime.nap.active) {
+    const jMode = initPresence?.jichu?.mode || 'home';
+    if (jMode !== 'away' && jMode !== 'together') {
+      setTimeout(() => {
+        openGardenScreen({ openChair: true });
+      }, 60);
+    }
+  }
 
   window.CabinGarden = {
     isOpen: () => isGardenOpen,
