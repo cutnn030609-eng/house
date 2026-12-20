@@ -131,6 +131,9 @@
     const inVideo = openParams.from === 'video' || Boolean(window.CabinPhone?.getVideoState?.()?.active);
     const onDate = Boolean(window.CabinDate && window.CabinDate.isOnDate && window.CabinDate.isOnDate()) || openParams.from === 'date';
     const inReading = Boolean(window.CabinReading && window.CabinReading.isActive && window.CabinReading.isActive()) || openParams.from === 'reading';
+    const activeMod = app.getActiveModule ? app.getActiveModule() : null;
+    const inAttic = Boolean(window.CabinAttic?.isOpen?.() || window.CabinAttic?.isActive?.() || activeMod === 'attic' || openParams.from === 'attic');
+    const inGarden = Boolean(window.CabinGarden?.isOpen?.() || window.CabinGarden?.isNapping?.() || window.CabinGarden?.isReading?.() || activeMod === 'garden' || openParams.from === 'garden');
     const inBedroom = Boolean(window.CabinBedroom && window.CabinBedroom.isOpen && window.CabinBedroom.isOpen()) || openParams.from === 'bedroom';
     const soloOutside = Boolean(window.CabinOutside && window.CabinOutside.isOutside && window.CabinOutside.isOutside());
 
@@ -147,6 +150,15 @@
       const dest = openParams.destination || (window.CabinDate?.getDestination ? window.CabinDate.getDestination() : '外面');
       sceneLabel = `約會中 · ${dest || '外面'}`;
       activity = `一起在「${dest || '外面'}」約會`;
+    } else if (inAttic) {
+      sceneKey = 'attic';
+      const st = window.CabinAttic?.getState?.();
+      activity = openParams.activity || (st?.modeLabel ? `${st.modeLabel}${st.title ? `《${st.title}》` : ''}` : '');
+      sceneLabel = activity ? `閣樓 · ${activity}` : '閣樓';
+    } else if (inGarden) {
+      sceneKey = 'garden';
+      activity = openParams.activity || (window.CabinGarden?.isNapping?.() ? '吊椅小睡' : (window.CabinGarden?.isReading?.() ? (window.CabinGarden?.getState?.()?.reading?.activity || '一起讀書') : ''));
+      sceneLabel = activity ? `花園 · ${activity}` : '花園';
     } else if (inReading) {
       sceneKey = 'reading';
       activity = openParams.activity || (window.CabinReading?.getActivity ? window.CabinReading.getActivity() : '一起讀書');
