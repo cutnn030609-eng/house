@@ -2264,6 +2264,16 @@
   });
 
   loadSavedAtticImages();
+  // 重整網頁後，若正在閣樓看片／追劇／打遊戲，自動恢復並鎖在閣樓互動畫面
+  if (runtime.active) {
+    const initPresence = app.getPresence ? app.getPresence() : null;
+    const jMode = initPresence?.jichu?.mode || 'home';
+    if (jMode !== 'away' && jMode !== 'together') {
+      setTimeout(() => {
+        openAtticScene({ openScreen: true });
+      }, 60);
+    }
+  }
 
   window.CabinAttic = {
     isOpen: () => isAtticOpen,
