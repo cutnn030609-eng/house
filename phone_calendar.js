@@ -7,7 +7,7 @@
   }
 
   /* =========================
-     1. 注入行事曆專屬樣式
+     1. 注入行事曆專屬樣式（樣式三：迷你便條貼風）
      ========================= */
   const oldStyle = document.getElementById('phone-calendar-styles');
   if (oldStyle) oldStyle.remove();
@@ -19,7 +19,32 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
       margin-bottom: 10px;
+    }
+
+    .cal-month-badge {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 7px;
+    }
+
+    .cal-month-zh {
+      font-size: 16px;
+      font-weight: 700;
+      color: #faf6f0;
+      letter-spacing: 0.4px;
+    }
+
+    .cal-month-en {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: var(--ph-accent);
+      background: rgba(255, 255, 255, 0.08);
+      padding: 2px 8px;
+      border-radius: 999px;
     }
 
     .cal-weekdays {
@@ -27,61 +52,105 @@
       grid-template-columns: repeat(7, 1fr);
       text-align: center;
       font-size: 11px;
+      font-weight: 600;
       color: rgba(255, 255, 255, 0.48);
-      margin-bottom: 6px;
+      margin-bottom: 7px;
     }
 
     .cal-weekdays span:first-child {
-      color: rgba(255, 158, 158, 0.72);
+      color: rgba(255, 166, 166, 0.8);
     }
 
     .cal-weekdays span:last-child {
-      color: rgba(154, 206, 255, 0.72);
+      color: rgba(160, 210, 255, 0.8);
     }
 
     .cal-grid {
       display: grid;
-      grid-template-columns: repeat(7, 1fr);
-      gap: 4px;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 5px;
     }
 
+    /* 迷你便條貼格子 */
     .cal-cell {
-      aspect-ratio: 1 / 1.08;
-      border-radius: 11px;
-      border: 1px solid transparent;
-      background: transparent;
+      min-height: 54px;
+      border-radius: 13px;
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      background: rgba(255, 255, 255, 0.025);
       color: #f6f4f0;
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
+      justify-content: flex-start;
       gap: 3px;
       cursor: pointer;
-      font-size: 13px;
       font-family: inherit;
       font-variant-numeric: tabular-nums;
-      padding: 2px;
-      transition: background 0.16s ease, border-color 0.16s ease;
+      padding: 5px 3px 4px;
+      overflow: hidden;
+      position: relative;
+      transition: transform 0.14s ease, background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
     }
 
     .cal-cell:active {
       transform: scale(0.94);
     }
 
-    .cal-cell.sun { color: #ffb3b3; }
-    .cal-cell.sat { color: #a8d4ff; }
+    .cal-cell-num {
+      font-size: 12.5px;
+      line-height: 1.2;
+      font-weight: 500;
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .cal-cell.sun .cal-cell-num { color: #ffb8b8; }
+    .cal-cell.sat .cal-cell-num { color: #add6ff; }
 
     .cal-cell.today {
+      border-style: dashed;
       border-color: var(--ph-accent);
-      color: var(--ph-accent);
+    }
+
+    .cal-cell.today .cal-cell-num {
+      background: var(--ph-accent);
+      color: #18161c;
       font-weight: 700;
     }
 
     .cal-cell.selected {
-      background: var(--ph-accent-strong);
+      border-style: solid;
       border-color: var(--ph-accent);
-      color: #16141a;
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.16), 0 4px 12px rgba(0, 0, 0, 0.24);
+      transform: translateY(-1px);
+    }
+
+    .cal-cell.selected:not(.today) .cal-cell-num {
+      background: rgba(255, 255, 255, 0.18);
+      color: #ffffff;
       font-weight: 700;
+    }
+
+    /* 格子裡的迷你便條貼小標籤 */
+    .cal-mini-tag {
+      max-width: 100%;
+      width: 100%;
+      box-sizing: border-box;
+      font-size: 9px;
+      line-height: 1.35;
+      font-weight: 600;
+      padding: 1px 3px;
+      border-radius: 6px;
+      text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: clip;
+      letter-spacing: -0.2px;
     }
 
     .cal-dots {
@@ -89,44 +158,41 @@
       align-items: center;
       justify-content: center;
       gap: 2.5px;
-      min-height: 6px;
+      min-height: 5px;
+      margin-top: auto;
     }
 
     .cal-dot {
-      width: 5px;
-      height: 5px;
+      width: 4.5px;
+      height: 4.5px;
       border-radius: 50%;
     }
 
-    .cal-cell.selected .cal-dot {
-      box-shadow: 0 0 0 1px rgba(22, 20, 26, 0.45);
-    }
-
-    /* 單日行程列表（仿 iPhone 彩色側條） */
+    /* 單日行程列表（可愛便條貼卡片風） */
     .cal-event-list {
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 9px;
     }
 
     .cal-event-item {
       display: flex;
       align-items: stretch;
       gap: 10px;
-      padding: 10px 12px;
-      border-radius: 13px;
+      padding: 11px 12px;
+      border-radius: 16px;
       background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.1);
       cursor: pointer;
-      transition: background 0.16s ease;
+      transition: transform 0.14s ease, background 0.16s ease;
     }
 
     .cal-event-item:active {
-      background: rgba(255, 255, 255, 0.1);
+      transform: scale(0.985);
     }
 
     .cal-event-bar {
-      width: 4px;
+      width: 5px;
       border-radius: 999px;
       flex-shrink: 0;
     }
@@ -144,35 +210,79 @@
     }
 
     .cal-event-title {
-      font-size: 14px;
-      font-weight: 500;
-      color: #f7f4f0;
+      font-size: 14.5px;
+      font-weight: 600;
+      color: #faf7f2;
       word-break: break-word;
     }
 
     .cal-repeat-badge {
       font-size: 10px;
-      padding: 1px 6px;
+      padding: 2px 7px;
       border-radius: 999px;
-      background: rgba(255, 255, 255, 0.1);
+      background: rgba(255, 255, 255, 0.11);
       color: var(--ph-accent);
-      border: 1px solid rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.15);
       white-space: nowrap;
+      font-weight: 600;
     }
 
-    .cal-event-meta {
-      font-size: 12px;
-      color: rgba(255, 255, 255, 0.58);
-      margin-top: 2px;
+    .cal-event-meta-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 5px;
+    }
+
+    .cal-time-pill {
+      display: inline-flex;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.22);
+      color: rgba(255, 255, 255, 0.82);
       font-variant-numeric: tabular-nums;
     }
 
     .cal-event-note {
       font-size: 12px;
-      color: rgba(255, 255, 255, 0.48);
-      margin-top: 4px;
+      color: rgba(255, 255, 255, 0.62);
+      margin-top: 6px;
       line-height: 1.5;
       word-break: break-word;
+    }
+
+    .cal-event-sticker {
+      display: inline-flex;
+      align-items: center;
+      align-self: flex-start;
+      gap: 5px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .cal-sticker-ball {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .cal-empty-note {
+      text-align: center;
+      padding: 16px 10px;
+      border-radius: 14px;
+      border: 1px dashed rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.02);
+      color: rgba(255, 255, 255, 0.5);
+      font-size: 12.5px;
     }
 
     /* 分類標籤選擇列 */
@@ -187,7 +297,7 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 6px 11px;
+      padding: 7px 12px;
       border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.14);
       background: rgba(255, 255, 255, 0.05);
@@ -203,7 +313,7 @@
     }
 
     .cal-cat-chip.active {
-      background: rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.19);
       border-color: #ffffff;
       font-weight: 600;
       box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.14);
@@ -228,8 +338,8 @@
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      padding: 9px 12px;
-      border-radius: 12px;
+      padding: 10px 12px;
+      border-radius: 14px;
       background: rgba(255, 255, 255, 0.05);
       border: 1px solid rgba(255, 255, 255, 0.08);
     }
@@ -273,7 +383,7 @@
     .cal-form-label {
       display: block;
       font-size: 12px;
-      color: rgba(255, 255, 255, 0.66);
+      color: rgba(255, 255, 255, 0.68);
       margin-bottom: 6px;
     }
 
@@ -309,17 +419,45 @@
       min-height: 40px;
       padding: 8px 10px !important;
       text-align: center;
+      border-radius: 12px !important;
     }
 
     .cal-switch-row {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 8px 10px;
-      border-radius: 10px;
-      background: rgba(255, 255, 255, 0.04);
+      padding: 9px 12px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.045);
       margin-bottom: 10px;
       font-size: 13px;
+    }
+
+    /* 重複範圍切換（只排當週／只排當月） */
+    .cal-scope-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .cal-scope-btn {
+      padding: 8px 10px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.04);
+      color: rgba(255, 255, 255, 0.74);
+      font-size: 12.5px;
+      font-family: inherit;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .cal-scope-btn.active {
+      background: var(--ph-accent-strong);
+      border-color: var(--ph-accent);
+      color: #16141a;
+      font-weight: 700;
     }
 
     /* 每週星期選擇列 */
@@ -327,15 +465,15 @@
       display: grid;
       grid-template-columns: repeat(7, 1fr);
       gap: 6px;
-      margin-bottom: 10px;
+      margin-bottom: 8px;
     }
 
     .cal-wk-btn {
       height: 34px;
-      border-radius: 10px;
+      border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.14);
       background: rgba(255, 255, 255, 0.04);
-      color: rgba(255, 255, 255, 0.72);
+      color: rgba(255, 255, 255, 0.74);
       font-size: 12px;
       font-family: inherit;
       cursor: pointer;
@@ -347,6 +485,15 @@
       border-color: var(--ph-accent);
       color: #16141a;
       font-weight: 700;
+    }
+
+    .cal-repeat-preview {
+      font-size: 11.5px;
+      color: rgba(255, 255, 255, 0.62);
+      background: rgba(255, 255, 255, 0.04);
+      border-radius: 10px;
+      padding: 7px 10px;
+      line-height: 1.5;
     }
   `;
   document.head.appendChild(styleEl);
@@ -374,9 +521,29 @@
   ];
 
   const WEEKDAY_LABELS = ['日', '一', '二', '三', '四', '五', '六'];
+  const MONTH_EN_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   let currentMonthYM = phone.formatMonthYM(new Date());
   let selectedDate = phone.formatDateYMD(new Date());
+
+  function hexToRgba(hex, alpha) {
+    const clean = String(hex || '').replace('#', '').trim();
+    if (clean.length === 3) {
+      const r = parseInt(clean[0] + clean[0], 16);
+      const g = parseInt(clean[1] + clean[1], 16);
+      const b = parseInt(clean[2] + clean[2], 16);
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+    if (clean.length === 6) {
+      const r = parseInt(clean.slice(0, 2), 16);
+      const g = parseInt(clean.slice(2, 4), 16);
+      const b = parseInt(clean.slice(4, 6), 16);
+      if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
+        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+      }
+    }
+    return `rgba(240, 140, 168, ${alpha})`;
+  }
 
   function getCategories() {
     const raw = phone.loadJSON(CATEGORY_STORAGE_KEY, null);
@@ -409,6 +576,31 @@
     return parseDateYMD(dateStr).getDay();
   }
 
+  /* 依「只排當週」或「只排當月」計算重複區間 */
+  function getRepeatRange(anchorDateStr, scope, minDateStr, maxDateStr) {
+    const d = parseDateYMD(anchorDateStr);
+    let startObj;
+    let endObj;
+
+    if (scope === 'week') {
+      // 當週（該日期所在的週日～週六）
+      startObj = new Date(d.getFullYear(), d.getMonth(), d.getDate() - d.getDay());
+      endObj = new Date(d.getFullYear(), d.getMonth(), d.getDate() + (6 - d.getDay()));
+    } else {
+      // 當月（從所選日期一路排到該月最後一天，不跨月）
+      startObj = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+      endObj = new Date(d.getFullYear(), d.getMonth() + 1, 0);
+    }
+
+    let startStr = phone.formatDateYMD(startObj);
+    let endStr = phone.formatDateYMD(endObj);
+
+    if (minDateStr && startStr < minDateStr) startStr = minDateStr;
+    if (maxDateStr && endStr > maxDateStr) endStr = maxDateStr;
+
+    return { startStr, endStr };
+  }
+
   function generateWeeklyDates(startDateStr, endDateStr, weekdays) {
     const wkSet = new Set(weekdays);
     const start = parseDateYMD(startDateStr);
@@ -423,6 +615,12 @@
       cur.setDate(cur.getDate() + 1);
     }
     return results;
+  }
+
+  function formatShortMD(dateStr) {
+    const parts = String(dateStr || '').split('-').map(Number);
+    if (parts.length !== 3) return dateStr;
+    return `${parts[1]}/${parts[2]}`;
   }
 
   function sortEventsForDay(list) {
@@ -452,8 +650,15 @@
     return ev.time;
   }
 
+  function getRepeatBadgeText(ev) {
+    if (!ev.isWeekly && !ev.seriesId) return '';
+    if (ev.repeatScope === 'week') return '當週排程';
+    if (ev.repeatScope === 'month') return '當月每週';
+    return '每週固定';
+  }
+
   /* =========================
-     3. 分類管理面板（先選顏色＋打標題，之後直接點選）
+     3. 分類管理面板
      ========================= */
   function openCategoryManagerSheet(container, onDone = null) {
     let pickedHex = COLOR_OPTIONS[0].hex;
@@ -463,7 +668,7 @@
 
       body.innerHTML = `
         <div class="ph-card">
-          <div class="cal-form-label">新增分類（把某件事綁定成固定顏色）</div>
+          <div class="cal-form-label">新增分類（把某件事綁定成固定便條顏色）</div>
           <div class="cal-color-picker" id="calNewCatColors">
             ${COLOR_OPTIONS.map((c) => `
               <button
@@ -493,7 +698,7 @@
           <div class="cal-form-label">已設定的分類（${cats.length}）</div>
           <div class="cal-cat-manage-list" id="calCatManageList">
             ${cats.map((c) => `
-              <div class="cal-cat-manage-item">
+              <div class="cal-cat-manage-item" style="background:${hexToRgba(c.color, 0.1)}; border-color:${hexToRgba(c.color, 0.28)};">
                 <div class="cal-cat-manage-left">
                   <span class="cal-cat-dot" style="background:${c.color}; width:12px; height:12px;"></span>
                   <span>${phone.escapeHtml(c.name)}</span>
@@ -573,7 +778,7 @@
   }
 
   /* =========================
-     4. 新增／編輯行程底部面板（選分類自動套色＋每週固定）
+     4. 新增／編輯行程底部面板（支援「只排當週／只排當月」）
      ========================= */
   function openEventEditorSheet(container, existingEvent = null) {
     const isEdit = Boolean(existingEvent);
@@ -588,7 +793,6 @@
     const categories = getCategories();
     const initialDate = existingEvent?.date || selectedDate;
 
-    // 找出目前對應的分類
     let matchedCat = existingEvent
       ? (categories.find((c) => c.id === existingEvent.categoryId) ||
          categories.find((c) => c.color === existingEvent.color) ||
@@ -600,6 +804,7 @@
     let pickedColor = existingEvent?.color || matchedCat?.color || COLOR_OPTIONS[0].hex;
     let isAllDay = existingEvent ? !existingEvent.time : false;
     let isWeekly = Boolean(existingEvent?.isWeekly || existingEvent?.seriesId);
+    let repeatScope = existingEvent?.repeatScope === 'week' ? 'week' : 'month';
     let selectedWeekdays = Array.isArray(existingEvent?.weekdays) && existingEvent.weekdays.length
       ? existingEvent.weekdays.slice()
       : [getWeekdayOfDate(initialDate)];
@@ -609,7 +814,7 @@
       body.innerHTML = `
         <div class="ph-card">
           <div class="cal-label-row">
-            <span class="cal-form-label" style="margin:0;">1. 選擇分類（自動套用顏色）</span>
+            <span class="cal-form-label" style="margin:0;">1. 選擇分類（自動套用便條顏色）</span>
             <button class="ph-btn sm soft" type="button" id="calOpenCatMgrBtn" style="padding:3px 9px; font-size:11px;">⚙ 管理分類</button>
           </div>
           <div class="cal-cat-grid" id="calCategoryPicker">
@@ -618,6 +823,7 @@
                 class="cal-cat-chip ${c.id === pickedCategoryId ? 'active' : ''}"
                 type="button"
                 data-cat-id="${c.id}"
+                style="${c.id === pickedCategoryId ? `background:${hexToRgba(c.color, 0.24)}; border-color:${c.color};` : ''}"
               >
                 <span class="cal-cat-dot" style="background:${c.color};"></span>
                 <span>${phone.escapeHtml(c.name)}</span>
@@ -637,7 +843,7 @@
           </div>
 
           <div style="margin-bottom:12px;">
-            <label class="cal-form-label" for="calInputDate">${isWeekly ? '起始日期' : '日期'}</label>
+            <label class="cal-form-label" for="calInputDate" id="calDateLabel">${isWeekly ? '基準／起始日期' : '日期'}</label>
             <input
               class="ph-input cal-native-input"
               id="calInputDate"
@@ -668,16 +874,25 @@
           <div class="cal-form-label">4. 重複設定</div>
           ${isSeries ? `
             <label class="cal-switch-row" style="cursor:pointer;">
-              <span>同步修改這組每週固定行程</span>
+              <span>同步修改這組重複行程</span>
               <input type="checkbox" id="calApplySeriesCheck" ${applyToSeries ? 'checked' : ''} />
             </label>
           ` : `
             <label class="cal-switch-row" style="cursor:pointer;">
-              <span>設為每週固定行程</span>
+              <span>批次排入每週星期</span>
               <input type="checkbox" id="calWeeklyCheck" ${isWeekly ? 'checked' : ''} />
             </label>
 
             <div id="calWeeklyPickerWrap" style="display:${isWeekly ? 'block' : 'none'}; margin-bottom:12px;">
+              <div class="cal-scope-row" id="calScopePicker">
+                <button class="cal-scope-btn ${repeatScope === 'week' ? 'active' : ''}" type="button" data-scope="week">
+                  只排當週
+                </button>
+                <button class="cal-scope-btn ${repeatScope === 'month' ? 'active' : ''}" type="button" data-scope="month">
+                  只排當月
+                </button>
+              </div>
+
               <div class="cal-wk-picker" id="calWkPicker">
                 ${WEEKDAY_LABELS.map((lb, idx) => `
                   <button
@@ -687,9 +902,7 @@
                   >${lb}</button>
                 `).join('')}
               </div>
-              <div class="ph-muted" style="font-size:11px;">
-                會從起始日期開始，自動排進目前可檢視月份的每週固定時段，晏聿也會照這份課表／班表提醒你。
-              </div>
+              <div class="cal-repeat-preview" id="calRepeatPreview"></div>
             </div>
           `}
 
@@ -710,13 +923,26 @@
             <button class="ph-btn danger sm" type="button" id="calDeleteSeriesBtn">刪除整組</button>
           ` : (isEdit ? '<button class="ph-btn danger" type="button" id="calDeleteOneBtn">刪除行程</button>' : '')}
           <button class="ph-btn primary" type="button" id="calSaveBtn" style="flex:1; padding:11px;">
-            ${isEdit ? '儲存修改' : '加入行事曆'}
+            ${isEdit ? '儲存修改' : '貼上行事曆'}
           </button>
         </div>
       `;
 
       const titleInput = body.querySelector('#calInputTitle');
       const catPicker = body.querySelector('#calCategoryPicker');
+      const dateInput = body.querySelector('#calInputDate');
+      const dateLabel = body.querySelector('#calDateLabel');
+      const previewEl = body.querySelector('#calRepeatPreview');
+
+      const updateRepeatPreview = () => {
+        if (!previewEl) return;
+        const anchor = dateInput.value || selectedDate;
+        const wks = selectedWeekdays.length ? selectedWeekdays : [getWeekdayOfDate(anchor)];
+        const { startStr, endStr } = getRepeatRange(anchor, repeatScope, minDate, maxDate);
+        const dates = generateWeeklyDates(startStr, endStr, wks);
+        const scopeText = repeatScope === 'week' ? '當週內' : '當月底前（不跨月）';
+        previewEl.textContent = `範圍：${formatShortMD(startStr)} ～ ${formatShortMD(endStr)}（${scopeText}），預計排入 ${dates.length} 天。`;
+      };
 
       catPicker.addEventListener('click', (e) => {
         const btn = e.target.closest('[data-cat-id]');
@@ -730,11 +956,13 @@
         pickedColor = nextCat.color;
 
         catPicker.querySelectorAll('.cal-cat-chip').forEach((b) => {
-          b.classList.toggle('active', b === btn);
+          const isAct = b === btn;
+          b.classList.toggle('active', isAct);
+          b.style.background = isAct ? hexToRgba(nextCat.color, 0.24) : '';
+          b.style.borderColor = isAct ? nextCat.color : '';
         });
 
         titleInput.placeholder = `例如：${nextCat.name}、或自訂細節`;
-        // 若標題還是空的或等於上一個分類名，順手幫她切換成新分類名
         const curVal = titleInput.value.trim();
         if (!curVal || curVal === prevName) {
           titleInput.value = nextCat.name;
@@ -754,15 +982,18 @@
         timeWrap.style.display = isAllDay ? 'none' : 'grid';
       });
 
-      const dateInput = body.querySelector('#calInputDate');
       const weeklyCheck = body.querySelector('#calWeeklyCheck');
       const weeklyWrap = body.querySelector('#calWeeklyPickerWrap');
+      const scopePicker = body.querySelector('#calScopePicker');
       const wkPicker = body.querySelector('#calWkPicker');
 
       if (weeklyCheck && weeklyWrap) {
         weeklyCheck.addEventListener('change', () => {
           isWeekly = weeklyCheck.checked;
           weeklyWrap.style.display = isWeekly ? 'block' : 'none';
+          if (dateLabel) {
+            dateLabel.textContent = isWeekly ? '基準／起始日期' : '日期';
+          }
           if (isWeekly && selectedWeekdays.length === 0) {
             const wk = getWeekdayOfDate(dateInput.value || selectedDate);
             selectedWeekdays = [wk];
@@ -770,6 +1001,19 @@
               b.classList.toggle('active', Number(b.dataset.wk) === wk);
             });
           }
+          updateRepeatPreview();
+        });
+      }
+
+      if (scopePicker) {
+        scopePicker.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-scope]');
+          if (!btn) return;
+          repeatScope = btn.dataset.scope === 'week' ? 'week' : 'month';
+          scopePicker.querySelectorAll('.cal-scope-btn').forEach((b) => {
+            b.classList.toggle('active', b === btn);
+          });
+          updateRepeatPreview();
         });
       }
 
@@ -788,8 +1032,12 @@
             selectedWeekdays.sort((a, b) => a - b);
             btn.classList.add('active');
           }
+          updateRepeatPreview();
         });
       }
+
+      dateInput.addEventListener('change', updateRepeatPreview);
+      updateRepeatPreview();
 
       const applySeriesCheck = body.querySelector('#calApplySeriesCheck');
       if (applySeriesCheck) {
@@ -812,7 +1060,7 @@
         }
 
         let all = getAllEvents();
-        let toastMsg = isEdit ? '行程已更新' : '已加入行事曆，晏聿也會知道';
+        let toastMsg = isEdit ? '行程已更新' : '已貼上行事曆，晏聿也會知道';
 
         if (isEdit && isSeries && applyToSeries) {
           all.forEach((item) => {
@@ -826,7 +1074,7 @@
               item.note = note;
             }
           });
-          toastMsg = '已同步更新整組每週固定行程';
+          toastMsg = '已同步更新這組重複行程';
         } else if (isEdit && !isWeekly) {
           const target = all.find((x) => x.id === existingEvent.id);
           if (target) {
@@ -841,7 +1089,8 @@
           }
         } else if (isWeekly) {
           const wks = selectedWeekdays.length ? selectedWeekdays : [getWeekdayOfDate(date)];
-          const dates = generateWeeklyDates(date, maxDate, wks);
+          const { startStr, endStr } = getRepeatRange(date, repeatScope, minDate, maxDate);
+          const dates = generateWeeklyDates(startStr, endStr, wks);
           const seriesId = phone.uid('series');
           const nowTs = Date.now();
 
@@ -854,6 +1103,7 @@
               id: `${phone.uid('cal')}_${idx}`,
               seriesId,
               isWeekly: true,
+              repeatScope,
               weekdays: wks.slice(),
               categoryId: pickedCategoryId,
               categoryName: pickedCategoryName,
@@ -866,7 +1116,8 @@
               createdAt: nowTs + idx
             });
           });
-          toastMsg = `已建立每週固定行程（共排入 ${dates.length} 天）`;
+          const scopeLabel = repeatScope === 'week' ? '當週排程' : '當月每週行程';
+          toastMsg = `已建立${scopeLabel}（共排入 ${dates.length} 天）`;
         } else {
           all.push({
             id: phone.uid('cal'),
@@ -929,7 +1180,7 @@
             seriesId: existingEvent.seriesId,
             events: next
           });
-          app.showToast('已刪除整組每週固定行程');
+          app.showToast('已刪除這組重複行程');
           renderCalendarApp(container);
         });
       }
@@ -973,6 +1224,7 @@
       const dateStr = `${currentMonthYM}-${phone.pad2(d)}`;
       const weekday = (firstWeekday + d - 1) % 7;
       const dayEvts = sortEventsForDay(eventsByDate[dateStr] || []);
+      const firstEv = dayEvts[0] || null;
 
       const cls = [
         'cal-cell',
@@ -981,15 +1233,23 @@
         dateStr === selectedDate ? 'selected' : ''
       ].filter(Boolean).join(' ');
 
-      const dotsHtml = dayEvts
-        .slice(0, 4)
-        .map((ev) => `<span class="cal-dot" style="background:${ev.color || '#f08ca8'};"></span>`)
-        .join('');
+      const tintStyle = firstEv
+        ? `background:${hexToRgba(firstEv.color || '#f08ca8', dateStr === selectedDate ? 0.22 : 0.11)};`
+        : (dateStr === selectedDate ? 'background:rgba(255, 255, 255, 0.11);' : '');
+
+      const miniTagHtml = firstEv
+        ? `<span class="cal-mini-tag" style="background:${hexToRgba(firstEv.color || '#f08ca8', 0.26)}; color:${firstEv.color || '#f08ca8'};">${phone.escapeHtml((firstEv.title || firstEv.categoryName || '').slice(0, 3))}</span>`
+        : '';
+
+      const extraDotsHtml = dayEvts.length > 1
+        ? `<span class="cal-dots">${dayEvts.slice(1, 4).map((ev) => `<span class="cal-dot" style="background:${ev.color || '#f08ca8'};"></span>`).join('')}</span>`
+        : '<span class="cal-dots"></span>';
 
       gridHtml += `
-        <button class="${cls}" type="button" data-cal-date="${dateStr}">
-          <span>${d}</span>
-          <span class="cal-dots">${dotsHtml}</span>
+        <button class="${cls}" type="button" data-cal-date="${dateStr}" style="${tintStyle}">
+          <span class="cal-cell-num">${d}</span>
+          ${miniTagHtml}
+          ${extraDotsHtml}
         </button>
       `;
     }
@@ -1018,8 +1278,11 @@
 
         <div class="ph-card">
           <div class="cal-header-row">
-            <div class="ph-card-title" style="margin:0; font-size:13px;">${year}年${monthIdx + 1}月</div>
-            <div class="ph-muted" style="font-size:11px;">點日期查看或新增</div>
+            <div class="cal-month-badge">
+              <span class="cal-month-zh">${year}年${monthIdx + 1}月</span>
+              <span class="cal-month-en">${MONTH_EN_SHORT[monthIdx] || ''}</span>
+            </div>
+            <div class="ph-muted" style="font-size:11px;">點日期貼上行程</div>
           </div>
 
           <div class="cal-weekdays">
@@ -1031,26 +1294,38 @@
         <div class="ph-card">
           <div class="cal-header-row">
             <div class="ph-card-title" style="margin:0;">${phone.escapeHtml(formatDayHeading(selectedDate))}</div>
-            <button class="ph-btn sm soft" type="button" id="calQuickAddBtn">＋ 新增行程</button>
+            <button class="ph-btn sm soft" type="button" id="calQuickAddBtn">＋ 新增便條</button>
           </div>
 
           ${selectedDayEvents.length === 0
-            ? '<div class="ph-muted">這天目前沒有排定行程。</div>'
+            ? '<div class="cal-empty-note">這天目前空空的，可以好好休息 ✨</div>'
             : `<div class="cal-event-list" id="calDayEventList">
                 ${selectedDayEvents.map((ev) => {
+                  const color = ev.color || '#f08ca8';
                   const timeStr = formatEventTimeLabel(ev);
-                  const catSuffix = (ev.categoryName && ev.categoryName !== ev.title) ? ` · ${ev.categoryName}` : '';
+                  const repeatLabel = getRepeatBadgeText(ev);
+                  const stickerName = ev.categoryName || '行程';
                   return `
-                    <div class="cal-event-item" data-edit-ev="${ev.id}">
-                      <span class="cal-event-bar" style="background:${ev.color || '#f08ca8'};"></span>
+                    <div
+                      class="cal-event-item"
+                      data-edit-ev="${ev.id}"
+                      style="background:${hexToRgba(color, 0.1)}; border-color:${hexToRgba(color, 0.28)};"
+                    >
+                      <span class="cal-event-bar" style="background:${color};"></span>
                       <div class="cal-event-main">
                         <div class="cal-event-title-row">
                           <span class="cal-event-title">${phone.escapeHtml(ev.title)}</span>
-                          ${ev.isWeekly || ev.seriesId ? '<span class="cal-repeat-badge">每週固定</span>' : ''}
+                          ${repeatLabel ? `<span class="cal-repeat-badge">${repeatLabel}</span>` : ''}
                         </div>
-                        <div class="cal-event-meta">${phone.escapeHtml(timeStr + catSuffix)}</div>
+                        <div class="cal-event-meta-row">
+                          <span class="cal-time-pill">${phone.escapeHtml(timeStr)}</span>
+                        </div>
                         ${ev.note ? `<div class="cal-event-note">${phone.escapeHtml(ev.note)}</div>` : ''}
                       </div>
+                      <span class="cal-event-sticker" style="background:${hexToRgba(color, 0.2)}; color:${color};">
+                        <span class="cal-sticker-ball" style="background:${color};"></span>
+                        ${phone.escapeHtml(stickerName)}
+                      </span>
                     </div>
                   `;
                 }).join('')}
@@ -1094,8 +1369,26 @@
   }
 
   /* =========================
-     6. 開放給 yanyu.js 讀取的行程摘要接口
+     6. 開放給 yanyu.js 讀取的行程與「睡過頭偵測」接口
      ========================= */
+  function toDateObj(val) {
+    if (val instanceof Date) return Number.isNaN(val.getTime()) ? null : val;
+    if (typeof val === 'number' || typeof val === 'string') {
+      const d = new Date(val);
+      return Number.isNaN(d.getTime()) ? null : d;
+    }
+    return null;
+  }
+
+  function formatHM(d) {
+    return `${phone.pad2(d.getHours())}:${phone.pad2(d.getMinutes())}`;
+  }
+
+  function getEventsForDate(dateStr) {
+    const target = dateStr || phone.formatDateYMD(new Date());
+    return sortEventsForDay(getAllEvents().filter((ev) => ev.date === target));
+  }
+
   function getUpcomingEvents(days = 7) {
     const all = getAllEvents();
     const now = new Date();
@@ -1108,7 +1401,79 @@
       .sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.time || '').localeCompare(String(b.time || '')));
   }
 
+  /**
+   * 偵測在 [sleepStart, wakeTime] 睡覺區間內，錯過了哪些有明確時間的行程
+   * 回傳陣列，每筆包含事件本體 + missedMinutes（醒來時已過了幾分鐘）
+   */
+  function getMissedEventsWhileSleeping(sleepStart, wakeTime = Date.now()) {
+    const start = toDateObj(sleepStart);
+    const end = toDateObj(wakeTime);
+    if (!start || !end || end <= start) return [];
+
+    const startYMD = phone.formatDateYMD(start);
+    const endYMD = phone.formatDateYMD(end);
+    const all = getAllEvents();
+    const missed = [];
+
+    for (const ev of all) {
+      if (!ev.date || !ev.time) continue;
+      if (ev.date < startYMD || ev.date > endYMD) continue;
+
+      const [hh, mm] = String(ev.time).split(':').map(Number);
+      if (Number.isNaN(hh) || Number.isNaN(mm)) continue;
+
+      const dParts = ev.date.split('-').map(Number);
+      if (dParts.length !== 3) continue;
+
+      const evStart = new Date(dParts[0], dParts[1] - 1, dParts[2], hh, mm, 0);
+      if (evStart >= start && evStart <= end) {
+        let isEnded = false;
+        if (ev.endTime) {
+          const [eh, em] = String(ev.endTime).split(':').map(Number);
+          if (!Number.isNaN(eh) && !Number.isNaN(em)) {
+            const evEnd = new Date(dParts[0], dParts[1] - 1, dParts[2], eh, em, 0);
+            isEnded = end >= evEnd;
+          }
+        }
+        missed.push({
+          ...ev,
+          missedMinutes: Math.max(0, Math.round((end.getTime() - evStart.getTime()) / 60000)),
+          isEnded
+        });
+      }
+    }
+
+    return missed.sort((a, b) =>
+      String(a.date).localeCompare(String(b.date)) || String(a.time).localeCompare(String(b.time))
+    );
+  }
+
+  /**
+   * 直接生成給 yanyu.js 塞進系統提示詞的「睡過頭察覺句」
+   * 若沒錯過行程則回傳空字串 ""
+   */
+  function formatMissedEventsHint(sleepStart, wakeTime = Date.now()) {
+    const missed = getMissedEventsWhileSleeping(sleepStart, wakeTime);
+    if (!missed.length) return '';
+
+    const start = toDateObj(sleepStart);
+    const end = toDateObj(wakeTime);
+    const itemsText = missed.map((ev) => {
+      const hrs = Math.floor(ev.missedMinutes / 60);
+      const mins = ev.missedMinutes % 60;
+      const delayStr = hrs > 0
+        ? (mins > 0 ? `已過了 ${hrs} 小時 ${mins} 分鐘` : `已過了約 ${hrs} 小時`)
+        : `已過了 ${mins} 分鐘`;
+      return `${ev.time}「${ev.title}」（${delayStr}${ev.note ? `，備註：${ev.note}` : ''}）`;
+    }).join('、');
+
+    return `【行事曆時間差察覺】霽初從 ${formatHM(start)} 睡到 ${formatHM(end)} 才醒，這段期間錯過了原本排定的行程：${itemsText}。她明顯睡過頭了，對話時請自然地察覺這件事（可以帶一點真實的無奈、輕微調侃或關心，不要當作沒發生或只給空泛安慰）。`;
+  }
+
+  phone.getEventsForDate = getEventsForDate;
   phone.getUpcomingEvents = getUpcomingEvents;
+  phone.getMissedEventsWhileSleeping = getMissedEventsWhileSleeping;
+  phone.formatMissedEventsHint = formatMissedEventsHint;
 
   phone.registerApp('calendar', {
     render(container) {
