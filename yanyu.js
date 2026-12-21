@@ -467,6 +467,7 @@
         stayUpUntil: 0,
         sleepPromptedAt: 0,
         lastSeenJichuMode: '',
+        missedSleepNotice: null,
         pendingUnreadPhoneMsg: '',
         pendingMissedVideoCall: '',
         pendingMoments: [],
