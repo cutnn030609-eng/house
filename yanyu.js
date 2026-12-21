@@ -1273,6 +1273,9 @@
     if (isOnDateNow()) lines.push(`目前正在「${window.CabinDate.getDestination()}」約會。`);
     if (window.CabinOutside?.isOutside?.()) lines.push(`霽初目前獨自出門去了「${window.CabinOutside.getDestination()}」。`);
 
+    if (brainState.missedSleepNotice?.text && brainState.missedSleepNotice.expiresAt > Date.now()) {
+      lines.push(`\n【重要即時察覺：睡過頭與錯過行程】\n${brainState.missedSleepNotice.text}`);
+    }
     const evLines = getRecentEventLines();
     if (evLines.length) lines.push(`\n【近期發生的事】\n${evLines.join('\n')}`);
     const ownLines = getOwnLifeLines();
