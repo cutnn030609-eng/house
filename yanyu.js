@@ -3450,22 +3450,73 @@
     }
   }
 
+  function collectJichuOversleepInfo(sleepStart, wakeTime = Date.now()) {
+    const startTs = (typeof sleepStart === 'number' && sleepStart > 0 && sleepStart < wakeTime && (wakeTime - sleepStart) <= 30 * 3600000)
+      ? sleepStart
+      : todayAt(0, 0);
+
+    if (window.CabinPhone?.getMissedEventsWhileSleeping && window.CabinPhone?.formatMissedEventsHint) {
+      const missed = window.CabinPhone.getMissedEventsWhileSleeping(startTs, wakeTime);
+      const hint = window.CabinPhone.formatMissedEventsHint(startTs, wakeTime);
+      return { missed, hint };
+    }
+
+    // 備援：直接比對今日行事曆
+    const todayStr = formatDateYMD(new Date(wakeTime));
+    const missed = getTodayScheduleEvents(todayStr).filter((ev) => {
+      const m = parseHMToMinutes(ev.time);
+      if (m === null) return false;
+      const evTs = todayAtMinutes(m);
+      return evTs >= startTs && evTs <= wakeTime;
+    });
+    if (!missed.length) return { missed: [], hint: '' };
+
+    const itemsText = missed.map((ev) => {
+      const evTs = todayAtMinutes(parseHMToMinutes(ev.time));
+      return `${ev.time}「${ev.title}」（已過了約 ${fmtAgo(wakeTime - evTs)}${ev.note ? `，備註：${ev.note}` : ''}）`;
+    }).join('、');
+
+    return {
+      missed,
+      hint: `【行事曆時間差察覺】霽初從 ${formatTimeHM(startTs)} 睡到 ${formatTimeHM(wakeTime)} 才醒，這段期間錯過了原本排定的行程：${itemsText}。她明顯睡過頭了，對話時請自然地察覺這件事（可以帶一點真實的無奈、輕微調侃或關心，不要當作沒發生或只給空泛安慰）。`
+    };
+  }
+
   app.on('presence:change', (presence) => {
     const prev = brainState.lastSeenJichuMode;
     const cur = presence?.jichu?.mode || 'home';
     brainState.lastSeenJichuMode = cur;
 
     if (prev === 'sleeping' && cur === 'home') {
-      recordRecentFact('霽初剛醒來了', { life: true });
+      const now = Date.now();
+      const { missed, hint } = collectJichuOversleepInfo(brainState.lastJichuSleepAt, now);
+
+      if (hint) {
+        brainState.missedSleepNotice = {
+          text: `${hint}（若你們前幾句已經聊過這件事，順著脈絡自然承接即可，不必重複質問。）`,
+          expiresAt: now + 3 * 3600000
+        };
+        const titles = missed.map((e) => `${e.time}「${e.title}」`).join('、');
+        recordRecentFact(`霽初 ${formatTimeHM(now)} 才醒，睡過頭錯過了 ${titles}`, { life: true, ts: now, save: false });
+        // 標記這些行程已由起床察覺接手，避免 scanCalendar 立刻再發一則重複提醒
+        missed.forEach((e) => {
+          if (e && e.id) brainState.triggeredToday[`cal_overdue_${e.id}`] = now;
+        });
+      } else {
+        brainState.missedSleepNotice = null;
+        recordRecentFact('霽初剛醒來了', { life: true, ts: now, save: false });
+      }
+
       if ((presence?.yanyu?.mode || 'home') === 'home' && !isOnDateNow() && !isInCompanionActivityNow()) {
-        const now = Date.now();
         queueMoment({
           type: 'jichu_woke',
           channel: 'chat',
           chance: 1,
           dueAt: now + 2500,
-          situation: `霽初剛睡醒了（現在時間 ${formatTimeHM(now)}），你們此刻都在小木屋裡。`,
-          logNote: '看她剛睡醒了，走過去說句話。'
+          situation: hint
+            ? `霽初剛睡醒了（現在時間 ${formatTimeHM(now)}），你們此刻都在小木屋裡。\n${hint}`
+            : `霽初剛睡醒了（現在時間 ${formatTimeHM(now)}），你們此刻都在小木屋裡。`,
+          logNote: hint ? '看她剛醒，注意到她睡過頭錯過原本排的行程了。' : '看她剛睡醒了，走過去說句話。'
         });
         setTimeout(() => { tick(); }, 3200);
       }
@@ -3485,11 +3536,12 @@
           triggerHomecoming({});
         }
       }, 600);
-    } else if (prev === 'home' && cur === 'sleeping') {
+    } else if (cur === 'sleeping' && prev !== 'sleeping') {
       const now = Date.now();
       const wasStayingUp = (brainState.stayUpUntil || 0) > now;
       brainState.stayUpUntil = 0;
       brainState.lastJichuSleepAt = now;
+      brainState.missedSleepNotice = null;
       touchPresenceSignal();
       recordRecentFact('霽初剛去睡了', { life: true, save: false });
       const yMode = presence?.yanyu?.mode || 'home';
@@ -3506,7 +3558,7 @@
         return;
       }
       // 若只是她在房間先睡、晏聿人還在客廳等其他地方，陪她進房間看書守著（不強制他睡覺）
-      if (yMode === 'home' && !isOnDateNow() && !isInCompanionActivityNow() && !gardenNapping && !yLoc.includes('房間')) {
+      if (prev === 'home' && yMode === 'home' && !isOnDateNow() && !isInCompanionActivityNow() && !gardenNapping && !yLoc.includes('房間')) {
         brainState.thought = '陪她進房間安頓好，看她先睡下。';
         brainState.activityAt = now;
         brainState.nextWanderAt = now + randomInt(45, 75) * 60000;
