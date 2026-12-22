@@ -879,25 +879,38 @@
 
     .at-cab-drawer.open { display: flex; }
 
-    /* 胡桃木櫃體外框（套用 bookshelf_wood.jpg + 備援木色） */
+        /* 黑灰霧面壓克力＋燻黑玻璃櫃體外框 */
     .at-wood-cabinet {
       position: relative;
       border-radius: 16px 16px 12px 12px;
       padding: 16px 12px 18px;
-      background-color: #362216;
-      background-image:
-        linear-gradient(180deg, rgba(24, 14, 9, 0.34) 0%, rgba(16, 9, 5, 0.56) 100%),
-        url('./bookshelf_wood.jpg');
-      background-size: cover, 320px auto;
-      background-repeat: no-repeat, repeat;
-      border: 3px solid #4c3120;
+      background:
+        radial-gradient(ellipse 85% 32% at 50% 0%, rgba(255, 244, 224, 0.14) 0%, transparent 70%),
+        linear-gradient(180deg, rgba(36, 38, 43, 0.92) 0%, rgba(20, 21, 25, 0.96) 55%, rgba(13, 14, 17, 0.98) 100%);
+      border: 2.5px solid rgba(155, 162, 174, 0.28);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
       box-shadow:
-        inset 0 2px 0 rgba(255, 224, 186, 0.16),
-        inset 0 0 28px rgba(0, 0, 0, 0.55),
-        0 18px 42px rgba(0, 0, 0, 0.62);
+        inset 0 1px 0 rgba(255, 255, 255, 0.22),
+        inset 0 0 32px rgba(0, 0, 0, 0.72),
+        0 20px 46px rgba(0, 0, 0, 0.72);
     }
 
-    /* 櫃頂木框上的三張貼紙／卡片區 */
+    /* 櫃頂陳列燈條 */
+    .at-wood-cabinet::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 14%;
+      right: 14%;
+      height: 2px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, transparent 0%, rgba(255, 236, 204, 0.78) 50%, transparent 100%);
+      box-shadow: 0 2px 14px rgba(255, 226, 182, 0.55);
+      pointer-events: none;
+    }
+
+    /* 櫃頂釘著的三張貼紙／卡片區 */
     .at-pin-section {
       display: flex;
       flex-direction: column;
@@ -905,25 +918,27 @@
       margin-bottom: 16px;
     }
 
-    /* 1) 釘在櫃頂的「晏聿的本月精選」推薦小卡 */
+    /* 1) 貼在壓克力背板上的「晏聿的本月精選」推薦小卡 */
     .at-pinned-pick {
       position: relative;
       width: 100%;
       text-align: left;
       padding: 12px 14px 11px;
       border-radius: 10px;
-      border: 1px solid rgba(229, 169, 103, 0.42);
-      background: linear-gradient(135deg, rgba(50, 34, 22, 0.92) 0%, rgba(28, 19, 13, 0.94) 100%);
-      color: #f7ecdc;
+      border: 1px solid rgba(210, 218, 230, 0.26);
+      background: linear-gradient(135deg, rgba(48, 51, 58, 0.86) 0%, rgba(26, 28, 33, 0.92) 100%);
+      color: #f4f5f7;
       font-family: inherit;
       cursor: pointer;
-      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.38);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.14),
+        0 8px 18px rgba(0, 0, 0, 0.45);
       transition: transform 0.15s ease, border-color 0.16s ease;
     }
 
     .at-pinned-pick:active { transform: scale(0.985); }
 
-    /* 頂端黃銅小圖釘 */
+    /* 頂端銀灰金屬磁吸釘 */
     .at-pinned-pick::before {
       content: '';
       position: absolute;
@@ -933,8 +948,8 @@
       width: 11px;
       height: 11px;
       border-radius: 50%;
-      background: radial-gradient(circle at 35% 35%, #ffe6b3 0%, #c68d43 68%, #6d4718 100%);
-      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.55);
+      background: radial-gradient(circle at 35% 35%, #ffffff 0%, #9aa1ad 65%, #3d4148 100%);
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.65);
     }
 
     .at-pick-top-row {
@@ -947,25 +962,25 @@
 
     .at-pick-badge {
       font-size: 11px;
-      color: #e9b473;
+      color: #e9b97a;
       letter-spacing: 0.06em;
     }
 
     .at-pick-action-hint {
       font-size: 10.5px;
-      color: rgba(247, 236, 220, 0.62);
+      color: rgba(226, 230, 238, 0.58);
     }
 
     .at-pick-title-line {
       font-size: 14px;
       font-weight: 600;
-      color: #fff4e4;
+      color: #ffffff;
       line-height: 1.4;
     }
 
     .at-pick-excerpt {
       font-size: 11.5px;
-      color: rgba(235, 218, 198, 0.78);
+      color: rgba(220, 224, 232, 0.76);
       margin-top: 3px;
       line-height: 1.5;
       display: -webkit-box;
@@ -974,7 +989,7 @@
       overflow: hidden;
     }
 
-    /* 2) 貼在櫃子上的兩張實體紙條（左：動漫手繪紙條 ／ 右：遊戲倒數便利貼） */
+    /* 2) 貼在玻璃／壓克力櫃上的兩張實體紙條 */
     .at-sticky-pair {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -994,7 +1009,7 @@
       flex-direction: column;
       justify-content: flex-start;
       gap: 5px;
-      box-shadow: 0 8px 18px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.25);
+      box-shadow: 0 10px 20px rgba(0, 0, 0, 0.52), 0 1px 2px rgba(0, 0, 0, 0.3);
       transition: transform 0.18s ease, box-shadow 0.18s ease;
     }
 
@@ -1002,7 +1017,7 @@
       transform: scale(0.96) rotate(0deg) !important;
     }
 
-    /* 紙膠帶 */
+    /* 半透明霧面膠帶 */
     .at-sticky-note::before {
       content: '';
       position: absolute;
@@ -1012,33 +1027,33 @@
       width: 44px;
       height: 14px;
       border-radius: 2px;
-      background: rgba(232, 206, 164, 0.62);
-      border-left: 1px dashed rgba(255, 255, 255, 0.35);
-      border-right: 1px dashed rgba(255, 255, 255, 0.35);
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+      background: rgba(225, 230, 238, 0.45);
+      border-left: 1px dashed rgba(255, 255, 255, 0.4);
+      border-right: 1px dashed rgba(255, 255, 255, 0.4);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
     }
 
     /* 左：動漫橫線手繪紙條 */
     .at-sticky-anime {
       border-radius: 3px 4px 12px 3px;
       transform: rotate(-1.3deg);
-      color: #3a2a20;
-      background-color: #f6eedc;
+      color: #2f2a24;
+      background-color: #f7f4ec;
       background-image:
-        repeating-linear-gradient(180deg, transparent 0px, transparent 19px, rgba(168, 134, 96, 0.22) 19px, rgba(168, 134, 96, 0.22) 20px),
-        linear-gradient(145deg, #fbf5e6 0%, #efe2c8 100%);
+        repeating-linear-gradient(180deg, transparent 0px, transparent 19px, rgba(140, 134, 124, 0.22) 19px, rgba(140, 134, 124, 0.22) 20px),
+        linear-gradient(145deg, #fcfaf3 0%, #ede7d9 100%);
     }
 
     /* 右：遊戲期限黃色便利貼 */
     .at-sticky-game {
       border-radius: 3px 3px 14px 4px;
       transform: rotate(1.3deg);
-      color: #3b2a19;
-      background: linear-gradient(155deg, #f8e9b8 0%, #efd68d 100%);
+      color: #35291a;
+      background: linear-gradient(155deg, #f9ecbe 0%, #eed792 100%);
     }
 
     .at-sticky-game.has-urgent {
-      background: linear-gradient(155deg, #fbe2b4 0%, #f1be78 100%);
+      background: linear-gradient(155deg, #fce2b6 0%, #f1be7a 100%);
     }
 
     .at-sticky-head {
@@ -1050,7 +1065,7 @@
       font-weight: 700;
       letter-spacing: 0.03em;
       padding-bottom: 3px;
-      border-bottom: 1.2px dashed rgba(74, 52, 34, 0.28);
+      border-bottom: 1.2px dashed rgba(60, 52, 42, 0.28);
     }
 
     .at-sticky-count {
@@ -1090,8 +1105,8 @@
       font-weight: 700;
       padding: 1px 5px;
       border-radius: 999px;
-      background: rgba(74, 52, 34, 0.14);
-      color: #4a3119;
+      background: rgba(60, 52, 42, 0.14);
+      color: #3f3220;
     }
 
     .at-sticky-due-tag.urgent,
@@ -1121,7 +1136,7 @@
     .at-dvd-bar-title {
       font-size: 12px;
       font-weight: 600;
-      color: #f0dcc3;
+      color: #dfe3ea;
       letter-spacing: 0.08em;
     }
 
@@ -1135,9 +1150,9 @@
     .at-chip {
       padding: 4px 9px;
       border-radius: 999px;
-      border: 1px solid rgba(250, 226, 196, 0.2);
-      background: rgba(18, 12, 8, 0.52);
-      color: #e8d9c7;
+      border: 1px solid rgba(195, 204, 218, 0.22);
+      background: rgba(16, 17, 21, 0.62);
+      color: #cfd5df;
       font-size: 11px;
       font-family: inherit;
       cursor: pointer;
@@ -1146,12 +1161,12 @@
 
     .at-chip.active,
     .at-chip:hover {
-      background: rgba(229, 169, 103, 0.28);
+      background: rgba(229, 169, 103, 0.24);
       border-color: rgba(229, 169, 103, 0.78);
       color: #fff6e8;
     }
 
-    /* 多層實木 DVD 層板結構 */
+    /* 多層燻黑壓克力＋強化玻璃展示層板 */
     .at-shelves-stack {
       display: flex;
       flex-direction: column;
@@ -1160,35 +1175,44 @@
 
     .at-shelf-unit {
       position: relative;
-      border-radius: 8px;
+      border-radius: 9px;
       overflow: hidden;
-      background-color: #1c120c;
-      background-image:
-        linear-gradient(180deg, rgba(8, 5, 3, 0.72) 0%, rgba(18, 11, 7, 0.38) 38%, rgba(8, 5, 3, 0.62) 100%),
-        url('./bookshelf_wood.jpg');
-      background-size: cover, 280px auto;
-      box-shadow: inset 0 10px 22px rgba(0, 0, 0, 0.72), inset 0 0 0 1px rgba(255, 224, 186, 0.07);
+      background:
+        linear-gradient(135deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0) 36%),
+        linear-gradient(180deg, rgba(11, 12, 15, 0.84) 0%, rgba(24, 26, 31, 0.62) 48%, rgba(12, 13, 17, 0.82) 100%);
+      border: 1px solid rgba(175, 184, 198, 0.16);
+      box-shadow:
+        inset 0 12px 24px rgba(0, 0, 0, 0.75),
+        inset 0 1px 0 rgba(255, 255, 255, 0.08);
     }
 
     .at-shelf-bay {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 10px;
-      padding: 14px 12px 6px;
+      padding: 14px 12px 8px;
       min-height: 152px;
       align-items: end;
     }
 
-    /* 實木厚層板 */
+    /* 半透明燻黑強化玻璃層板（帶玻璃綠灰切邊高光與下方倒影） */
     .at-shelf-plank {
-      height: 14px;
-      background-color: #543723;
-      background-image:
-        linear-gradient(180deg, rgba(255, 226, 188, 0.22) 0%, rgba(102, 66, 40, 0.18) 28%, rgba(28, 16, 10, 0.65) 100%),
-        url('./bookshelf_wood.jpg');
-      background-size: cover, 280px auto;
-      border-top: 1px solid rgba(255, 228, 192, 0.22);
-      box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.45), 0 6px 12px rgba(0, 0, 0, 0.55);
+      position: relative;
+      height: 11px;
+      background: linear-gradient(
+        180deg,
+        rgba(220, 232, 242, 0.34) 0%,
+        rgba(140, 156, 172, 0.22) 32%,
+        rgba(38, 43, 50, 0.68) 72%,
+        rgba(195, 212, 224, 0.28) 100%
+      );
+      border-top: 1px solid rgba(235, 244, 252, 0.48);
+      border-bottom: 1px solid rgba(180, 198, 214, 0.26);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      box-shadow:
+        0 -1px 8px rgba(210, 226, 242, 0.12),
+        0 8px 16px rgba(0, 0, 0, 0.68);
     }
 
     /* 擺在層板上的單盒 DVD */
