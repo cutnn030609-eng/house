@@ -2693,7 +2693,7 @@
       pushThoughtLog(logNote || thought || '傳了則手機訊息給霽初。', 'send_message', '', now, { save: false });
     } else {
       if (!window.CabinDesk?.addYanyuNote) return false;
-      window.CabinDesk.addYanyuNote({ text, markUnread: true });
+      window.CabinDesk.addYanyuNote({ text, markUnread: true, replyToId, threadId });
       brainState.lastDeskNoteAt = now;
       brainState.thought = logNote || thought || (replyTo ? '剛在書桌留了張紙條回她。' : '在書桌留了張小紙條。');
       pushTimeline(timelineText || (replyTo ? '回了霽初的書桌紙條' : '在書桌留了一張紙條'), '書桌', now, { save: false });
