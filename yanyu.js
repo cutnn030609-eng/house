@@ -2954,9 +2954,15 @@
           dueDesk.seen = true;
           pushTimeline('看到了霽初留在書桌上的小紙條', '書桌');
         }
+        const liveCtx = dueDesk.noteId ? window.CabinDesk?.getThreadContext?.(dueDesk.noteId) : null;
+        const threadText = liveCtx?.transcript || dueDesk.threadContext || '';
         const ok = await deliverToJichu('desk', {
-          replyTo: dueDesk.text,
-          situation: '霽初在書桌上留了一張紙條給你，你現在看到了，隨手寫一張便條紙回她。',
+          replyTo: threadText || dueDesk.text,
+          replyToId: dueDesk.noteId || '',
+          threadId: liveCtx?.threadId || dueDesk.threadId || dueDesk.noteId || '',
+          situation: threadText
+            ? '霽初接在你們書桌這一串紙條後面又留了新回覆給你，你現在看到了，順著前文脈絡寫一張簡短便條紙回她。'
+            : '霽初在書桌上留了一張紙條給你，你現在看到了，隨手寫一張便條紙回她。',
           timelineText: '回了霽初的書桌紙條',
           logNote: '看到了她留在書桌上的字，寫了張紙條回她。'
         });
