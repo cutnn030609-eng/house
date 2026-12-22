@@ -2255,6 +2255,13 @@
     brainState.plannedOutings = outings;
     saveBrainState();
   }
+  
+    function hasActivePlannedOutingNow(now = Date.now()) {
+    if (!settings.autoSchedule || hasDateEventToday() || isOnDateNow() || isInCompanionActivityNow()) return false;
+    if (now < (brainState.manualHoldUntil || 0) || now < (brainState.activityLockUntil || 0)) return false;
+    const list = Array.isArray(brainState.plannedOutings) ? brainState.plannedOutings : [];
+    return list.some((o) => o && !o.skipped && !o.returnLogged && now >= o.startAt && now < o.endAt);
+  }
 
   async function ensureDailyPlan({ force = false } = {}) {
     if (!settings.autoSchedule) return null;
