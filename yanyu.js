@@ -3823,11 +3823,18 @@
     const now = Date.now();
     brainState.pendingReplies = [
       ...(Array.isArray(brainState.pendingReplies) ? brainState.pendingReplies : []),
-      { id: `dr_${now}`, text: String(note?.text || ''), createdAt: now, dueAt: now + randomInt(3, 12) * 60000 }
+      {
+        id: `dr_${now}`,
+        noteId: String(note?.id || ''),
+        threadId: String(note?.threadId || note?.id || ''),
+        text: String(note?.text || ''),
+        threadContext: String(note?.threadContext || ''),
+        createdAt: now,
+        dueAt: now + randomInt(3, 12) * 60000
+      }
     ].slice(-6);
     saveBrainState();
   });
-
   app.on('jellyfish:fed', ({ by }) => {
     if (by && by !== '晏聿') recordRecentFact('霽初剛餵了水母');
   });
