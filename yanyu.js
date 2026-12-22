@@ -2669,7 +2669,7 @@
     }
   }
 
-  async function deliverToJichu(channel, { situation = '', thought = '', replyTo = '', logNote = '', timelineText = '' } = {}) {
+  async function deliverToJichu(channel, { situation = '', thought = '', replyTo = '', replyToId = '', threadId = '', logNote = '', timelineText = '' } = {}) {
     const curYMode = getP().yanyu?.mode || 'home';
     if (channel === 'desk' && (curYMode !== 'home' || isOnDateNow() || isInCompanionActivityNow())) return false;
     const text = await composeToJichu(channel, { situation, thought, replyTo });
