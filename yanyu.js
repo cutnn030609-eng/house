@@ -3371,10 +3371,11 @@
     return brainState.hairstyle;
   }
 
-  function maybeRefreshAmbient() {
+    function maybeRefreshAmbient() {
     if (!settings.autoSchedule || hasDateEventToday()) return;
     const p = getP();
     if ((p.yanyu?.mode || 'home') !== 'home' || isOnDateNow() || isInCompanionActivityNow()) return;
+    if (hasActivePlannedOutingNow()) return;
 
     const now = Date.now();
     const slot = currentSlot();
