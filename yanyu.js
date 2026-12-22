@@ -2692,13 +2692,18 @@
       pushTimeline(timelineText || '傳了手機訊息給霽初', '訊息', now, { save: false });
       pushThoughtLog(logNote || thought || '傳了則手機訊息給霽初。', 'send_message', '', now, { save: false });
     } else {
-      if (!window.CabinDesk?.addYanyuNote) return false;
-      window.CabinDesk.addYanyuNote({ text, markUnread: true, replyToId, threadId });
-      brainState.lastDeskNoteAt = now;
-      brainState.thought = logNote || thought || (replyTo ? '剛在書桌留了張紙條回她。' : '在書桌留了張小紙條。');
-      pushTimeline(timelineText || (replyTo ? '回了霽初的書桌紙條' : '在書桌留了一張紙條'), '書桌', now, { save: false });
-      pushThoughtLog(logNote || thought || (replyTo ? '看到了她留在書桌上的字，寫了張紙條回她。' : '隨手在書桌留了一張小紙條。'), 'desk_note', '', now, { save: false });
-    }
+      const liveCtx = dueDesk.noteId ? window.CabinDesk?.getThreadContext?.(dueDesk.noteId) : null;
+        const threadText = liveCtx?.transcript || dueDesk.threadContext || '';
+        const ok = await deliverToJichu('desk', {
+          replyTo: threadText || dueDesk.text,
+          replyToId: dueDesk.noteId || '',
+          threadId: liveCtx?.threadId || dueDesk.threadId || dueDesk.noteId || '',
+          situation: threadText
+            ? '霽初接在你們書桌這一串紙條後面又留了新回覆給你，你現在看到了，順著前文脈絡寫一張簡短便條紙回她。'
+            : '霽初在書桌上留了一張紙條給你，你現在看到了，隨手寫一張便條紙回她。',
+          timelineText: '回了霽初的書桌紙條',
+          logNote: '看到了她留在書桌上的字，寫了張紙條回她。'
+        });
     saveBrainState();
     notifyJichu(text, channel === 'desk' ? 'desk' : 'chat');
     return true;
