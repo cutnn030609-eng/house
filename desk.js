@@ -74,6 +74,17 @@
     return angles[Math.floor(Math.random() * angles.length)];
   }
 
+  function randomReplyTilt() {
+    const angles = [-1.1, -0.6, 0.5, 1.0];
+    return angles[Math.floor(Math.random() * angles.length)];
+  }
+
+  function pickContrastingPaper(avoidPaper = '') {
+    const pool = PAPER_STYLES.filter((p) => p.id !== avoidPaper);
+    const list = pool.length ? pool : PAPER_STYLES;
+    return list[Math.floor(Math.random() * list.length)].id;
+  }
+
   function compressImageToDataUrl(file, maxSide = 840, quality = 0.82) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -199,6 +210,89 @@
     saveJSON(KEYS.notes, list);
   }
 
+  function resolveNoteRootKey(note, noteMap) {
+    if (!note) return '';
+    if (note.replyToId) {
+      let cur = note;
+      const visited = new Set([cur.id]);
+      while (cur && cur.replyToId && noteMap.has(cur.replyToId) && !visited.has(cur.replyToId)) {
+        cur = noteMap.get(cur.replyToId);
+        visited.add(cur.id);
+      }
+      if (cur && cur.id !== note.id) return cur.id;
+    }
+    if (note.threadId) {
+      if (noteMap.has(note.threadId)) {
+        const rootCandidate = noteMap.get(note.threadId);
+        if (rootCandidate && rootCandidate.id !== note.id && rootCandidate.replyToId) {
+          return resolveNoteRootKey(rootCandidate, noteMap);
+        }
+        return note.threadId;
+      }
+      return note.threadId;
+    }
+    return note.id;
+  }
+
+  function buildThreadGroups(notes) {
+    const noteMap = new Map(notes.map((n) => [n.id, n]));
+    const groups = new Map();
+
+    notes.forEach((n) => {
+      if (!n || !n.id) return;
+      const key = resolveNoteRootKey(n, noteMap) || n.id;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(n);
+    });
+
+    return Array.from(groups.entries())
+      .map(([threadId, list]) => {
+        const sorted = list.slice().sort((a, b) => (a.time || 0) - (b.time || 0));
+        const latestTime = sorted.reduce((mx, x) => Math.max(mx, x.time || 0), 0);
+        return { threadId, notes: sorted, latestTime };
+      })
+      .sort((a, b) => b.latestTime - a.latestTime);
+  }
+
+  function getThreadNotes(noteId) {
+    const notes = getNotes();
+    const noteMap = new Map(notes.map((n) => [n.id, n]));
+    const target = noteMap.get(noteId);
+    if (!target) return [];
+    const key = resolveNoteRootKey(target, noteMap);
+    return notes
+      .filter((n) => resolveNoteRootKey(n, noteMap) === key)
+      .sort((a, b) => (a.time || 0) - (b.time || 0));
+  }
+
+  function getThreadContext(noteId) {
+    const notes = getNotes();
+    const noteMap = new Map(notes.map((n) => [n.id, n]));
+    const target = noteMap.get(noteId);
+    if (!target) {
+      return { threadId: '', noteId: '', count: 0, parentAuthor: '', parentText: '', transcript: '' };
+    }
+    const threadId = resolveNoteRootKey(target, noteMap);
+    const parent = target.replyToId ? noteMap.get(target.replyToId) : null;
+    const chain = notes
+      .filter((n) => resolveNoteRootKey(n, noteMap) === threadId)
+      .sort((a, b) => (a.time || 0) - (b.time || 0));
+    const idx = chain.findIndex((n) => n.id === noteId);
+    const upTo = idx >= 0 ? chain.slice(0, idx + 1) : chain;
+    const recent = upTo.slice(-6);
+    const transcript = recent.length >= 2
+      ? recent.map((n) => `[${formatDateTime(n.time)} ${n.author === 'yanyu' ? '晏聿' : '霽初'}] ${String(n.text || '').replace(/\s+/g, ' ').trim()}`).join('\n')
+      : '';
+    return {
+      threadId,
+      noteId: target.id,
+      count: upTo.length,
+      parentAuthor: parent ? parent.author : '',
+      parentText: parent ? String(parent.text || '').trim() : '',
+      transcript
+    };
+  }
+
   function getItems() {
     const raw = loadJSON(KEYS.items, null);
     if (Array.isArray(raw)) return raw;
@@ -239,7 +333,8 @@
       totalNotes: notes.length,
       savedNotes: notes.filter((n) => n.saved).length,
       recentNotes: notes.slice(0, 6).map((n) => ({
-        id: n.id, author: n.author, text: n.text, saved: n.saved, time: n.time
+        id: n.id, author: n.author, text: n.text, saved: n.saved, time: n.time,
+        replyToId: n.replyToId || '', threadId: n.threadId || ''
       })),
       deskItems: items.map((it) => ({
         id: it.id, owner: it.owner, name: it.name, desc: it.desc, noticed: Boolean(it.noticed), reaction: it.reaction || ''
@@ -581,9 +676,27 @@
 
     .dk-notes-board {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
-      gap: 20px 16px;
-      padding: 6px 2px 8px;
+      grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
+      gap: 22px 16px;
+      padding: 8px 2px 10px;
+      align-items: start;
+    }
+
+    .dk-note-thread {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .dk-note-thread.has-replies::after {
+      content: "";
+      position: absolute;
+      left: 7px;
+      top: 120px;
+      bottom: 22px;
+      border-left: 1.5px dashed rgba(235, 198, 146, 0.28);
+      pointer-events: none;
+      z-index: 0;
     }
 
     .dk-sticky-note {
@@ -712,12 +825,59 @@
       box-shadow: 0 2px 6px rgba(217, 107, 84, 0.45);
     }
 
+    .dk-sticky-note.is-reply {
+      margin-top: 6px;
+      margin-left: 16px;
+      width: calc(100% - 16px);
+      min-height: 108px;
+      padding: 15px 14px 10px;
+      box-shadow:
+        0 8px 18px rgba(0, 0, 0, 0.38),
+        0 2px 4px rgba(0, 0, 0, 0.24);
+    }
+
+    /* 回覆紙條改用黃銅迴紋針別在上一張紙條下緣 */
+    .dk-sticky-note.is-reply::before {
+      top: -11px;
+      left: 16px;
+      transform: rotate(-7deg);
+      width: 10px;
+      height: 22px;
+      border-radius: 999px;
+      background: transparent;
+      border: 2px solid #c9a46c;
+      box-shadow:
+        inset 0 0 0 1px rgba(255, 246, 226, 0.45),
+        0 2px 4px rgba(0, 0, 0, 0.42);
+      backdrop-filter: none;
+    }
+
+    .dk-sticky-note.is-reply:hover {
+      z-index: 6;
+    }
+
     .dk-note-author {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
       font-size: 11px;
       font-weight: 600;
-      opacity: 0.72;
-      letter-spacing: 0.06em;
+      opacity: 0.78;
+      letter-spacing: 0.05em;
       margin-bottom: 4px;
+    }
+
+    .dk-note-reply-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 9.5px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      background: rgba(88, 60, 36, 0.14);
+      color: inherit;
     }
 
     .dk-note-body {
@@ -736,16 +896,18 @@
       justify-content: space-between;
       align-items: center;
       gap: 6px;
+      flex-wrap: wrap;
       padding-top: 6px;
       border-top: 1px dashed rgba(60, 44, 30, 0.16);
       font-size: 10px;
-      opacity: 0.78;
+      opacity: 0.82;
     }
 
     .dk-note-actions {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
+      flex-shrink: 0;
     }
 
     .dk-note-icon-btn {
@@ -757,6 +919,13 @@
       padding: 2px 7px;
       border-radius: 999px;
       cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .dk-note-icon-btn.reply-btn {
+      background: rgba(126, 86, 48, 0.14);
+      border-color: rgba(94, 62, 34, 0.3);
+      font-weight: 600;
     }
 
     .dk-note-icon-btn.saved {
@@ -767,6 +936,49 @@
 
     .dk-note-icon-btn.del {
       color: #9e3932;
+    }
+
+    .dk-reply-preview {
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      border-radius: 10px;
+      background: rgba(229, 169, 103, 0.12);
+      border-left: 3px solid rgba(229, 169, 103, 0.75);
+      font-size: 12px;
+      line-height: 1.6;
+      color: #f3e4d0;
+    }
+
+    .dk-reply-preview-meta {
+      font-size: 11px;
+      color: #e5b67c;
+      margin-bottom: 3px;
+    }
+
+    .dk-reply-preview-text {
+      opacity: 0.88;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      word-break: break-word;
+    }
+
+    .dk-zoom-thread {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 58dvh;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 10px 2px 6px;
+      margin-bottom: 14px;
+    }
+
+    .dk-zoom-paper.is-focus {
+      box-shadow:
+        0 0 0 2px rgba(229, 169, 103, 0.85),
+        0 12px 26px rgba(0, 0, 0, 0.45);
     }
 
     /* 書桌子彈窗（z-index 40） */
@@ -953,29 +1165,41 @@
     return fallbacks[Math.floor(Math.random() * fallbacks.length)];
   }
 
-  function addYanyuNote({ text = '', paper = '', markUnread = true } = {}) {
+  function addYanyuNote({ text = '', paper = '', markUnread = true, replyToId = '', threadId = '' } = {}) {
     const clean = String(text || '').trim();
     if (!clean) return null;
 
+    const list = getNotes();
+    const noteMap = new Map(list.map((n) => [n.id, n]));
+    const cleanReplyToId = String(replyToId || '').trim();
+    const parentNote = cleanReplyToId ? noteMap.get(cleanReplyToId) : null;
+    const resolvedThreadId = parentNote
+      ? resolveNoteRootKey(parentNote, noteMap)
+      : (String(threadId || '').trim() || '');
+    const isReply = Boolean(cleanReplyToId || resolvedThreadId);
+
     const chosenPaper = PAPER_STYLES.some((p) => p.id === paper)
       ? paper
-      : PAPER_STYLES[Math.floor(Math.random() * PAPER_STYLES.length)].id;
+      : (parentNote
+          ? pickContrastingPaper(parentNote.paper)
+          : PAPER_STYLES[Math.floor(Math.random() * PAPER_STYLES.length)].id);
 
     const note = {
       id: uid('nt'),
       author: 'yanyu',
       text: clean,
       paper: chosenPaper,
-      tilt: randomTilt(),
+      tilt: isReply ? randomReplyTilt() : randomTilt(),
       saved: false,
       unread: Boolean(markUnread && !isDeskOpen),
+      replyToId: cleanReplyToId,
+      threadId: resolvedThreadId,
       time: Date.now()
     };
 
-    const list = getNotes();
     list.unshift(note);
     saveNotes(list);
-    recordActivity('yanyu_note', '晏聿在書桌上留了一張新紙條');
+    recordActivity('yanyu_note', isReply ? '晏聿回覆了書桌上的小紙條' : '晏聿在書桌上留了一張新紙條');
     app.emit('desk:note_added', note);
 
     if (isDeskOpen) {
@@ -1021,13 +1245,16 @@
   }
 
   // 當霽初留紙條給晏聿後，如果他在家，過幾秒不用重整就會自動回留一張
-  function scheduleReplyForJichuNote(jichuText) {
+  function scheduleReplyForJichuNote(jichuNote, threadCtx = null) {
     if (!isYanyuHomeAwake()) return;
     // 若已接上 yanyu.js 且由大腦接管，讓大腦決定何時回紙條；否則先由書桌自然回覆
     if (window.CabinYanyu && window.CabinYanyu.managesDeskReplies) return;
+    const textForAI = threadCtx?.transcript || (typeof jichuNote === 'string' ? jichuNote : jichuNote?.text) || '';
+    const replyToId = typeof jichuNote === 'object' ? (jichuNote?.id || '') : '';
+    const threadId = threadCtx?.threadId || (typeof jichuNote === 'object' ? (jichuNote?.threadId || jichuNote?.id || '') : '');
     setTimeout(async () => {
-      const replyText = await generateYanyuReplyNote(jichuText);
-      addYanyuNote({ text: replyText, markUnread: true });
+      const replyText = await generateYanyuReplyNote(textForAI);
+      addYanyuNote({ text: replyText, markUnread: true, replyToId, threadId });
     }, 7000);
   }
 
@@ -1172,29 +1399,41 @@
       });
     }
 
-    // 填入實體感小紙條
+    // 填入實體感小紙條（「全部」模式把來回紙條別在一起成串顯示；篩選模式保留單卡並標註回覆）
     const board = dkContainer.querySelector('#dkNotesBoard');
     if (board) {
-      filteredNotes.forEach((n) => {
+      const createNoteCard = (n, { isReply = false, showReplyBadge = false, zIndex = 1 } = {}) => {
         const paperCls = customPaperUrl ? 'paper-custom' : `paper-${n.paper || 'cream'}`;
         const el = document.createElement('div');
-        el.className = `dk-sticky-note ${paperCls}`;
-        el.style.transform = `rotate(${typeof n.tilt === 'number' ? n.tilt : 0}deg)`;
+        el.className = `dk-sticky-note ${paperCls}${isReply ? ' is-reply' : ''}`;
+        const rawTilt = typeof n.tilt === 'number' ? n.tilt : 0;
+        const tilt = isReply ? Math.max(-1.1, Math.min(1.1, rawTilt * 0.55)) : rawTilt;
+        el.style.transform = `rotate(${tilt.toFixed(2)}deg)`;
+        el.style.zIndex = String(zIndex);
         if (customPaperUrl) {
           el.style.backgroundImage = `url("${customPaperUrl}")`;
         }
 
+        const isYanyu = n.author === 'yanyu';
+        const authorTitle = isReply
+          ? (isYanyu ? '晏聿回覆' : '霽初回覆')
+          : (isYanyu ? '晏聿留的紙條' : '霽初留的紙條');
+
         el.innerHTML = `
           ${n.unread ? '<span class="dk-note-new-tag">NEW</span>' : ''}
           <div>
-            <div class="dk-note-author">${n.author === 'yanyu' ? '晏聿留的紙條' : '霽初留的紙條'}</div>
+            <div class="dk-note-author">
+              ${(isReply || showReplyBadge) ? '<span class="dk-note-reply-pill">↪ 回覆</span>' : ''}
+              <span>${authorTitle}</span>
+            </div>
             <div class="dk-note-body">${escapeHtml(n.text)}</div>
           </div>
           <div class="dk-note-foot">
             <span>${formatDateTime(n.time)}</span>
             <div class="dk-note-actions">
+              <button class="dk-note-icon-btn reply-btn" type="button" data-reply-note="${n.id}" title="回覆這張紙條">↩ 回覆</button>
               <button class="dk-note-icon-btn ${n.saved ? 'saved' : ''}" type="button" data-save-note="${n.id}" title="收藏這張紙條">
-                ${n.saved ? '♥ 已收藏' : '♡ 收藏'}
+                ${n.saved ? '♥' : '♡'}
               </button>
               <button class="dk-note-icon-btn del" type="button" data-del-note="${n.id}" title="刪除紙條">刪</button>
             </div>
@@ -1202,6 +1441,11 @@
         `;
 
         el.addEventListener('click', () => openNoteZoomModal(n.id, customPaperUrl));
+
+        el.querySelector('[data-reply-note]').addEventListener('click', (e) => {
+          e.stopPropagation();
+          openWriteNoteModal(n);
+        });
 
         el.querySelector('[data-save-note]').addEventListener('click', (e) => {
           e.stopPropagation();
@@ -1213,8 +1457,35 @@
           deleteNoteById(n.id);
         });
 
-        board.appendChild(el);
-      });
+        return el;
+      };
+
+      if (activeFilter === 'all') {
+        const groups = buildThreadGroups(filteredNotes);
+        groups.forEach((group) => {
+          const wrap = document.createElement('div');
+          wrap.className = `dk-note-thread${group.notes.length > 1 ? ' has-replies' : ''}`;
+          group.notes.forEach((n, idx) => {
+            wrap.appendChild(createNoteCard(n, {
+              isReply: idx > 0,
+              showReplyBadge: idx === 0 && Boolean(n.replyToId),
+              zIndex: idx + 1
+            }));
+          });
+          board.appendChild(wrap);
+        });
+      } else {
+        filteredNotes.forEach((n) => {
+          const wrap = document.createElement('div');
+          wrap.className = 'dk-note-thread';
+          wrap.appendChild(createNoteCard(n, {
+            isReply: false,
+            showReplyBadge: Boolean(n.replyToId),
+            zIndex: 1
+          }));
+          board.appendChild(wrap);
+        });
+      }
     }
 
     // 綁定按鈕事件
@@ -1254,40 +1525,92 @@
     const note = list.find((x) => x.id === noteId);
     if (!note) return;
 
-    if (note.unread) {
-      note.unread = false;
+    const thread = getThreadNotes(noteId);
+    const threadIds = new Set(thread.map((x) => x.id));
+    let markedRead = false;
+    list.forEach((x) => {
+      if (threadIds.has(x.id) && x.unread) {
+        x.unread = false;
+        markedRead = true;
+      }
+    });
+    if (markedRead) {
       saveNotes(list);
       renderDesk();
     }
 
-    const paperCls = customPaperUrl ? 'paper-custom' : `paper-${note.paper || 'cream'}`;
+    const latestNote = thread[thread.length - 1] || note;
+    const isMulti = thread.length > 1;
+    const modalTitle = isMulti
+      ? `往來紙條（共 ${thread.length} 張）`
+      : (note.author === 'yanyu' ? '晏聿留的小紙條' : '你留給晏聿的小紙條');
 
-    openDkModal(note.author === 'yanyu' ? '晏聿留的小紙條' : '你留給晏聿的小紙條', (body) => {
-      body.innerHTML = `
-        <div class="dk-zoom-paper dk-sticky-note ${paperCls}" style="transform:none; cursor:default; min-height:170px; ${customPaperUrl ? `background-image:url('${customPaperUrl}');` : ''}">
-          <div class="dk-note-body" style="-webkit-line-clamp:unset; overflow:visible;">${escapeHtml(note.text)}</div>
-          <div class="dk-note-foot" style="margin-top:14px;">
-            <span>${note.author === 'yanyu' ? '— 晏聿' : '— 霽初'}</span>
-            <span>${formatDateTime(note.time)}</span>
+    openDkModal(modalTitle, (body) => {
+      const cardsHtml = thread.map((item, idx) => {
+        const paperCls = customPaperUrl ? 'paper-custom' : `paper-${item.paper || 'cream'}`;
+        const isFocus = isMulti && item.id === noteId;
+        const isReplyCard = idx > 0;
+        const label = isReplyCard
+          ? (item.author === 'yanyu' ? '↪ 晏聿回覆' : '↪ 霽初回覆')
+          : (item.author === 'yanyu' ? '晏聿留的紙條' : '霽初留的紙條');
+
+        return `
+          <div class="dk-zoom-paper dk-sticky-note ${paperCls}${isReplyCard ? ' is-reply' : ''}${isFocus ? ' is-focus' : ''}" style="transform:none; cursor:default; min-height:${isMulti ? '110px' : '165px'}; margin-bottom:0; ${customPaperUrl ? `background-image:url('${customPaperUrl}');` : ''}">
+            <div>
+              <div class="dk-note-author">${label}</div>
+              <div class="dk-note-body" style="-webkit-line-clamp:unset; overflow:visible;">${escapeHtml(item.text)}</div>
+            </div>
+            <div class="dk-note-foot" style="margin-top:10px;">
+              <span>${formatDateTime(item.time)}</span>
+              <div class="dk-note-actions">
+                <button class="dk-note-icon-btn ${item.saved ? 'saved' : ''}" type="button" data-zoom-save="${item.id}">
+                  ${item.saved ? '♥ 已收藏' : '♡ 收藏'}
+                </button>
+                <button class="dk-note-icon-btn del" type="button" data-zoom-del="${item.id}">刪</button>
+              </div>
+            </div>
           </div>
+        `;
+      }).join('');
+
+      body.innerHTML = `
+        <div class="${isMulti ? 'dk-zoom-thread' : ''}" style="${isMulti ? '' : 'margin-bottom:14px;'}">
+          ${cardsHtml}
         </div>
 
         <div class="row-actions" style="justify-content:space-between;">
-          <button class="btn danger" type="button" id="dkZoomDelBtn">刪除這張紙條</button>
-          <button class="btn ${note.saved ? 'primary' : ''}" type="button" id="dkZoomSaveBtn">
-            ${note.saved ? '♥ 已收藏保存' : '♡ 收藏保存'}
+          <button class="btn" type="button" id="dkZoomCloseBtn">關閉</button>
+          <button class="btn primary" type="button" id="dkZoomReplyBtn">
+            ${isMulti ? '↩ 接著回覆這串紙條' : '↩ 回覆這張紙條'}
           </button>
         </div>
       `;
 
-      body.querySelector('#dkZoomSaveBtn').addEventListener('click', () => {
-        toggleSaveNote(noteId);
-        openNoteZoomModal(noteId, customPaperUrl);
+      body.querySelectorAll('[data-zoom-save]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const targetId = btn.dataset.zoomSave;
+          toggleSaveNote(targetId);
+          openNoteZoomModal(noteId, customPaperUrl);
+        });
       });
 
-      body.querySelector('#dkZoomDelBtn').addEventListener('click', () => {
-        deleteNoteById(noteId);
-        closeDkModal();
+      body.querySelectorAll('[data-zoom-del]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const targetId = btn.dataset.zoomDel;
+          const remaining = thread.filter((x) => x.id !== targetId);
+          deleteNoteById(targetId);
+          if (remaining.length) {
+            const nextId = targetId === noteId ? remaining[remaining.length - 1].id : noteId;
+            openNoteZoomModal(nextId, customPaperUrl);
+          } else {
+            closeDkModal();
+          }
+        });
+      });
+
+      body.querySelector('#dkZoomCloseBtn').addEventListener('click', closeDkModal);
+      body.querySelector('#dkZoomReplyBtn').addEventListener('click', () => {
+        openWriteNoteModal(latestNote);
       });
     });
   }
@@ -1309,11 +1632,24 @@
     renderDesk();
   }
 
-  function openWriteNoteModal() {
-    let pickedPaper = 'cream';
+  function openWriteNoteModal(replyTarget = null) {
+    const target = (replyTarget && typeof replyTarget === 'object' && replyTarget.id) ? replyTarget : null;
+    let pickedPaper = target ? pickContrastingPaper(target.paper) : 'cream';
+    const modalHeading = target
+      ? (target.author === 'yanyu' ? '回覆晏聿的紙條' : '接著這張紙條補充')
+      : '留一張小紙條給晏聿';
 
-    openDkModal('留一張小紙條給晏聿', (body) => {
+    openDkModal(modalHeading, (body) => {
       body.innerHTML = `
+        ${target ? `
+          <div class="dk-reply-preview">
+            <div class="dk-reply-preview-meta">
+              ↪ 別在${target.author === 'yanyu' ? '晏聿' : '自己'}的紙條下方（${formatDateTime(target.time)}）
+            </div>
+            <div class="dk-reply-preview-text">${escapeHtml(target.text)}</div>
+          </div>
+        ` : ''}
+
         <div class="field">
           <label>選擇便條紙款式</label>
           <div class="chip-grid" id="dkPaperPicker">
@@ -1324,13 +1660,13 @@
         </div>
 
         <div class="field">
-          <label for="dkNoteTextarea">想寫給他的話</label>
-          <textarea class="input" id="dkNoteTextarea" rows="4" placeholder="隨手寫一句話壓在他書桌角吧..." style="resize:vertical;"></textarea>
+          <label for="dkNoteTextarea">${target ? '想回覆他的話' : '想寫給他的話'}</label>
+          <textarea class="input" id="dkNoteTextarea" rows="4" placeholder="${target ? '寫下回覆，會用迴紋針別在這張紙條底下...' : '隨手寫一句話壓在他書桌角吧...'}" style="resize:vertical;"></textarea>
         </div>
 
         <div class="row-actions" style="justify-content:flex-end;">
           <button class="btn" type="button" id="dkWriteCancel">取消</button>
-          <button class="btn primary" type="button" id="dkWriteSubmit">放到書桌上</button>
+          <button class="btn primary" type="button" id="dkWriteSubmit">${target ? '別在這張底下' : '放到書桌上'}</button>
         </div>
       `;
 
@@ -1351,27 +1687,45 @@
           app.showToast('還沒寫內容喔');
           return;
         }
+        const list = getNotes();
+        const noteMap = new Map(list.map((n) => [n.id, n]));
+        const resolvedThreadId = target ? resolveNoteRootKey(target, noteMap) : '';
+
         const note = {
           id: uid('nt'),
           author: 'jichu',
           text,
           paper: pickedPaper,
-          tilt: randomTilt(),
+          tilt: target ? randomReplyTilt() : randomTilt(),
           saved: false,
           unread: false,
+          replyToId: target ? target.id : '',
+          threadId: resolvedThreadId,
           time: Date.now()
         };
-        const list = getNotes();
         list.unshift(note);
         saveNotes(list);
-        recordActivity('jichu_note', `霽初在書桌上留了一張紙條：「${text.slice(0, 28)}」`);
-        app.emit('desk:jichu_note', note);
+        const ctx = getThreadContext(note.id);
+        recordActivity(
+          'jichu_note',
+          target
+            ? `霽初回覆了書桌紙條：「${text.slice(0, 28)}」`
+            : `霽初在書桌上留了一張紙條：「${text.slice(0, 28)}」`
+        );
+        app.emit('desk:jichu_note', {
+          ...note,
+          threadId: ctx.threadId || note.id,
+          threadContext: ctx.transcript,
+          parentText: ctx.parentText
+        });
 
         closeDkModal();
         renderDesk();
-        app.showToast('小紙條已經放在晏聿書桌上了');
-        scheduleReplyForJichuNote(text);
+        app.showToast(target ? '回覆紙條已經別在原紙條下方了' : '小紙條已經放在晏聿書桌上了');
+        scheduleReplyForJichuNote(note, ctx);
       });
+
+      setTimeout(() => body.querySelector('#dkNoteTextarea')?.focus(), 40);
     });
   }
 
@@ -1661,6 +2015,8 @@
     close: closeDesk,
     isOpen: () => isDeskOpen,
     getNotes,
+    getThreadNotes,
+    getThreadContext,
     getItems,
     getSummaryForYanyu,
     getUnreadCount: () => unreadCount,
