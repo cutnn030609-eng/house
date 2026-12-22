@@ -1291,10 +1291,21 @@
     try {
       const todayEvts = getTodayScheduleEvents(todayStr);
       if (todayEvts.length) {
+        const curM = nowMinutes();
         const evStr = todayEvts
-          .map((e) => `${e.time ? (e.endTime ? `${e.time}-${e.endTime}` : e.time) : '全天'} ${e.title}${e.note ? `(${e.note})` : ''}`)
+          .map((e) => {
+            const s = parseHMToMinutes(e.time);
+            const en = parseHMToMinutes(e.endTime);
+            let tag = '';
+            if (en !== null) {
+              tag = curM > en ? '[已過]' : (s !== null && curM >= s ? '[進行中]' : '[稍後]');
+            } else if (s !== null) {
+              tag = curM > s + 60 ? '[已過]' : (curM >= s ? '[差不多這時間]' : '[稍後]');
+            }
+            return `${tag}${e.time ? (e.endTime ? `${e.time}-${e.endTime}` : e.time) : '全天'} ${e.title}${e.note ? `(${e.note})` : ''}`;
+          })
           .join('；');
-        focusLines.push(`霽初今天的行事曆：${evStr}。`);
+        focusLines.push(`霽初今天的行事曆（標記[已過]代表今天時間已過去，切勿誤當成明天還沒到的事提醒）：${evStr}。`);
       }
     } catch {}
 
