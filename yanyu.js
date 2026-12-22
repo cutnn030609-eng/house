@@ -2372,9 +2372,11 @@
         if (
           (getP().yanyu?.mode || 'home') === 'home' &&
           !isOnDateNow() && !isInCompanionActivityNow() &&
+          !hasActivePlannedOutingNow(now) &&
           (now - (brainState.lastInPersonChatAt || 0) > 10 * 60000) &&
           (force || (now - (brainState.activityAt || 0) > 10 * 60000))
         ) {
+          
           const spot = pickSlotSpot(currentSlot());
           brainState.activityAt = now;
           brainState.nextWanderAt = now + randomInt(60, 110) * 60000;
