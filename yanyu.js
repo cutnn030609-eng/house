@@ -1354,9 +1354,9 @@
     try {
       const phoneScene = extraSceneCtx?.sceneLabel === '手機訊息';
       const talk = buildUnifiedTimelineLines({
-        limit: compact ? 8 : 18,
+        limit: compact ? 10 : 28,
         recentMax: compact ? 120 : (phoneScene ? 160 : 360),
-        olderMax: compact ? 70 : 100
+        olderMax: compact ? 80 : 150
       });
       if (talk.length) lines.push(`\n【你們最近的對話（手機訊息與當面聊天合併，以時間較晚的為準）】\n${talk.join('\n')}`);
       const lifeLines = getLifeLogLines(compact ? 5 : 8);
