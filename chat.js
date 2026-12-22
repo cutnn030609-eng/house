@@ -153,7 +153,7 @@
     } else if (inAttic) {
       sceneKey = 'attic';
       const st = window.CabinAttic?.getState?.();
-      activity = openParams.activity || (st?.modeLabel ? `${st.modeLabel}${st.title ? `《${st.title}》` : ''}` : '');
+      activity = openParams.activity || (st?.active && st?.modeLabel ? `${st.modeLabel}${st.title ? `《${st.title}》` : ''}` : '');
       sceneLabel = activity ? `閣樓 · ${activity}` : '閣樓';
     } else if (inGarden) {
       sceneKey = 'garden';
