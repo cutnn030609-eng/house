@@ -173,12 +173,12 @@
     const diffDays = Math.round((due.getTime() - today.getTime()) / 86400000);
     const md = `${parts[1]}/${parts[2]}`;
 
-    if (isDone) return { text: `${md} 目標 · 已達成`, cls: 'done', diffDays };
-    if (diffDays < 0) return { text: `已逾期 ${Math.abs(diffDays)} 天`, cls: 'overdue', diffDays };
-    if (diffDays === 0) return { text: `今天截止 (${md})`, cls: 'urgent', diffDays };
-    if (diffDays <= 3) return { text: `剩 ${diffDays} 天 (${md})`, cls: 'urgent', diffDays };
-    if (diffDays <= 7) return { text: `剩 ${diffDays} 天 (${md})`, cls: 'soon', diffDays };
-    return { text: `${md} 前（剩 ${diffDays} 天）`, cls: 'normal', diffDays };
+    if (isDone) return { text: `${md} · 已達成`, short: '已完成', cls: 'done', diffDays };
+    if (diffDays < 0) return { text: `已逾期 ${Math.abs(diffDays)} 天 (${md})`, short: `逾期${Math.abs(diffDays)}天`, cls: 'overdue', diffDays };
+    if (diffDays === 0) return { text: `今天截止 (${md})`, short: '今天截止', cls: 'urgent', diffDays };
+    if (diffDays <= 3) return { text: `剩 ${diffDays} 天 (${md})`, short: `剩 ${diffDays} 天`, cls: 'urgent', diffDays };
+    if (diffDays <= 7) return { text: `剩 ${diffDays} 天 (${md})`, short: `剩 ${diffDays} 天`, cls: 'soon', diffDays };
+    return { text: `${md} 前（剩 ${diffDays} 天）`, short: `${md} 前`, cls: 'normal', diffDays };
   }
 
   function loadConfig() {
@@ -257,7 +257,7 @@
   let listsData = loadLists();
   let monthlyPicks = loadMonthlyPicks();
 
-  // 電影 DVD 封面快取（ObjectURL）
+  // 電影 DVD 封面快取
   const movieCoverUrls = new Map();
 
   async function ensureMovieCoverUrl(itemId) {
@@ -276,11 +276,9 @@
 
   async function saveMovieCoverBlob(itemId, file) {
     if (!itemId || !file) return '';
-    const blob = await compressImageToBlob(file, 720, 0.82);
+    const blob = await compressImageToBlob(file, 720, 0.84);
     await app.db.set('kv', blob, COVER_DB_PREFIX + itemId);
-    if (movieCoverUrls.has(itemId)) {
-      URL.revokeObjectURL(movieCoverUrls.get(itemId));
-    }
+    if (movieCoverUrls.has(itemId)) URL.revokeObjectURL(movieCoverUrls.get(itemId));
     const url = URL.createObjectURL(blob);
     movieCoverUrls.set(itemId, url);
     return url;
@@ -323,6 +321,7 @@
       display: none !important;
     }
 
+    /* ---------- 閣樓主場景 ---------- */
     .at-overlay {
       position: fixed;
       inset: 0;
@@ -545,9 +544,7 @@
     }
     .at-pill:active { transform: scale(0.95); }
 
-    /* =========================
-       投影幕互動陪伴全螢幕畫面
-       ========================= */
+    /* ---------- 投影幕互動全螢幕畫面 ---------- */
     .at-screen-overlay {
       position: fixed;
       inset: 0;
@@ -774,137 +771,358 @@
       flex-shrink: 0;
     }
 
-    /* =========================
-       彈窗共用
-       ========================= */
-    .at-modal-backdrop {
+    /* ======================================================
+       全螢幕胡桃木 DVD 展示櫃（參考樓下書櫃，整合紙條與本月精選）
+       ====================================================== */
+    .at-cab-overlay {
       position: fixed;
       inset: 0;
-      z-index: 55;
-      background: rgba(10, 7, 5, 0.74);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
+      z-index: 52;
       display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
+      flex-direction: column;
+      background: radial-gradient(circle at 50% 0%, #3a271c 0%, #1c120d 55%, #110b08 100%);
+      color: #f6ece0;
+      font-family: "Noto Serif TC", "PingFang TC", "Hiragino Sans CNS", "Microsoft JhengHei", sans-serif;
+      overflow: hidden;
     }
 
-    .at-modal-backdrop.open { display: flex; }
-    #atticDetailModal { z-index: 62; }
+    .at-cab-overlay.open { display: flex; }
 
-    .at-tab-row {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 7px;
-      margin-bottom: 12px;
+    .at-cab-glow {
+      position: absolute;
+      top: -50px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(760px, 125vw);
+      height: 210px;
+      background: radial-gradient(ellipse at center, rgba(255, 200, 126, 0.24) 0%, rgba(229, 169, 103, 0.08) 48%, transparent 76%);
+      pointer-events: none;
+      z-index: 0;
     }
 
-    .at-tab-btn {
-      padding: 9px 6px;
-      border-radius: 12px;
-      border: 1px solid rgba(250, 226, 196, 0.14);
-      background: rgba(255, 255, 255, 0.035);
-      color: #dfd0be;
-      font-size: 13px;
-      font-family: inherit;
-      letter-spacing: 0.05em;
-      cursor: pointer;
-      transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
-    }
-
-    .at-tab-btn.active {
-      background: rgba(229, 169, 103, 0.22);
-      border-color: rgba(229, 169, 103, 0.76);
-      color: #fff6e8;
-      font-weight: 600;
-    }
-
-    .at-chip-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-top: 8px;
-    }
-
-    .at-chip {
-      padding: 5px 10px;
-      border-radius: 999px;
-      border: 1px solid rgba(250, 226, 196, 0.16);
-      background: rgba(255, 255, 255, 0.045);
-      color: #e8d9c7;
-      font-size: 11.5px;
-      font-family: inherit;
-      cursor: pointer;
-      transition: background 0.15s ease, border-color 0.15s ease;
-    }
-
-    .at-chip.active,
-    .at-chip:hover {
-      background: rgba(229, 169, 103, 0.24);
-      border-color: rgba(229, 169, 103, 0.72);
-      color: #fff5e6;
-    }
-
-    .at-ai-box {
-      margin-top: 10px;
-      padding: 11px 13px;
-      border-radius: 12px;
-      background: rgba(54, 38, 25, 0.45);
-      border: 1px solid rgba(229, 169, 103, 0.36);
-      font-size: 12.5px;
-      line-height: 1.7;
-      color: #f4e6d5;
-      display: none;
-    }
-
-    .at-ai-box.show { display: block; }
-
-    /* 本月精選卡片（緊湊質感版） */
-    .at-monthly-card {
-      padding: 12px 13px;
-      border-radius: 14px;
-      background: linear-gradient(135deg, rgba(58, 40, 26, 0.56) 0%, rgba(24, 17, 13, 0.8) 100%);
-      border: 1px solid rgba(229, 169, 103, 0.32);
-      margin-bottom: 12px;
-    }
-
-    .at-monthly-head {
+    .at-cab-header {
+      position: relative;
+      z-index: 3;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      margin-bottom: 5px;
+      padding: calc(12px + env(safe-area-inset-top, 0px)) 14px 10px;
+      background: rgba(18, 12, 9, 0.72);
+      border-bottom: 1px solid rgba(250, 226, 196, 0.14);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      flex-shrink: 0;
     }
 
-    .at-monthly-badge {
-      font-size: 11px;
-      color: #e5a967;
-      letter-spacing: 0.06em;
-    }
-
-    .at-monthly-title {
-      font-size: 14.5px;
+    .at-cab-title {
+      font-size: 15.5px;
       font-weight: 600;
-      color: #fff3e2;
+      letter-spacing: 0.08em;
+      color: #faf0e2;
+    }
+
+    .at-cab-header-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .at-cab-btn {
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(250, 226, 196, 0.2);
+      background: rgba(255, 255, 255, 0.06);
+      color: #f6ece0;
+      font-size: 12px;
+      font-family: inherit;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+    }
+
+    .at-cab-btn:active { transform: scale(0.95); }
+    .at-cab-btn.primary {
+      background: rgba(229, 169, 103, 0.24);
+      border-color: rgba(229, 169, 103, 0.68);
+      color: #fff5e5;
+      font-weight: 500;
+    }
+
+    .at-cab-scroll {
+      position: relative;
+      z-index: 2;
+      flex: 1;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 14px 12px calc(32px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .at-cab-inner {
+      width: 100%;
+      max-width: 560px;
+      margin: 0 auto;
+    }
+
+    /* 隱藏式「放入電影」＆「備份」抽屜 */
+    .at-cab-drawer {
+      display: none;
+      flex-direction: column;
+      gap: 9px;
+      padding: 13px;
+      margin-bottom: 14px;
+      border-radius: 14px;
+      background: rgba(20, 14, 10, 0.88);
+      border: 1px solid rgba(229, 169, 103, 0.34);
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.38);
+    }
+
+    .at-cab-drawer.open { display: flex; }
+
+    /* 胡桃木櫃體外框（套用 bookshelf_wood.jpg + 備援木色） */
+    .at-wood-cabinet {
+      position: relative;
+      border-radius: 16px 16px 12px 12px;
+      padding: 16px 12px 18px;
+      background-color: #362216;
+      background-image:
+        linear-gradient(180deg, rgba(24, 14, 9, 0.34) 0%, rgba(16, 9, 5, 0.56) 100%),
+        url('./bookshelf_wood.jpg');
+      background-size: cover, 320px auto;
+      background-repeat: no-repeat, repeat;
+      border: 3px solid #4c3120;
+      box-shadow:
+        inset 0 2px 0 rgba(255, 224, 186, 0.16),
+        inset 0 0 28px rgba(0, 0, 0, 0.55),
+        0 18px 42px rgba(0, 0, 0, 0.62);
+    }
+
+    /* 櫃頂木框上的三張貼紙／卡片區 */
+    .at-pin-section {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    /* 1) 釘在櫃頂的「晏聿的本月精選」推薦小卡 */
+    .at-pinned-pick {
+      position: relative;
+      width: 100%;
+      text-align: left;
+      padding: 12px 14px 11px;
+      border-radius: 10px;
+      border: 1px solid rgba(229, 169, 103, 0.42);
+      background: linear-gradient(135deg, rgba(50, 34, 22, 0.92) 0%, rgba(28, 19, 13, 0.94) 100%);
+      color: #f7ecdc;
+      font-family: inherit;
+      cursor: pointer;
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.38);
+      transition: transform 0.15s ease, border-color 0.16s ease;
+    }
+
+    .at-pinned-pick:active { transform: scale(0.985); }
+
+    /* 頂端黃銅小圖釘 */
+    .at-pinned-pick::before {
+      content: '';
+      position: absolute;
+      top: -5px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #ffe6b3 0%, #c68d43 68%, #6d4718 100%);
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.55);
+    }
+
+    .at-pick-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
       margin-bottom: 4px;
     }
 
-    .at-monthly-reason {
-      font-size: 12px;
-      line-height: 1.65;
-      color: #dfd0be;
-      margin-bottom: 8px;
+    .at-pick-badge {
+      font-size: 11px;
+      color: #e9b473;
+      letter-spacing: 0.06em;
     }
 
-    /* 工具列：篩選 + 隱藏式「＋ 新增」按鈕 */
-    .at-toolbar-row {
+    .at-pick-action-hint {
+      font-size: 10.5px;
+      color: rgba(247, 236, 220, 0.62);
+    }
+
+    .at-pick-title-line {
+      font-size: 14px;
+      font-weight: 600;
+      color: #fff4e4;
+      line-height: 1.4;
+    }
+
+    .at-pick-excerpt {
+      font-size: 11.5px;
+      color: rgba(235, 218, 198, 0.78);
+      margin-top: 3px;
+      line-height: 1.5;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    /* 2) 貼在櫃子上的兩張實體紙條（左：動漫手繪紙條 ／ 右：遊戲倒數便利貼） */
+    .at-sticky-pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      padding: 4px 2px 2px;
+    }
+
+    .at-sticky-note {
+      position: relative;
+      min-height: 112px;
+      padding: 15px 11px 11px;
+      border: none;
+      text-align: left;
+      cursor: pointer;
+      font-family: inherit;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-start;
+      gap: 5px;
+      box-shadow: 0 8px 18px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.25);
+      transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .at-sticky-note:active {
+      transform: scale(0.96) rotate(0deg) !important;
+    }
+
+    /* 紙膠帶 */
+    .at-sticky-note::before {
+      content: '';
+      position: absolute;
+      top: -7px;
+      left: 50%;
+      transform: translateX(-50%) rotate(-2deg);
+      width: 44px;
+      height: 14px;
+      border-radius: 2px;
+      background: rgba(232, 206, 164, 0.62);
+      border-left: 1px dashed rgba(255, 255, 255, 0.35);
+      border-right: 1px dashed rgba(255, 255, 255, 0.35);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+    }
+
+    /* 左：動漫橫線手繪紙條 */
+    .at-sticky-anime {
+      border-radius: 3px 4px 12px 3px;
+      transform: rotate(-1.3deg);
+      color: #3a2a20;
+      background-color: #f6eedc;
+      background-image:
+        repeating-linear-gradient(180deg, transparent 0px, transparent 19px, rgba(168, 134, 96, 0.22) 19px, rgba(168, 134, 96, 0.22) 20px),
+        linear-gradient(145deg, #fbf5e6 0%, #efe2c8 100%);
+    }
+
+    /* 右：遊戲期限黃色便利貼 */
+    .at-sticky-game {
+      border-radius: 3px 3px 14px 4px;
+      transform: rotate(1.3deg);
+      color: #3b2a19;
+      background: linear-gradient(155deg, #f8e9b8 0%, #efd68d 100%);
+    }
+
+    .at-sticky-game.has-urgent {
+      background: linear-gradient(155deg, #fbe2b4 0%, #f1be78 100%);
+    }
+
+    .at-sticky-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      padding-bottom: 3px;
+      border-bottom: 1.2px dashed rgba(74, 52, 34, 0.28);
+    }
+
+    .at-sticky-count {
+      font-size: 10px;
+      font-weight: 600;
+      opacity: 0.72;
+      white-space: nowrap;
+    }
+
+    .at-sticky-lines {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-top: 2px;
+      font-size: 11.5px;
+      line-height: 1.38;
+    }
+
+    .at-sticky-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .at-sticky-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 600;
+    }
+
+    .at-sticky-due-tag {
+      flex-shrink: 0;
+      font-size: 9.5px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 999px;
+      background: rgba(74, 52, 34, 0.14);
+      color: #4a3119;
+    }
+
+    .at-sticky-due-tag.urgent,
+    .at-sticky-due-tag.overdue {
+      background: #c64538;
+      color: #fff7f0;
+    }
+
+    .at-sticky-empty {
+      font-size: 11px;
+      opacity: 0.65;
+      line-height: 1.5;
+      margin-top: 4px;
+    }
+
+    /* DVD 篩選與數量條 */
+    .at-dvd-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      margin-bottom: 10px;
       flex-wrap: wrap;
+      margin-bottom: 10px;
+      padding: 0 2px;
+    }
+
+    .at-dvd-bar-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: #f0dcc3;
+      letter-spacing: 0.08em;
     }
 
     .at-filter-pills {
@@ -914,224 +1132,88 @@
       flex-wrap: wrap;
     }
 
-    .at-toggle-add-btn {
-      padding: 5px 12px;
+    .at-chip {
+      padding: 4px 9px;
       border-radius: 999px;
-      border: 1px solid rgba(229, 169, 103, 0.6);
-      background: rgba(229, 169, 103, 0.18);
-      color: #fff2de;
-      font-size: 12px;
-      font-weight: 500;
-      font-family: inherit;
-      cursor: pointer;
-      white-space: nowrap;
-      transition: background 0.15s ease, transform 0.12s ease;
-    }
-
-    .at-toggle-add-btn:active { transform: scale(0.95); }
-
-    /* 隱藏式新增抽屜 */
-    .at-add-drawer {
-      display: none;
-      flex-direction: column;
-      gap: 8px;
-      padding: 12px;
-      border-radius: 14px;
-      background: rgba(14, 10, 8, 0.62);
-      border: 1px solid rgba(229, 169, 103, 0.28);
-      margin-bottom: 12px;
-    }
-
-    .at-add-drawer.open { display: flex; }
-
-    .at-add-extra-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
-      font-size: 12px;
-      color: #d6c5b0;
-    }
-
-    .at-date-input {
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(250, 226, 196, 0.22);
-      color: #f6ece0;
-      border-radius: 9px;
-      padding: 6px 10px;
-      font-size: 12px;
-      font-family: inherit;
-    }
-
-    .at-list-meta-bar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
+      border: 1px solid rgba(250, 226, 196, 0.2);
+      background: rgba(18, 12, 8, 0.52);
+      color: #e8d9c7;
       font-size: 11px;
-      color: rgba(235, 218, 198, 0.56);
-      margin-bottom: 8px;
-      padding: 0 2px;
-    }
-
-    /* =========================
-       1) 動漫清單：手繪感打勾列表
-       ========================= */
-    .at-anime-paper {
-      border-radius: 16px;
-      padding: 6px 14px;
-      background: linear-gradient(180deg, rgba(252, 244, 228, 0.065) 0%, rgba(244, 232, 210, 0.04) 100%);
-      border: 1px dashed rgba(242, 218, 184, 0.24);
-      box-shadow: inset 0 1px 0 rgba(255, 248, 234, 0.06);
-    }
-
-    .at-anime-row {
-      display: flex;
-      align-items: center;
-      gap: 9px;
-      padding: 11px 2px;
-      border-bottom: 1px dashed rgba(242, 218, 184, 0.16);
-      transition: opacity 0.18s ease;
-    }
-
-    .at-anime-row:last-child { border-bottom: none; }
-    .at-anime-row.done { opacity: 0.62; }
-
-    .at-fav-btn {
-      width: 24px;
-      height: 24px;
-      border: none;
-      background: transparent;
-      color: rgba(242, 218, 184, 0.3);
-      font-size: 15px;
-      line-height: 1;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      padding: 0;
-      flex-shrink: 0;
-      transition: transform 0.14s ease, color 0.16s ease;
-    }
-
-    .at-fav-btn:active { transform: scale(0.84); }
-    .at-fav-btn.active {
-      color: #f08ca8;
-      text-shadow: 0 0 8px rgba(240, 140, 168, 0.45);
-    }
-
-    /* 手繪感打勾方框 */
-    .at-sketch-check {
-      width: 21px;
-      height: 21px;
-      border: 1.8px solid rgba(245, 226, 196, 0.62);
-      border-radius: 6px 8px 5px 7px / 7px 5px 8px 6px;
-      background: rgba(255, 248, 232, 0.04);
-      color: #1c1510;
-      font-size: 13px;
-      font-weight: 800;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      flex-shrink: 0;
-      padding: 0;
-      transform: rotate(-1.5deg);
-      transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
-    }
-
-    .at-sketch-check:active { transform: scale(0.9) rotate(2deg); }
-    .at-anime-row.done .at-sketch-check {
-      background: #e5b87a;
-      border-color: #e5b87a;
-    }
-
-    .at-anime-title-btn {
-      flex: 1;
-      min-width: 0;
-      border: none;
-      background: transparent;
-      text-align: left;
-      padding: 2px 0;
-      cursor: pointer;
       font-family: inherit;
-      color: #f8efe2;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
     }
 
-    .at-anime-title-text {
-      display: block;
-      font-size: 14.5px;
-      line-height: 1.4;
-      word-break: break-word;
+    .at-chip.active,
+    .at-chip:hover {
+      background: rgba(229, 169, 103, 0.28);
+      border-color: rgba(229, 169, 103, 0.78);
+      color: #fff6e8;
     }
 
-    .at-anime-row.done .at-anime-title-text {
-      text-decoration: line-through;
-      text-decoration-color: rgba(229, 184, 122, 0.7);
-      text-decoration-thickness: 1.6px;
-      color: #c8bca8;
-    }
-
-    .at-anime-sub {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      margin-top: 2px;
-      font-size: 11px;
-      color: rgba(226, 206, 178, 0.62);
-    }
-
-    .at-note-dot {
-      display: inline-block;
-      padding: 0 5px;
-      border-radius: 999px;
-      background: rgba(229, 169, 103, 0.18);
-      color: #f0cfa0;
-      font-size: 10px;
-    }
-
-    /* =========================
-       2) 電影清單：櫃子上的 DVD 盒子展示架
-       ========================= */
-    .at-dvd-shelf-wrap {
+    /* 多層實木 DVD 層板結構 */
+    .at-shelves-stack {
       display: flex;
       flex-direction: column;
       gap: 14px;
     }
 
-    .at-dvd-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 12px 10px;
-      padding: 10px 8px 14px;
-      border-radius: 14px;
-      background: linear-gradient(180deg, rgba(16, 11, 8, 0.45) 0%, rgba(30, 20, 14, 0.55) 100%);
-      border: 1px solid rgba(250, 226, 196, 0.12);
-      border-bottom: 6px solid rgba(72, 48, 30, 0.85);
-      box-shadow: inset 0 -10px 18px rgba(0, 0, 0, 0.35), 0 6px 14px rgba(0, 0, 0, 0.28);
+    .at-shelf-unit {
+      position: relative;
+      border-radius: 8px;
+      overflow: hidden;
+      background-color: #1c120c;
+      background-image:
+        linear-gradient(180deg, rgba(8, 5, 3, 0.72) 0%, rgba(18, 11, 7, 0.38) 38%, rgba(8, 5, 3, 0.62) 100%),
+        url('./bookshelf_wood.jpg');
+      background-size: cover, 280px auto;
+      box-shadow: inset 0 10px 22px rgba(0, 0, 0, 0.72), inset 0 0 0 1px rgba(255, 224, 186, 0.07);
     }
 
+    .at-shelf-bay {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      padding: 14px 12px 6px;
+      min-height: 152px;
+      align-items: end;
+    }
+
+    /* 實木厚層板 */
+    .at-shelf-plank {
+      height: 14px;
+      background-color: #543723;
+      background-image:
+        linear-gradient(180deg, rgba(255, 226, 188, 0.22) 0%, rgba(102, 66, 40, 0.18) 28%, rgba(28, 16, 10, 0.65) 100%),
+        url('./bookshelf_wood.jpg');
+      background-size: cover, 280px auto;
+      border-top: 1px solid rgba(255, 228, 192, 0.22);
+      box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.45), 0 6px 12px rgba(0, 0, 0, 0.55);
+    }
+
+    /* 擺在層板上的單盒 DVD */
     .at-dvd-case {
       position: relative;
       aspect-ratio: 2 / 3;
-      border-radius: 4px 8px 8px 4px;
+      width: 100%;
+      border-radius: 3px 7px 7px 3px;
       overflow: hidden;
       cursor: pointer;
-      border: 1px solid rgba(255, 240, 218, 0.22);
-      background: linear-gradient(135deg, #3a2a21 0%, #1c1410 100%);
+      border: 1px solid rgba(255, 240, 218, 0.24);
+      background: linear-gradient(145deg, #3c2a20 0%, #1b130f 100%);
       box-shadow:
-        -3px 0 0 rgba(20, 14, 10, 0.9),
-        3px 6px 12px rgba(0, 0, 0, 0.46),
-        inset 3px 0 5px rgba(255, 255, 255, 0.14);
+        -3px 0 0 rgba(16, 10, 7, 0.92),
+        0 6px 10px rgba(0, 0, 0, 0.58),
+        inset 3px 0 5px rgba(255, 255, 255, 0.15);
       display: flex;
       flex-direction: column;
       justify-content: flex-end;
-      transition: transform 0.18s ease, box-shadow 0.18s ease;
+      transition: transform 0.16s ease, box-shadow 0.16s ease;
     }
 
-    .at-dvd-case:active { transform: scale(0.95) translateY(1px); }
+    .at-dvd-case:active { transform: translateY(-2px) scale(0.96); }
 
-    /* DVD 塑膠反光膜 + 書脊壓紋 */
+    /* DVD 書脊壓紋與塑膠反光 */
     .at-dvd-case::before {
       content: '';
       position: absolute;
@@ -1139,8 +1221,8 @@
       z-index: 2;
       pointer-events: none;
       background:
-        linear-gradient(90deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.03) 7%, rgba(0,0,0,0.28) 9%, rgba(255,255,255,0) 15%),
-        linear-gradient(125deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0) 38%);
+        linear-gradient(90deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.03) 7%, rgba(0,0,0,0.3) 9%, rgba(255,255,255,0) 16%),
+        linear-gradient(125deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0) 40%);
     }
 
     .at-dvd-cover {
@@ -1160,23 +1242,17 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: 10px 8px 26px;
+      padding: 10px 6px 26px;
       text-align: center;
-      background: linear-gradient(160deg, #432f25 0%, #241914 60%, #17100c 100%);
-      color: rgba(246, 228, 204, 0.85);
-    }
-
-    .at-dvd-placeholder-icon {
-      font-size: 20px;
-      opacity: 0.45;
-      margin-bottom: 6px;
+      background: linear-gradient(160deg, #473227 0%, #241914 60%, #150e0b 100%);
+      color: rgba(246, 228, 204, 0.82);
     }
 
     .at-dvd-caption {
       position: relative;
       z-index: 3;
-      padding: 18px 6px 6px;
-      background: linear-gradient(180deg, rgba(12, 8, 6, 0) 0%, rgba(12, 8, 6, 0.88) 72%);
+      padding: 18px 5px 5px;
+      background: linear-gradient(180deg, rgba(10, 7, 5, 0) 0%, rgba(10, 7, 5, 0.9) 72%);
       color: #faf3e8;
       font-size: 11px;
       font-weight: 600;
@@ -1204,7 +1280,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
     }
 
     .at-dvd-fav {
@@ -1216,8 +1292,8 @@
       height: 22px;
       border-radius: 50%;
       border: none;
-      background: rgba(16, 11, 8, 0.56);
-      color: rgba(255, 240, 224, 0.58);
+      background: rgba(16, 11, 8, 0.58);
+      color: rgba(255, 240, 224, 0.6);
       font-size: 11px;
       display: flex;
       align-items: center;
@@ -1228,87 +1304,386 @@
 
     .at-dvd-fav.active {
       color: #f08ca8;
-      background: rgba(30, 14, 18, 0.78);
+      background: rgba(30, 14, 18, 0.82);
     }
 
-    /* =========================
-       3) 遊戲清單：期限倒數進度卡
-       ========================= */
-    .at-game-list {
+    /* 空層板上的淡淡「＋ 放入 DVD」槽位 */
+    .at-dvd-ghost-slot {
+      aspect-ratio: 2 / 3;
+      width: 100%;
+      border-radius: 6px;
+      border: 1.5px dashed rgba(250, 226, 196, 0.22);
+      background: rgba(255, 244, 228, 0.03);
+      color: rgba(242, 222, 198, 0.52);
+      font-size: 11.5px;
+      font-family: inherit;
       display: flex;
       flex-direction: column;
-      gap: 9px;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      cursor: pointer;
+      transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
     }
 
-    .at-game-card {
+    .at-dvd-ghost-slot:hover {
+      background: rgba(229, 169, 103, 0.1);
+      border-color: rgba(229, 169, 103, 0.5);
+      color: #fae8d0;
+    }
+
+    /* ======================================================
+       展開後的手繪紙條彈窗（動漫橫線紙條 / 遊戲倒數便利貼）
+       ====================================================== */
+    .at-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 58;
+      background: rgba(10, 7, 5, 0.76);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .at-modal-backdrop.open { display: flex; }
+    #atticDetailModal { z-index: 66; }
+
+    .at-paper-sheet {
+      position: relative;
+      width: 100%;
+      max-width: 440px;
+      max-height: 84dvh;
+      display: flex;
+      flex-direction: column;
+      border-radius: 6px 8px 16px 8px;
+      box-shadow: 0 22px 50px rgba(0, 0, 0, 0.62);
+      overflow: hidden;
+      font-family: "Noto Serif TC", "PingFang TC", "Hiragino Sans CNS", "Microsoft JhengHei", sans-serif;
+    }
+
+    .at-paper-sheet.anime-theme {
+      color: #3a2a1e;
+      background-color: #f8f1e1;
+      background-image:
+        linear-gradient(90deg, transparent 30px, rgba(206, 126, 114, 0.25) 30px, rgba(206, 126, 114, 0.25) 31px, transparent 31px),
+        repeating-linear-gradient(180deg, transparent 0px, transparent 33px, rgba(168, 136, 98, 0.22) 33px, rgba(168, 136, 98, 0.22) 34px);
+    }
+
+    .at-paper-sheet.game-theme {
+      color: #3a2918;
+      background-color: #f9ecbe;
+      background-image:
+        repeating-linear-gradient(180deg, transparent 0px, transparent 33px, rgba(166, 126, 62, 0.18) 33px, rgba(166, 126, 62, 0.18) 34px),
+        linear-gradient(180deg, #fcf2cf 0%, #f3df9e 100%);
+    }
+
+    .at-paper-tape {
+      position: absolute;
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 78px;
+      height: 12px;
+      background: rgba(214, 182, 132, 0.6);
+      border-bottom-left-radius: 4px;
+      border-bottom-right-radius: 4px;
+      pointer-events: none;
+    }
+
+    .at-paper-header {
       display: flex;
       align-items: center;
-      gap: 10px;
-      padding: 12px 12px 12px 10px;
-      border-radius: 15px;
-      background: rgba(255, 255, 255, 0.045);
-      border: 1px solid rgba(250, 226, 196, 0.14);
-      border-left: 4px solid #7cc0eb;
-      cursor: pointer;
-      transition: transform 0.14s ease, background 0.16s ease;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 18px 16px 10px 20px;
+      border-bottom: 1.5px dashed rgba(88, 62, 38, 0.26);
+      flex-shrink: 0;
     }
 
-    .at-game-card:active { transform: scale(0.985); }
-    .at-game-card.urgent { border-left-color: #eba86c; background: rgba(235, 168, 108, 0.08); }
-    .at-game-card.overdue { border-left-color: #f07b75; background: rgba(240, 123, 117, 0.08); }
-    .at-game-card.done { border-left-color: #7fd1a8; opacity: 0.68; }
+    .at-paper-title {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: #2f2014;
+    }
 
-    .at-game-main {
+    .at-paper-close {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: 1px solid rgba(74, 52, 34, 0.24);
+      background: rgba(74, 52, 34, 0.08);
+      color: #3a2a1e;
+      font-size: 17px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .at-paper-body {
+      padding: 10px 16px 18px 20px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      flex: 1;
+    }
+
+    .at-paper-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+
+    .at-paper-chip {
+      padding: 4px 9px;
+      border-radius: 999px;
+      border: 1px solid rgba(82, 56, 34, 0.24);
+      background: rgba(255, 255, 255, 0.42);
+      color: #4f3a27;
+      font-size: 11px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+
+    .at-paper-chip.active {
+      background: #4d3523;
+      border-color: #4d3523;
+      color: #fff6e8;
+      font-weight: 600;
+    }
+
+    .at-paper-add-toggle {
+      padding: 4px 11px;
+      border-radius: 999px;
+      border: 1.5px solid #6b4628;
+      background: rgba(107, 70, 40, 0.12);
+      color: #3d2614;
+      font-size: 11.5px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+    }
+
+    .at-paper-add-drawer {
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px 11px;
+      margin-bottom: 12px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.56);
+      border: 1.2px dashed rgba(94, 64, 38, 0.36);
+    }
+
+    .at-paper-add-drawer.open { display: flex; }
+
+    .at-paper-input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(94, 64, 38, 0.28);
+      background: rgba(255, 253, 247, 0.85);
+      color: #2f2014;
+      font-size: 13px;
+      font-family: inherit;
+    }
+
+    .at-paper-input::placeholder { color: rgba(94, 64, 38, 0.48); }
+
+    .at-paper-submit {
+      padding: 6px 14px;
+      border-radius: 8px;
+      border: none;
+      background: #4f3522;
+      color: #fff7ea;
+      font-size: 12px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+    }
+
+    .at-paper-hint {
+      font-size: 11px;
+      color: rgba(74, 52, 34, 0.62);
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    /* 手繪清單列（動漫 & 遊戲共用基礎，紙張深墨風格） */
+    .at-sketch-row {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 9px 2px;
+      border-bottom: 1px dashed rgba(102, 72, 44, 0.22);
+      transition: opacity 0.16s ease;
+    }
+
+    .at-sketch-row:last-child { border-bottom: none; }
+    .at-sketch-row.done { opacity: 0.54; }
+
+    .at-paper-fav {
+      width: 24px;
+      height: 24px;
+      border: none;
+      background: transparent;
+      color: rgba(98, 68, 42, 0.32);
+      font-size: 16px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+      flex-shrink: 0;
+      transition: transform 0.14s ease, color 0.14s ease;
+    }
+
+    .at-paper-fav:active { transform: scale(0.84); }
+    .at-paper-fav.active { color: #d65a7b; }
+
+    .at-paper-check {
+      width: 21px;
+      height: 21px;
+      border: 1.8px solid #593e29;
+      border-radius: 6px 8px 5px 7px / 7px 5px 8px 6px;
+      background: rgba(255, 255, 255, 0.55);
+      color: #fff9ef;
+      font-size: 13px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      padding: 0;
+      transform: rotate(-2deg);
+      transition: background 0.15s ease, transform 0.12s ease;
+    }
+
+    .at-paper-check:active { transform: scale(0.9) rotate(2deg); }
+    .at-sketch-row.done .at-paper-check {
+      background: #593e29;
+      border-color: #593e29;
+    }
+
+    .at-paper-text-btn {
       flex: 1;
       min-width: 0;
+      border: none;
+      background: transparent;
+      text-align: left;
+      padding: 2px 0;
+      cursor: pointer;
+      font-family: inherit;
+      color: #2f2014;
     }
 
-    .at-game-title {
-      font-size: 14px;
+    .at-paper-name {
+      display: block;
+      font-size: 14.5px;
       font-weight: 600;
-      color: #faf3e8;
-      line-height: 1.35;
+      line-height: 1.38;
       word-break: break-word;
     }
 
-    .at-game-card.done .at-game-title {
+    .at-sketch-row.done .at-paper-name {
       text-decoration: line-through;
-      color: #b8c6bd;
+      text-decoration-thickness: 1.8px;
+      text-decoration-color: rgba(94, 64, 38, 0.72);
     }
 
-    .at-game-meta {
+    .at-paper-sub {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 3px;
+      font-size: 11px;
+      color: rgba(74, 52, 34, 0.72);
+    }
+
+    .at-paper-tag {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(94, 64, 38, 0.12);
+      color: #4f3522;
+    }
+
+    .at-paper-tag.urgent,
+    .at-paper-tag.overdue {
+      background: #c64538;
+      color: #fff7f0;
+    }
+
+    .at-paper-tag.soon {
+      background: #d9822b;
+      color: #fff8ee;
+    }
+
+    .at-paper-tag.done {
+      background: #4e8c67;
+      color: #f4fff8;
+    }
+
+    /* ---------- 通用彈窗元素（投影選擇、本月精選、作品詳情） ---------- */
+    .at-tab-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 7px;
+      margin-bottom: 12px;
+    }
+
+    .at-tab-btn {
+      padding: 9px 6px;
+      border-radius: 12px;
+      border: 1px solid rgba(250, 226, 196, 0.14);
+      background: rgba(255, 255, 255, 0.04);
+      color: #dfd0be;
+      font-size: 13px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+
+    .at-tab-btn.active {
+      background: rgba(229, 169, 103, 0.22);
+      border-color: rgba(229, 169, 103, 0.76);
+      color: #fff6e8;
+      font-weight: 600;
+    }
+
+    .at-chip-row {
       display: flex;
       flex-wrap: wrap;
-      align-items: center;
       gap: 6px;
-      margin-top: 4px;
+      margin-top: 8px;
     }
 
-    .at-due-pill {
-      font-size: 10.5px;
-      font-weight: 600;
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-variant-numeric: tabular-nums;
-      background: rgba(124, 192, 235, 0.18);
-      color: #a8d8f8;
+    .at-ai-box {
+      margin-top: 10px;
+      padding: 11px 13px;
+      border-radius: 12px;
+      background: rgba(54, 38, 25, 0.45);
+      border: 1px solid rgba(229, 169, 103, 0.36);
+      font-size: 12.5px;
+      line-height: 1.7;
+      color: #f4e6d5;
+      display: none;
     }
 
-    .at-due-pill.soon { background: rgba(235, 168, 108, 0.22); color: #f6c999; }
-    .at-due-pill.urgent { background: rgba(235, 140, 82, 0.28); color: #ffd4ad; }
-    .at-due-pill.overdue { background: rgba(240, 123, 117, 0.26); color: #ffb9b5; }
-    .at-due-pill.done { background: rgba(127, 209, 168, 0.2); color: #a7e6c5; }
+    .at-ai-box.show { display: block; }
 
-    .at-game-note-preview {
-      font-size: 11.5px;
-      color: #c2b29f;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      max-width: 180px;
-    }
-
-    /* 通用小按鈕 */
     .at-mini-btn {
       padding: 5px 10px;
       border-radius: 9px;
@@ -1331,7 +1706,16 @@
       color: #f3b2a8;
     }
 
-    /* 作品詳情彈窗 */
+    .at-date-input {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(250, 226, 196, 0.22);
+      color: #f6ece0;
+      border-radius: 9px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-family: inherit;
+    }
+
     .at-detail-hero {
       display: flex;
       gap: 14px;
@@ -1345,7 +1729,7 @@
       border-radius: 8px;
       overflow: hidden;
       flex-shrink: 0;
-      border: 1px solid rgba(250, 226, 196, 0.22);
+      border: 1px solid rgba(250, 226, 196, 0.24);
       background: rgba(255, 255, 255, 0.05);
       display: flex;
       flex-direction: column;
@@ -1354,7 +1738,7 @@
       text-align: center;
       font-size: 11px;
       color: #cbbba7;
-      position: relative;
+      line-height: 1.5;
     }
 
     .at-detail-cover-box img {
@@ -1373,17 +1757,38 @@
       color: #f4e5d2;
       margin-bottom: 12px;
     }
+
+    .at-due-pill {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(124, 192, 235, 0.18);
+      color: #a8d8f8;
+    }
+
+    .at-due-pill.soon { background: rgba(235, 168, 108, 0.22); color: #f6c999; }
+    .at-due-pill.urgent { background: rgba(235, 140, 82, 0.28); color: #ffd4ad; }
+    .at-due-pill.overdue { background: rgba(240, 123, 117, 0.26); color: #ffb9b5; }
+    .at-due-pill.done { background: rgba(127, 209, 168, 0.2); color: #a7e6c5; }
   `;
   document.head.appendChild(styleEl);
 
   /* =========================
      3. 建立獨立 DOM
      ========================= */
-  document.getElementById('atticSceneOverlay')?.remove();
-  document.getElementById('atticScreenOverlay')?.remove();
-  document.getElementById('atticPromptModal')?.remove();
-  document.getElementById('atticListModal')?.remove();
-  document.getElementById('atticDetailModal')?.remove();
+  [
+    'atticSceneOverlay',
+    'atticScreenOverlay',
+    'atticCabinetOverlay',
+    'atticPromptModal',
+    'atticMonthlyModal',
+    'atticAnimeNoteModal',
+    'atticGameNoteModal',
+    'atticDetailModal',
+    'atticListModal'
+  ].forEach((id) => document.getElementById(id)?.remove());
 
   // 3.1 閣樓主場景
   const atticOverlay = document.createElement('div');
@@ -1408,9 +1813,9 @@
         <div class="at-atmo-layer at-lamp-glow" id="atLampGlow"></div>
 
         <button class="at-hotspot" type="button" id="atBtnShelf"
-          style="left: 3%; top: 47%; width: 36%; height: 13%;" aria-label="片單與遊戲清單">
+          style="left: 3%; top: 47%; width: 36%; height: 13%;" aria-label="影音展示櫃">
           <span class="at-dot"></span>
-          <span class="at-label">清單書櫃</span>
+          <span class="at-label">影音櫃</span>
         </button>
 
         <button class="at-lamp-btn" type="button" id="atLampBtn" aria-label="開關閣樓暖燈與串燈">
@@ -1505,7 +1910,83 @@
     </div>
   `;
 
-  // 3.3 活動選擇彈窗
+  // 3.3 全螢幕胡桃木 DVD 展示櫃（整合本月精選小卡 + 動漫紙條 + 遊戲倒數便利貼 + 電影層板）
+  const cabinetOverlay = document.createElement('div');
+  cabinetOverlay.id = 'atticCabinetOverlay';
+  cabinetOverlay.className = 'at-cab-overlay';
+  cabinetOverlay.innerHTML = `
+    <div class="at-cab-glow"></div>
+    <div class="at-cab-header">
+      <button class="at-cab-btn" type="button" id="atCabCloseBtn">‹ 回閣樓</button>
+      <div class="at-cab-title">閣樓影音櫃</div>
+      <div class="at-cab-header-actions">
+        <button class="at-cab-btn" type="button" id="atCabBackupToggle">備份</button>
+        <button class="at-cab-btn primary" type="button" id="atCabAddMovieToggle">＋ 放 DVD</button>
+      </div>
+    </div>
+
+    <div class="at-cab-scroll">
+      <div class="at-cab-inner">
+        <!-- 隱藏式：新增電影 DVD 抽屜 -->
+        <div class="at-cab-drawer" id="atCabAddMovieDrawer">
+          <div style="font-size:12.5px; color:#f0cfa0; font-weight:600;">放入一張新的電影 DVD</div>
+          <input class="input" id="atNewMovieTitle" type="text" placeholder="輸入電影名稱..." />
+          <input class="input" id="atNewMovieNote" type="text" placeholder="評價或想一起看的備註（選填）" style="font-size:12.5px; padding:8px 11px;" />
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:12px; color:#d8c6b0;">
+            <span>DVD 海報封面（選填）</span>
+            <label class="at-mini-btn" style="cursor:pointer;">
+              <span id="atDraftCoverLabel">選擇照片</span>
+              <input type="file" id="atDraftCoverInput" accept="image/*" hidden />
+            </label>
+          </div>
+          <div class="row-actions" style="justify-content:flex-end; margin-top:2px;">
+            <button class="at-mini-btn" type="button" id="atCancelAddMovieBtn">收起</button>
+            <button class="btn primary" type="button" id="atBtnAddMovie" style="padding:7px 14px; font-size:12.5px;">放上櫃子</button>
+          </div>
+        </div>
+
+        <!-- 隱藏式：備份抽屜 -->
+        <div class="at-cab-drawer" id="atCabBackupDrawer">
+          <div style="font-size:12px; color:#dfd0be;">動漫、電影、遊戲文字與本月精選皆會自動存檔，也可手動打包留一份 JSON 備份（電影海報原圖留在本機）。</div>
+          <div class="row-actions" style="justify-content:flex-end; gap:8px;">
+            <button class="at-mini-btn primary" type="button" id="atBtnExportLists">打包匯出</button>
+            <label class="at-mini-btn" style="cursor:pointer;">
+              匯入還原
+              <input type="file" id="atInputImportLists" accept=".json,application/json" hidden />
+            </label>
+          </div>
+        </div>
+
+        <!-- 實木展示櫃本體 -->
+        <div class="at-wood-cabinet">
+          <!-- 櫃頂釘著的推薦卡 + 兩張實體便條紙 -->
+          <div class="at-pin-section">
+            <button class="at-pinned-pick" type="button" id="atPinnedPickCard"></button>
+
+            <div class="at-sticky-pair">
+              <button class="at-sticky-note at-sticky-anime" type="button" id="atStickyAnimeBtn"></button>
+              <button class="at-sticky-note at-sticky-game" type="button" id="atStickyGameBtn"></button>
+            </div>
+          </div>
+
+          <!-- DVD 展示層板區 -->
+          <div class="at-dvd-bar">
+            <span class="at-dvd-bar-title" id="atDvdBarTitle">電影 DVD 收藏</span>
+            <div class="at-filter-pills" id="atMovieFilterRow">
+              <button class="at-chip active" type="button" data-mfilter="all">全部</button>
+              <button class="at-chip" type="button" data-mfilter="fav">♥ 最愛</button>
+              <button class="at-chip" type="button" data-mfilter="todo">未看</button>
+              <button class="at-chip" type="button" data-mfilter="done">已看</button>
+            </div>
+          </div>
+
+          <div class="at-shelves-stack" id="atDvdShelves"></div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // 3.4 點投影幕時的活動選擇彈窗
   const promptModal = document.createElement('div');
   promptModal.id = 'atticPromptModal';
   promptModal.className = 'at-modal-backdrop';
@@ -1530,7 +2011,7 @@
 
         <div class="row-actions" style="margin-bottom:10px;">
           <button class="btn" type="button" id="atBtnAiPick" style="font-size:12.5px;">✨ 讓晏聿幫我挑一部</button>
-          <button class="btn" type="button" id="atBtnOpenListFromPrompt" style="font-size:12.5px;">打開清單書櫃</button>
+          <button class="btn" type="button" id="atBtnOpenListFromPrompt" style="font-size:12.5px;">打開影音櫃</button>
         </div>
         <div class="at-ai-box" id="atPromptAiBox"></div>
 
@@ -1548,78 +2029,107 @@
     </div>
   `;
 
-  // 3.4 閣樓清單書櫃彈窗（隱藏式新增＋三大專屬視圖）
-  const listModal = document.createElement('div');
-  listModal.id = 'atticListModal';
-  listModal.className = 'at-modal-backdrop';
-  listModal.innerHTML = `
-    <div class="modal-card wide">
+  // 3.5 晏聿的本月精選展開彈窗
+  const monthlyModal = document.createElement('div');
+  monthlyModal.id = 'atticMonthlyModal';
+  monthlyModal.className = 'at-modal-backdrop';
+  monthlyModal.innerHTML = `
+    <div class="modal-card">
       <div class="modal-header">
-        <h2 class="modal-title">閣樓片單與遊戲清單</h2>
-        <button class="close-btn" type="button" id="atListClose">×</button>
+        <h2 class="modal-title" id="atMonthlyModalTitle">晏聿的本月精選</h2>
+        <button class="close-btn" type="button" id="atMonthlyModalClose">×</button>
       </div>
-      <div class="modal-body">
-        <div class="at-monthly-card" id="atMonthlyCard"></div>
+      <div class="modal-body" id="atMonthlyModalBody"></div>
+    </div>
+  `;
 
-        <div class="at-tab-row" id="atListTabs">
-          <button class="at-tab-btn active" type="button" data-list-tab="anime">動漫清單</button>
-          <button class="at-tab-btn" type="button" data-list-tab="movie">電影 DVD</button>
-          <button class="at-tab-btn" type="button" data-list-tab="game">遊戲期限</button>
+  // 3.6 展開後的「動漫手繪紙條」彈窗
+  const animeNoteModal = document.createElement('div');
+  animeNoteModal.id = 'atticAnimeNoteModal';
+  animeNoteModal.className = 'at-modal-backdrop';
+  animeNoteModal.innerHTML = `
+    <div class="at-paper-sheet anime-theme">
+      <div class="at-paper-tape"></div>
+      <div class="at-paper-header">
+        <h3 class="at-paper-title">✎ 動漫追番清單</h3>
+        <button class="at-paper-close" type="button" id="atAnimeNoteClose">×</button>
+      </div>
+      <div class="at-paper-body">
+        <div class="at-paper-toolbar">
+          <div class="at-filter-pills" id="atAnimeFilterRow">
+            <button class="at-paper-chip active" type="button" data-afilter="all">全部</button>
+            <button class="at-paper-chip" type="button" data-afilter="fav">♥ 最愛</button>
+            <button class="at-paper-chip" type="button" data-afilter="todo">未看</button>
+            <button class="at-paper-chip" type="button" data-afilter="done">已打勾</button>
+          </div>
+          <button class="at-paper-add-toggle" type="button" id="atAnimeAddToggle">＋ 寫上新番</button>
         </div>
 
-        <div class="at-toolbar-row">
-          <div class="at-filter-pills" id="atFilterRow">
-            <button class="at-chip active" type="button" data-filter="all">全部</button>
-            <button class="at-chip" type="button" data-filter="fav">♥ 最愛</button>
-            <button class="at-chip" type="button" data-filter="todo">未完成</button>
-            <button class="at-chip" type="button" data-filter="done">已打勾</button>
-          </div>
-          <button class="at-toggle-add-btn" type="button" id="atToggleAddBtn">＋ 新增</button>
-        </div>
-
-        <!-- 隱藏式新增抽屜 -->
-        <div class="at-add-drawer" id="atAddDrawer">
-          <input class="input" id="atNewItemTitle" type="text" placeholder="輸入作品名稱..." />
-          <input class="input" id="atNewItemNote" type="text" placeholder="評價或備註（選填）" style="font-size:12.5px; padding:8px 11px;" />
-          <div class="at-add-extra-row" id="atAddMovieRow" style="display:none;">
-            <span>封面海報（選填）</span>
-            <label class="at-mini-btn" style="cursor:pointer;">
-              <span id="atDraftCoverLabel">選擇照片</span>
-              <input type="file" id="atDraftCoverInput" accept="image/*" hidden />
-            </label>
-          </div>
-          <div class="at-add-extra-row" id="atAddGameRow" style="display:none;">
-            <label for="atNewItemDue">目標看完日期（選填）</label>
-            <input class="at-date-input" id="atNewItemDue" type="date" />
-          </div>
-          <div class="row-actions" style="justify-content:flex-end; margin-top:2px;">
-            <button class="at-mini-btn" type="button" id="atCancelAddBtn">收起</button>
-            <button class="btn primary" type="button" id="atBtnAddItem" style="padding:7px 14px; font-size:12.5px;">加入清單</button>
+        <div class="at-paper-add-drawer" id="atAnimeAddDrawer">
+          <input class="at-paper-input" id="atNewAnimeTitle" type="text" placeholder="輸入動漫名稱..." />
+          <input class="at-paper-input" id="atNewAnimeNote" type="text" placeholder="進度或短評（選填，如看到第 6 集）" />
+          <div style="display:flex; justify-content:flex-end; gap:8px;">
+            <button class="at-paper-chip" type="button" id="atAnimeAddCancel">收起</button>
+            <button class="at-paper-submit" type="button" id="atAnimeAddSubmit">寫上去</button>
           </div>
         </div>
 
-        <div class="at-list-meta-bar">
-          <span id="atListViewHint">點字看評價 · 左邊愛心收藏</span>
-          <span id="atListCountText"></span>
+        <div class="at-paper-hint">
+          <span>♥ 收藏 · 點框打勾 · 點字看我們評價</span>
+          <span id="atAnimeCountText"></span>
         </div>
 
-        <div id="atListContainer"></div>
-
-        <div class="at-backup-bar" style="margin-top:16px; padding-top:12px; border-top:1px solid rgba(250,226,196,0.12); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
-          <span class="hint-text" style="margin:0; font-size:11px;">文字自動存檔（封面圖存本機）</span>
-          <div class="row-actions" style="gap:6px;">
-            <button class="at-mini-btn primary" type="button" id="atBtnExportLists">打包匯出</button>
-            <label class="at-mini-btn" style="cursor:pointer;">
-              匯入還原
-              <input type="file" id="atInputImportLists" accept=".json,application/json" hidden />
-            </label>
-          </div>
-        </div>
+        <div id="atAnimeNoteList"></div>
       </div>
     </div>
   `;
 
-  // 3.5 作品詳情彈窗（點動漫字、DVD 盒、或遊戲卡開啟）
+  // 3.7 展開後的「遊戲期限倒數便利貼」彈窗
+  const gameNoteModal = document.createElement('div');
+  gameNoteModal.id = 'atticGameNoteModal';
+  gameNoteModal.className = 'at-modal-backdrop';
+  gameNoteModal.innerHTML = `
+    <div class="at-paper-sheet game-theme">
+      <div class="at-paper-tape"></div>
+      <div class="at-paper-header">
+        <h3 class="at-paper-title">⏳ 遊戲劇情期限便條</h3>
+        <button class="at-paper-close" type="button" id="atGameNoteClose">×</button>
+      </div>
+      <div class="at-paper-body">
+        <div class="at-paper-toolbar">
+          <div class="at-filter-pills" id="atGameFilterRow">
+            <button class="at-paper-chip active" type="button" data-gfilter="all">全部</button>
+            <button class="at-paper-chip" type="button" data-gfilter="fav">♥ 最愛</button>
+            <button class="at-paper-chip" type="button" data-gfilter="todo">未完成</button>
+            <button class="at-paper-chip" type="button" data-gfilter="done">已破關</button>
+          </div>
+          <button class="at-paper-add-toggle" type="button" id="atGameAddToggle">＋ 記一款</button>
+        </div>
+
+        <div class="at-paper-add-drawer" id="atGameAddDrawer">
+          <input class="at-paper-input" id="atNewGameTitle" type="text" placeholder="輸入遊戲名稱..." />
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; color:#4f3522;">
+            <label for="atNewGameDue">目標看完劇情日期</label>
+            <input class="at-paper-input" id="atNewGameDue" type="date" style="width:auto; padding:5px 8px; font-size:12px;" />
+          </div>
+          <input class="at-paper-input" id="atNewGameNote" type="text" placeholder="備註或評價（選填，如活動期限／主線第幾章）" />
+          <div style="display:flex; justify-content:flex-end; gap:8px;">
+            <button class="at-paper-chip" type="button" id="atGameAddCancel">收起</button>
+            <button class="at-paper-submit" type="button" id="atGameAddSubmit">記下來</button>
+          </div>
+        </div>
+
+        <div class="at-paper-hint">
+          <span>依目標日期由近到遠排序 · 點字看評價</span>
+          <span id="atGameCountText"></span>
+        </div>
+
+        <div id="atGameNoteList"></div>
+      </div>
+    </div>
+  `;
+
+  // 3.8 作品詳情彈窗（點動漫字、DVD 盒、或遊戲名開啟）
   const detailModal = document.createElement('div');
   detailModal.id = 'atticDetailModal';
   detailModal.className = 'at-modal-backdrop';
@@ -1635,8 +2145,11 @@
 
   document.body.appendChild(atticOverlay);
   document.body.appendChild(screenOverlay);
+  document.body.appendChild(cabinetOverlay);
   document.body.appendChild(promptModal);
-  document.body.appendChild(listModal);
+  document.body.appendChild(monthlyModal);
+  document.body.appendChild(animeNoteModal);
+  document.body.appendChild(gameNoteModal);
   document.body.appendChild(detailModal);
 
   /* =========================
@@ -1704,29 +2217,45 @@
   const atPromptAiBox = document.getElementById('atPromptAiBox');
   const atBtnAiPick = document.getElementById('atBtnAiPick');
 
-  const atMonthlyCard = document.getElementById('atMonthlyCard');
-  const atAddDrawer = document.getElementById('atAddDrawer');
-  const atToggleAddBtn = document.getElementById('atToggleAddBtn');
-  const atNewItemTitle = document.getElementById('atNewItemTitle');
-  const atNewItemNote = document.getElementById('atNewItemNote');
-  const atNewItemDue = document.getElementById('atNewItemDue');
-  const atAddMovieRow = document.getElementById('atAddMovieRow');
-  const atAddGameRow = document.getElementById('atAddGameRow');
+  // 影音櫃 DOM
+  const atCabAddMovieDrawer = document.getElementById('atCabAddMovieDrawer');
+  const atCabBackupDrawer = document.getElementById('atCabBackupDrawer');
+  const atNewMovieTitle = document.getElementById('atNewMovieTitle');
+  const atNewMovieNote = document.getElementById('atNewMovieNote');
   const atDraftCoverInput = document.getElementById('atDraftCoverInput');
   const atDraftCoverLabel = document.getElementById('atDraftCoverLabel');
-  const atListViewHint = document.getElementById('atListViewHint');
-  const atListContainer = document.getElementById('atListContainer');
-  const atListCountText = document.getElementById('atListCountText');
+  const atPinnedPickCard = document.getElementById('atPinnedPickCard');
+  const atStickyAnimeBtn = document.getElementById('atStickyAnimeBtn');
+  const atStickyGameBtn = document.getElementById('atStickyGameBtn');
+  const atDvdBarTitle = document.getElementById('atDvdBarTitle');
+  const atDvdShelves = document.getElementById('atDvdShelves');
+
+  // 展開紙條 DOM
+  const atMonthlyModalTitle = document.getElementById('atMonthlyModalTitle');
+  const atMonthlyModalBody = document.getElementById('atMonthlyModalBody');
+  const atAnimeAddDrawer = document.getElementById('atAnimeAddDrawer');
+  const atNewAnimeTitle = document.getElementById('atNewAnimeTitle');
+  const atNewAnimeNote = document.getElementById('atNewAnimeNote');
+  const atAnimeCountText = document.getElementById('atAnimeCountText');
+  const atAnimeNoteList = document.getElementById('atAnimeNoteList');
+
+  const atGameAddDrawer = document.getElementById('atGameAddDrawer');
+  const atNewGameTitle = document.getElementById('atNewGameTitle');
+  const atNewGameDue = document.getElementById('atNewGameDue');
+  const atNewGameNote = document.getElementById('atNewGameNote');
+  const atGameCountText = document.getElementById('atGameCountText');
+  const atGameNoteList = document.getElementById('atGameNoteList');
 
   const atDetailHeading = document.getElementById('atDetailHeading');
   const atDetailBody = document.getElementById('atDetailBody');
 
   let isAtticOpen = false;
   let isScreenOpen = false;
+  let isCabinetOpen = false;
   let promptMode = runtime.mode || 'anime';
-  let activeListTab = 'anime';
-  let activeListFilter = 'all';
-  let isAddOpen = false;
+  let movieFilter = 'all';
+  let animeFilter = 'all';
+  let gameFilter = 'all';
   let draftCoverFile = null;
   let bgObjectUrl = null;
   let screenBgObjectUrl = null;
@@ -1908,7 +2437,10 @@
     closeScreenViewOnly();
     closePromptModal();
     closeDetailModal();
-    closeListModal();
+    closeMonthlyModal();
+    closeAnimeNoteModal();
+    closeGameNoteModal();
+    closeCabinetOverlay();
     isAtticOpen = false;
     atticOverlay.classList.remove('open');
     app.emit('attic:leave', { inAttic: false });
@@ -2025,7 +2557,7 @@
         btn.addEventListener('click', () => { atTitleInput.value = btn.dataset.pickTitle; });
       });
     } else {
-      atQuickListChips.innerHTML = `<span class="hint-text" style="margin:0;">（左邊清單書櫃還沒有待看的${meta.label.slice(1)}，也可以直接打字輸入）</span>`;
+      atQuickListChips.innerHTML = `<span class="hint-text" style="margin:0;">（影音櫃裡還沒有待看的${meta.label.slice(1)}，也可以直接打字輸入）</span>`;
     }
   }
 
@@ -2101,76 +2633,342 @@
   }
 
   /* =========================
-     10. 左邊書櫃清單（手繪動漫列表 + DVD 電影展示架 + 遊戲倒數卡）
+     10. 影音櫃資料操作與排序
      ========================= */
-  function setAddDrawerOpen(open) {
-    isAddOpen = Boolean(open);
-    atAddDrawer.classList.toggle('open', isAddOpen);
-    atToggleAddBtn.textContent = isAddOpen ? '收起' : '＋ 新增';
-    if (isAddOpen) {
-      atNewItemTitle.focus();
-    } else {
-      draftCoverFile = null;
-      atDraftCoverLabel.textContent = '選擇照片';
-      atDraftCoverInput.value = '';
+  function sortItems(category, list) {
+    return list.slice().sort((a, b) => {
+      const doneDiff = Number(Boolean(a.done)) - Number(Boolean(b.done));
+      if (doneDiff !== 0) return doneDiff;
+
+      if (category === 'game') {
+        const aDue = a.dueDate || '9999-99-99';
+        const bDue = b.dueDate || '9999-99-99';
+        if (aDue !== bDue) return aDue.localeCompare(bDue);
+      }
+
+      const favDiff = Number(Boolean(b.favorite)) - Number(Boolean(a.favorite));
+      if (favDiff !== 0) return favDiff;
+
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+  }
+
+  function filterItems(list, filterMode) {
+    return list.filter((item) => {
+      if (filterMode === 'fav') return Boolean(item.favorite);
+      if (filterMode === 'todo') return !item.done;
+      if (filterMode === 'done') return Boolean(item.done);
+      return true;
+    });
+  }
+
+  async function addListItem(category, title, note = '', dueDate = '', coverFile = null) {
+    const clean = String(title || '').trim();
+    if (!clean) {
+      app.showToast('先輸入作品名稱再加入喔');
+      return false;
     }
+    const cat = MODE_META[category] ? category : 'anime';
+    const id = `at_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const item = {
+      id,
+      title: clean,
+      note: String(note || '').trim(),
+      dueDate: cat === 'game' ? String(dueDate || '').trim() : '',
+      favorite: false,
+      done: false,
+      doneAt: 0,
+      hasCover: false,
+      yanyuNote: '',
+      createdAt: Date.now()
+    };
+
+    if (cat === 'movie' && coverFile) {
+      try {
+        await saveMovieCoverBlob(id, coverFile);
+        item.hasCover = true;
+      } catch {
+        app.showToast('封面儲存失敗，先幫你放上電影');
+      }
+    }
+
+    listsData[cat] = [item, ...(listsData[cat] || [])];
+    saveLists(listsData);
+    refreshAllCabinetViews();
+    app.showToast(`已收進${MODE_META[cat].label.slice(1)}：《${clean}》`);
+    return true;
   }
 
-  function openListModal(tab = '') {
-    if (MODE_META[tab]) activeListTab = tab;
-    renderMonthlyPickCard();
-    renderListModal();
-    listModal.classList.add('open');
+  /* =========================
+     11. 胡桃木 DVD 展示櫃渲染（本月精選卡 + 動漫紙條 + 遊戲倒數便利貼 + DVD 層板）
+     ========================= */
+  function openCabinetOverlay(openTab = '') {
+    listsData = loadLists();
+    monthlyPicks = loadMonthlyPicks();
+    isCabinetOpen = true;
+    cabinetOverlay.classList.add('open');
+    refreshAllCabinetViews();
+
+    if (openTab === 'anime') openAnimeNoteModal();
+    else if (openTab === 'game') openGameNoteModal();
   }
 
-  function closeListModal() {
-    setAddDrawerOpen(false);
-    listModal.classList.remove('open');
+  function closeCabinetOverlay() {
+    isCabinetOpen = false;
+    atCabAddMovieDrawer.classList.remove('open');
+    atCabBackupDrawer.classList.remove('open');
+    draftCoverFile = null;
+    atDraftCoverLabel.textContent = '選擇照片';
+    atDraftCoverInput.value = '';
+    cabinetOverlay.classList.remove('open');
   }
 
-  function renderMonthlyPickCard() {
+  function refreshAllCabinetViews() {
+    renderPinnedPickCard();
+    renderAnimeStickyPreview();
+    renderGameStickyPreview();
+    renderDvdShelves();
+    if (animeNoteModal.classList.contains('open')) renderAnimeNoteList();
+    if (gameNoteModal.classList.contains('open')) renderGameNoteList();
+    if (monthlyModal.classList.contains('open')) renderMonthlyModalBody();
+  }
+
+  // 11.1 釘在櫃頂的「晏聿的本月精選」推薦小卡
+  function renderPinnedPickCard() {
     const monthKey = getCurrentMonthKey();
     const label = formatMonthLabel(monthKey);
     const pick = monthlyPicks[monthKey];
 
     if (!pick) {
-      atMonthlyCard.innerHTML = `
-        <div class="at-monthly-head">
-          <span class="at-monthly-badge">✦ 晏聿的本月精選 · ${escapeHtml(label)}</span>
-          <button class="at-mini-btn primary" type="button" id="atBtnGenMonthly">讓晏聿選一部</button>
+      atPinnedPickCard.innerHTML = `
+        <div class="at-pick-top-row">
+          <span class="at-pick-badge">✦ 晏聿的本月精選 · ${escapeHtml(label)}</span>
+          <span class="at-pick-action-hint">點此請他挑選 ›</span>
         </div>
-        <div class="hint-text" style="margin:0; font-size:11.5px;">按一下右上角，他會依季節與清單幫你挑一部專屬作品。</div>
+        <div class="at-pick-title-line" style="font-weight:500; color:#e5d3bc;">這個月還沒讓晏聿挑專屬推薦</div>
+        <div class="at-pick-excerpt">點開就能依這個月的氛圍與你的清單挑一部動漫、電影或遊戲。</div>
       `;
-      atMonthlyCard.querySelector('#atBtnGenMonthly').addEventListener('click', generateMonthlyPick);
+      return;
+    }
+
+    const catMeta = MODE_META[pick.category] || MODE_META.movie;
+    atPinnedPickCard.innerHTML = `
+      <div class="at-pick-top-row">
+        <span class="at-pick-badge">✦ 晏聿的本月精選 · ${escapeHtml(label)}（${catMeta.label.slice(1)}）</span>
+        <span class="at-pick-action-hint">展開推薦 ›</span>
+      </div>
+      <div class="at-pick-title-line">《${escapeHtml(pick.title)}》</div>
+      <div class="at-pick-excerpt">「${escapeHtml(pick.reason)}」</div>
+    `;
+  }
+
+  // 11.2 貼在櫃子左邊的「動漫追番紙條」預覽
+  function renderAnimeStickyPreview() {
+    const all = sortItems('anime', listsData.anime || []);
+    const todos = all.filter((x) => !x.done);
+    const preview = (todos.length ? todos : all).slice(0, 3);
+
+    atStickyAnimeBtn.innerHTML = `
+      <div class="at-sticky-head">
+        <span>✎ 動漫紙條</span>
+        <span class="at-sticky-count">${todos.length ? `剩 ${todos.length} 部` : `${all.length} 部`}</span>
+      </div>
+      ${preview.length ? `
+        <div class="at-sticky-lines">
+          ${preview.map((it) => `
+            <div class="at-sticky-line">
+              <span class="at-sticky-name">${it.done ? '✓' : '□'} ${it.favorite ? '♥ ' : ''}${escapeHtml(it.title)}</span>
+            </div>
+          `).join('')}
+        </div>
+      ` : '<div class="at-sticky-empty">點開這張紙條，寫下想追的番吧</div>'}
+    `;
+  }
+
+  // 11.3 貼在櫃子右邊的「遊戲期限倒數便利貼」預覽（直接寫出快到期遊戲名稱）
+  function renderGameStickyPreview() {
+    const all = sortItems('game', listsData.game || []);
+    const todos = all.filter((x) => !x.done);
+    const withDue = todos.filter((x) => Boolean(x.dueDate));
+    const display = (withDue.length ? withDue : todos).slice(0, 3);
+
+    const hasUrgent = withDue.some((x) => {
+      const info = getDeadlineInfo(x.dueDate, false);
+      return info && info.diffDays <= 3;
+    });
+    atStickyGameBtn.classList.toggle('has-urgent', hasUrgent);
+
+    atStickyGameBtn.innerHTML = `
+      <div class="at-sticky-head">
+        <span>⏳ 遊戲期限</span>
+        <span class="at-sticky-count">${todos.length ? `${todos.length} 款` : '已清空'}</span>
+      </div>
+      ${display.length ? `
+        <div class="at-sticky-lines">
+          ${display.map((it) => {
+            const info = getDeadlineInfo(it.dueDate, it.done);
+            return `
+              <div class="at-sticky-line">
+                <span class="at-sticky-name">${escapeHtml(it.title)}</span>
+                ${info ? `<span class="at-sticky-due-tag ${info.cls}">${escapeHtml(info.short)}</span>` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      ` : '<div class="at-sticky-empty">點開記下要破關或看劇情的遊戲期限</div>'}
+    `;
+  }
+
+  // 11.4 胡桃木多層 DVD 展示層板（每層 3 盒，保底 3 層自動延伸）
+  function renderDvdShelves() {
+    const raw = listsData.movie || [];
+    const doneCount = raw.filter((x) => x.done).length;
+    atDvdBarTitle.textContent = `電影 DVD 收藏 · ${raw.length} 片（已看 ${doneCount}）`;
+
+    cabinetOverlay.querySelectorAll('[data-mfilter]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.mfilter === movieFilter);
+    });
+
+    const filtered = sortItems('movie', filterItems(raw, movieFilter));
+    const perRow = 3;
+    const showGhostSlot = movieFilter === 'all';
+    const totalSlots = filtered.length + (showGhostSlot ? 1 : 0);
+    const rowCount = Math.max(3, Math.ceil(totalSlots / perRow));
+
+    atDvdShelves.innerHTML = '';
+
+    for (let r = 0; r < rowCount; r++) {
+      const unit = document.createElement('div');
+      unit.className = 'at-shelf-unit';
+
+      const bay = document.createElement('div');
+      bay.className = 'at-shelf-bay';
+
+      const slice = filtered.slice(r * perRow, (r + 1) * perRow);
+      slice.forEach((item) => {
+        const box = document.createElement('div');
+        box.className = 'at-dvd-case';
+        box.innerHTML = `
+          <div class="at-dvd-placeholder" data-cover-slot="${item.id}">
+            <span style="font-size:20px; opacity:0.45;">💿</span>
+          </div>
+          ${item.done ? '<span class="at-dvd-badge-done">✓</span>' : ''}
+          <button class="at-dvd-fav${item.favorite ? ' active' : ''}" type="button" aria-label="最愛">${item.favorite ? '♥' : '♡'}</button>
+          <div class="at-dvd-caption">${escapeHtml(item.title)}</div>
+        `;
+
+        box.querySelector('.at-dvd-fav').addEventListener('click', (e) => {
+          e.stopPropagation();
+          item.favorite = !item.favorite;
+          saveLists(listsData);
+          refreshAllCabinetViews();
+        });
+
+        box.addEventListener('click', () => {
+          openDetailModal('movie', item.id);
+        });
+
+        bay.appendChild(box);
+
+        ensureMovieCoverUrl(item.id).then((url) => {
+          if (!url || !box.isConnected) return;
+          const slot = box.querySelector('[data-cover-slot]');
+          if (slot) {
+            const img = document.createElement('img');
+            img.className = 'at-dvd-cover';
+            img.src = url;
+            img.alt = item.title;
+            slot.replaceWith(img);
+          }
+        });
+      });
+
+      // 在最後一盒旁邊放一格淡淡的「＋ 放 DVD」槽位
+      if (showGhostSlot) {
+        const ghostIndex = filtered.length;
+        const ghostRow = Math.floor(ghostIndex / perRow);
+        if (r === ghostRow) {
+          const ghost = document.createElement('button');
+          ghost.type = 'button';
+          ghost.className = 'at-dvd-ghost-slot';
+          ghost.innerHTML = '<span style="font-size:20px; line-height:1;">＋</span><span>放 DVD</span>';
+          ghost.addEventListener('click', () => {
+            atCabBackupDrawer.classList.remove('open');
+            atCabAddMovieDrawer.classList.add('open');
+            cabinetOverlay.querySelector('.at-cab-scroll')?.scrollTo({ top: 0, behavior: 'smooth' });
+            atNewMovieTitle.focus();
+          });
+          bay.appendChild(ghost);
+        }
+      }
+
+      const plank = document.createElement('div');
+      plank.className = 'at-shelf-plank';
+
+      unit.appendChild(bay);
+      unit.appendChild(plank);
+      atDvdShelves.appendChild(unit);
+    }
+  }
+
+  /* =========================
+     12. 晏聿本月精選彈窗
+     ========================= */
+  function openMonthlyModal() {
+    renderMonthlyModalBody();
+    monthlyModal.classList.add('open');
+  }
+
+  function closeMonthlyModal() {
+    monthlyModal.classList.remove('open');
+  }
+
+  function renderMonthlyModalBody() {
+    const monthKey = getCurrentMonthKey();
+    const label = formatMonthLabel(monthKey);
+    const pick = monthlyPicks[monthKey];
+    atMonthlyModalTitle.textContent = `✦ 晏聿的本月精選 · ${label}`;
+
+    if (!pick) {
+      atMonthlyModalBody.innerHTML = `
+        <p style="font-size:13.5px; line-height:1.75; color:#dfd0be; margin:0 0 16px;">
+          這個月還沒讓晏聿挑一部專屬作品。按下面按鈕，他會依季節氛圍和你們閣樓的清單，幫你選一部適合一起看或玩的動漫、電影或遊戲。
+        </p>
+        <div class="row-actions" style="justify-content:flex-end;">
+          <button class="btn primary" type="button" id="atBtnGenMonthly">讓晏聿選一部</button>
+        </div>
+      `;
+      atMonthlyModalBody.querySelector('#atBtnGenMonthly').addEventListener('click', generateMonthlyPick);
       return;
     }
 
     const catMeta = MODE_META[pick.category] || MODE_META.movie;
     const alreadyInList = (listsData[pick.category] || []).some((x) => x.title === pick.title);
 
-    atMonthlyCard.innerHTML = `
-      <div class="at-monthly-head">
-        <span class="at-monthly-badge">✦ 晏聿的本月精選 · ${escapeHtml(label)}（${catMeta.label.slice(1)}）</span>
-        <button class="at-mini-btn" type="button" id="atBtnGenMonthly">換一部</button>
-      </div>
-      <div class="at-monthly-title">《${escapeHtml(pick.title)}》</div>
-      <div class="at-monthly-reason">「${escapeHtml(pick.reason)}」</div>
-      <div class="row-actions" style="gap:7px;">
-        <button class="at-mini-btn primary" type="button" id="atBtnPlayMonthly">▶ 現在就一起${catMeta.verb}</button>
-        ${alreadyInList
-          ? `<span class="hint-text" style="margin:0; font-size:11px;">已在${catMeta.label.slice(1)}清單中</span>`
-          : `<button class="at-mini-btn" type="button" id="atBtnAddMonthly">＋ 加入清單</button>`}
+    atMonthlyModalBody.innerHTML = `
+      <div style="font-size:11.5px; color:#e5a967; margin-bottom:6px;">分類：${catMeta.label.slice(1)}</div>
+      <div style="font-size:18px; font-weight:600; color:#fff4e2; margin-bottom:10px;">《${escapeHtml(pick.title)}》</div>
+      <div class="at-item-yanyu">「${escapeHtml(pick.reason)}」</div>
+      <div class="row-actions" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+        <button class="at-mini-btn" type="button" id="atBtnGenMonthly">請他換一部</button>
+        <div class="row-actions" style="gap:8px;">
+          ${alreadyInList
+            ? `<span class="hint-text" style="margin:0; font-size:11.5px;">已在${catMeta.label.slice(1)}清單中</span>`
+            : `<button class="at-mini-btn" type="button" id="atBtnAddMonthly">＋ 收進清單</button>`}
+          <button class="btn primary" type="button" id="atBtnPlayMonthly" style="padding:8px 14px; font-size:12.5px;">▶ 一起${catMeta.verb}</button>
+        </div>
       </div>
     `;
 
-    atMonthlyCard.querySelector('#atBtnGenMonthly').addEventListener('click', generateMonthlyPick);
-    atMonthlyCard.querySelector('#atBtnPlayMonthly').addEventListener('click', () => {
-      closeListModal();
+    atMonthlyModalBody.querySelector('#atBtnGenMonthly').addEventListener('click', generateMonthlyPick);
+    atMonthlyModalBody.querySelector('#atBtnPlayMonthly').addEventListener('click', () => {
+      closeMonthlyModal();
+      closeCabinetOverlay();
       startOrUpdateSession(pick.category, pick.title);
     });
-    atMonthlyCard.querySelector('#atBtnAddMonthly')?.addEventListener('click', async () => {
+    atMonthlyModalBody.querySelector('#atBtnAddMonthly')?.addEventListener('click', async () => {
       await addListItem(pick.category, pick.title, `晏聿 ${label} 推薦`);
-      renderMonthlyPickCard();
+      renderMonthlyModalBody();
     });
   }
 
@@ -2178,7 +2976,7 @@
     if (aiBusy) return;
     const monthKey = getCurrentMonthKey();
     const label = formatMonthLabel(monthKey);
-    const btn = atMonthlyCard.querySelector('#atBtnGenMonthly');
+    const btn = atMonthlyModalBody.querySelector('#atBtnGenMonthly');
 
     aiBusy = true;
     if (btn) { btn.disabled = true; btn.textContent = '挑選中...'; }
@@ -2217,20 +3015,154 @@
         createdAt: Date.now()
       };
       saveMonthlyPicks(monthlyPicks);
-      renderMonthlyPickCard();
+      refreshAllCabinetViews();
       app.showToast(`晏聿選了這個月的《${title}》`);
     } catch (err) {
       app.showToast(`本月推薦失敗：${err.message || '請確認 API 設定'}`);
-      renderMonthlyPickCard();
+      renderMonthlyModalBody();
     } finally {
       aiBusy = false;
     }
   }
 
+  /* =========================
+     13. 展開後的「動漫手繪紙條」＆「遊戲期限便利貼」
+     ========================= */
+  function openAnimeNoteModal() {
+    atAnimeAddDrawer.classList.remove('open');
+    renderAnimeNoteList();
+    animeNoteModal.classList.add('open');
+  }
+
+  function closeAnimeNoteModal() {
+    atAnimeAddDrawer.classList.remove('open');
+    animeNoteModal.classList.remove('open');
+  }
+
+  function renderAnimeNoteList() {
+    animeNoteModal.querySelectorAll('[data-afilter]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.afilter === animeFilter);
+    });
+
+    const raw = listsData.anime || [];
+    const doneCount = raw.filter((x) => x.done).length;
+    atAnimeCountText.textContent = `${raw.length} 部 · 已勾 ${doneCount}`;
+
+    const filtered = sortItems('anime', filterItems(raw, animeFilter));
+    if (!filtered.length) {
+      atAnimeNoteList.innerHTML = '<div style="padding:26px 8px; text-align:center; font-size:13px; color:rgba(74,52,34,0.6);">紙條上還空空的，點右上「＋ 寫上新番」記一部吧。</div>';
+      return;
+    }
+
+    atAnimeNoteList.innerHTML = '';
+    filtered.forEach((item) => {
+      const row = document.createElement('div');
+      row.className = `at-sketch-row${item.done ? ' done' : ''}`;
+      row.innerHTML = `
+        <button class="at-paper-fav${item.favorite ? ' active' : ''}" type="button" aria-label="最愛">${item.favorite ? '♥' : '♡'}</button>
+        <button class="at-paper-check" type="button" aria-label="打勾">${item.done ? '✓' : ''}</button>
+        <button class="at-paper-text-btn" type="button">
+          <span class="at-paper-name">${escapeHtml(item.title)}</span>
+          ${(item.note || item.yanyuNote) ? `
+            <span class="at-paper-sub">
+              ${item.note ? `<span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:170px;">${escapeHtml(item.note)}</span>` : ''}
+              ${item.yanyuNote ? '<span class="at-paper-tag">晏聿已評</span>' : ''}
+            </span>` : ''}
+        </button>
+      `;
+
+      row.querySelector('.at-paper-fav').addEventListener('click', () => {
+        item.favorite = !item.favorite;
+        saveLists(listsData);
+        refreshAllCabinetViews();
+      });
+
+      row.querySelector('.at-paper-check').addEventListener('click', () => {
+        item.done = !item.done;
+        item.doneAt = item.done ? Date.now() : 0;
+        saveLists(listsData);
+        refreshAllCabinetViews();
+      });
+
+      row.querySelector('.at-paper-text-btn').addEventListener('click', () => {
+        openDetailModal('anime', item.id);
+      });
+
+      atAnimeNoteList.appendChild(row);
+    });
+  }
+
+  function openGameNoteModal() {
+    atGameAddDrawer.classList.remove('open');
+    renderGameNoteList();
+    gameNoteModal.classList.add('open');
+  }
+
+  function closeGameNoteModal() {
+    atGameAddDrawer.classList.remove('open');
+    gameNoteModal.classList.remove('open');
+  }
+
+  function renderGameNoteList() {
+    gameNoteModal.querySelectorAll('[data-gfilter]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.gfilter === gameFilter);
+    });
+
+    const raw = listsData.game || [];
+    const doneCount = raw.filter((x) => x.done).length;
+    atGameCountText.textContent = `${raw.length} 款 · 已破關 ${doneCount}`;
+
+    const filtered = sortItems('game', filterItems(raw, gameFilter));
+    if (!filtered.length) {
+      atGameNoteList.innerHTML = '<div style="padding:26px 8px; text-align:center; font-size:13px; color:rgba(74,52,34,0.6);">便利貼還空著，點右上「＋ 記一款」把目標日期寫上去吧。</div>';
+      return;
+    }
+
+    atGameNoteList.innerHTML = '';
+    filtered.forEach((item) => {
+      const due = getDeadlineInfo(item.dueDate, item.done);
+      const row = document.createElement('div');
+      row.className = `at-sketch-row${item.done ? ' done' : ''}`;
+      row.innerHTML = `
+        <button class="at-paper-fav${item.favorite ? ' active' : ''}" type="button" aria-label="最愛">${item.favorite ? '♥' : '♡'}</button>
+        <button class="at-paper-check" type="button" aria-label="破關打勾">${item.done ? '✓' : ''}</button>
+        <button class="at-paper-text-btn" type="button">
+          <span class="at-paper-name">${escapeHtml(item.title)}</span>
+          <span class="at-paper-sub">
+            ${due ? `<span class="at-paper-tag ${due.cls}">${escapeHtml(due.text)}</span>` : '<span class="at-paper-tag">未設期限</span>'}
+            ${item.note ? `<span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:140px;">${escapeHtml(item.note)}</span>` : ''}
+            ${item.yanyuNote ? '<span class="at-paper-tag">晏聿已評</span>' : ''}
+          </span>
+        </button>
+      `;
+
+      row.querySelector('.at-paper-fav').addEventListener('click', () => {
+        item.favorite = !item.favorite;
+        saveLists(listsData);
+        refreshAllCabinetViews();
+      });
+
+      row.querySelector('.at-paper-check').addEventListener('click', () => {
+        item.done = !item.done;
+        item.doneAt = item.done ? Date.now() : 0;
+        saveLists(listsData);
+        refreshAllCabinetViews();
+      });
+
+      row.querySelector('.at-paper-text-btn').addEventListener('click', () => {
+        openDetailModal('game', item.id);
+      });
+
+      atGameNoteList.appendChild(row);
+    });
+  }
+
+  /* =========================
+     14. 作品詳情彈窗（雙方評價、DVD 封面、遊戲目標日、晏聿短評）
+     ========================= */
   async function generateItemYanyuNote(category, itemId, btnEl, onDone = null) {
     if (aiBusy) return;
-    const list = listsData[category] || [];
-    const item = list.find((x) => x.id === itemId);
+    const item = (listsData[category] || []).find((x) => x.id === itemId);
     if (!item) return;
 
     aiBusy = true;
@@ -2240,7 +3172,7 @@
       const catName = MODE_META[category]?.label.slice(1) || '作品';
       const statusText = item.done ? '已經一起看完／破關了' : '放在待看／待玩清單裡，還沒開始';
       const systemPrompt = '你是晏聿，35歲書系主編，霽初的年上伴侶。語氣溫和細膩、真實有生活感，不要浮誇或像機器人摘要。請寫一段 45～90 字給霽初看的簡短筆記，直接輸出文字即可，不要加前綴標題。';
-      const userPrompt = `作品：《${item.title}》（${catName}），目前狀態：${statusText}。${item.note ? `霽初的備註／評價：${item.note}。` : ''}請留一句你對這部作品的短評、陪看後記，或期待一起看的話。`;
+      const userPrompt = `作品：《${item.title}》（${catName}），目前狀態：${statusText}。${item.note ? `霽初的評價／備註：${item.note}。` : ''}請留一句你對這部作品的短評、陪看後記，或期待一起看的話。`;
 
       const reply = await app.callAI({
         systemPrompt,
@@ -2251,267 +3183,17 @@
       item.yanyuNote = String(reply || '').trim();
       item.yanyuNoteAt = Date.now();
       saveLists(listsData);
-      renderListModal();
+      refreshAllCabinetViews();
       if (onDone) onDone(item);
       app.showToast('晏聿留下一句小筆記了');
     } catch (err) {
       app.showToast(`生成筆記失敗：${err.message || '請確認 API 設定'}`);
-      if (btnEl) { btnEl.disabled = false; btnEl.textContent = '晏聿短評'; }
+      if (btnEl) { btnEl.disabled = false; btnEl.textContent = '請晏聿寫短評'; }
     } finally {
       aiBusy = false;
     }
   }
 
-  async function addListItem(category, title, note = '', dueDate = '', coverFile = null) {
-    const clean = String(title || '').trim();
-    if (!clean) {
-      app.showToast('先輸入作品名稱再加入喔');
-      return false;
-    }
-    const cat = MODE_META[category] ? category : 'anime';
-    const id = `at_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const item = {
-      id,
-      title: clean,
-      note: String(note || '').trim(),
-      dueDate: cat === 'game' ? String(dueDate || '').trim() : '',
-      favorite: false,
-      done: false,
-      doneAt: 0,
-      hasCover: false,
-      yanyuNote: '',
-      createdAt: Date.now()
-    };
-
-    if (cat === 'movie' && coverFile) {
-      try {
-        await saveMovieCoverBlob(id, coverFile);
-        item.hasCover = true;
-      } catch {
-        app.showToast('封面儲存失敗，先幫你加入片名');
-      }
-    }
-
-    listsData[cat] = [item, ...(listsData[cat] || [])];
-    saveLists(listsData);
-    renderListModal();
-    app.showToast(`已加入${MODE_META[cat].label.slice(1)}清單：《${clean}》`);
-    return true;
-  }
-
-  function getFilteredAndSortedItems(category) {
-    const rawList = (listsData[category] || []).slice();
-    const filtered = rawList.filter((item) => {
-      if (activeListFilter === 'fav') return Boolean(item.favorite);
-      if (activeListFilter === 'todo') return !item.done;
-      if (activeListFilter === 'done') return Boolean(item.done);
-      return true;
-    });
-
-    filtered.sort((a, b) => {
-      // 未完成排前面
-      const doneDiff = Number(Boolean(a.done)) - Number(Boolean(b.done));
-      if (doneDiff !== 0) return doneDiff;
-
-      // 遊戲：有截止日期的依日期由近到遠排
-      if (category === 'game') {
-        const aDue = a.dueDate || '9999-99-99';
-        const bDue = b.dueDate || '9999-99-99';
-        if (aDue !== bDue) return aDue.localeCompare(bDue);
-      }
-
-      // 最愛排前面
-      const favDiff = Number(Boolean(b.favorite)) - Number(Boolean(a.favorite));
-      if (favDiff !== 0) return favDiff;
-
-      return (b.createdAt || 0) - (a.createdAt || 0);
-    });
-
-    return { rawList, filtered };
-  }
-
-  function renderListModal() {
-    const meta = MODE_META[activeListTab] || MODE_META.anime;
-    const shortName = meta.label.slice(1);
-
-    listModal.querySelectorAll('[data-list-tab]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.listTab === activeListTab);
-    });
-    listModal.querySelectorAll('[data-filter]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.filter === activeListFilter);
-    });
-
-    atNewItemTitle.placeholder = `輸入${shortName}名稱...`;
-    atAddMovieRow.style.display = activeListTab === 'movie' ? 'flex' : 'none';
-    atAddGameRow.style.display = activeListTab === 'game' ? 'flex' : 'none';
-
-    if (activeListTab === 'anime') {
-      atListViewHint.textContent = '點字看評價 · ♥ 最愛 · 框框打勾';
-    } else if (activeListTab === 'movie') {
-      atListViewHint.textContent = '點盒子放封面、看評價或開播';
-    } else {
-      atListViewHint.textContent = '依目標日期由近到遠排序';
-    }
-
-    const { rawList, filtered } = getFilteredAndSortedItems(activeListTab);
-    const doneCount = rawList.filter((x) => x.done).length;
-    atListCountText.textContent = `${rawList.length} 部 · 已勾 ${doneCount}`;
-
-    if (!filtered.length) {
-      atListContainer.innerHTML = `<div class="placeholder-box" style="padding:22px 10px;">這裡還沒有${shortName}紀錄，點右上「＋ 新增」開始放吧。</div>`;
-      return;
-    }
-
-    // 1) 動漫：手繪感打勾列表
-    if (activeListTab === 'anime') {
-      const paper = document.createElement('div');
-      paper.className = 'at-anime-paper';
-
-      filtered.forEach((item) => {
-        const row = document.createElement('div');
-        row.className = `at-anime-row${item.done ? ' done' : ''}`;
-        row.innerHTML = `
-          <button class="at-fav-btn${item.favorite ? ' active' : ''}" type="button" aria-label="最愛">${item.favorite ? '♥' : '♡'}</button>
-          <button class="at-sketch-check" type="button" aria-label="完成打勾">${item.done ? '✓' : ''}</button>
-          <button class="at-anime-title-btn" type="button">
-            <span class="at-anime-title-text">${escapeHtml(item.title)}</span>
-            ${(item.note || item.yanyuNote) ? `
-              <span class="at-anime-sub">
-                ${item.note ? `<span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:170px;">${escapeHtml(item.note)}</span>` : ''}
-                ${item.yanyuNote ? '<span class="at-note-dot">晏聿已評</span>' : ''}
-              </span>` : ''}
-          </button>
-        `;
-
-        row.querySelector('.at-fav-btn').addEventListener('click', () => {
-          item.favorite = !item.favorite;
-          saveLists(listsData);
-          renderListModal();
-        });
-
-        row.querySelector('.at-sketch-check').addEventListener('click', () => {
-          item.done = !item.done;
-          item.doneAt = item.done ? Date.now() : 0;
-          saveLists(listsData);
-          renderListModal();
-        });
-
-        row.querySelector('.at-anime-title-btn').addEventListener('click', () => {
-          openDetailModal('anime', item.id);
-        });
-
-        paper.appendChild(row);
-      });
-
-      atListContainer.innerHTML = '';
-      atListContainer.appendChild(paper);
-      return;
-    }
-
-    // 2) 電影：櫃子上的 DVD 盒子展示架
-    if (activeListTab === 'movie') {
-      const wrap = document.createElement('div');
-      wrap.className = 'at-dvd-shelf-wrap';
-      const grid = document.createElement('div');
-      grid.className = 'at-dvd-grid';
-
-      filtered.forEach((item) => {
-        const box = document.createElement('div');
-        box.className = 'at-dvd-case';
-        box.innerHTML = `
-          <div class="at-dvd-placeholder" data-cover-slot="${item.id}">
-            <span class="at-dvd-placeholder-icon">💿</span>
-          </div>
-          ${item.done ? '<span class="at-dvd-badge-done">✓</span>' : ''}
-          <button class="at-dvd-fav${item.favorite ? ' active' : ''}" type="button" aria-label="最愛">${item.favorite ? '♥' : '♡'}</button>
-          <div class="at-dvd-caption">${escapeHtml(item.title)}</div>
-        `;
-
-        box.querySelector('.at-dvd-fav').addEventListener('click', (e) => {
-          e.stopPropagation();
-          item.favorite = !item.favorite;
-          saveLists(listsData);
-          renderListModal();
-        });
-
-        box.addEventListener('click', () => {
-          openDetailModal('movie', item.id);
-        });
-
-        grid.appendChild(box);
-
-        // 非同步補上海報封面
-        ensureMovieCoverUrl(item.id).then((url) => {
-          if (!url || !box.isConnected) return;
-          const slot = box.querySelector('[data-cover-slot]');
-          if (slot) {
-            const img = document.createElement('img');
-            img.className = 'at-dvd-cover';
-            img.src = url;
-            img.alt = item.title;
-            slot.replaceWith(img);
-          }
-        });
-      });
-
-      wrap.appendChild(grid);
-      atListContainer.innerHTML = '';
-      atListContainer.appendChild(wrap);
-      return;
-    }
-
-    // 3) 遊戲：期限倒數進度卡
-    const gameList = document.createElement('div');
-    gameList.className = 'at-game-list';
-
-    filtered.forEach((item) => {
-      const due = getDeadlineInfo(item.dueDate, item.done);
-      const cardCls = ['at-game-card', due ? due.cls : '', item.done ? 'done' : ''].filter(Boolean).join(' ');
-
-      const card = document.createElement('div');
-      card.className = cardCls;
-      card.innerHTML = `
-        <button class="at-fav-btn${item.favorite ? ' active' : ''}" type="button" aria-label="最愛">${item.favorite ? '♥' : '♡'}</button>
-        <button class="at-sketch-check" type="button" aria-label="完成打勾">${item.done ? '✓' : ''}</button>
-        <div class="at-game-main">
-          <div class="at-game-title">${escapeHtml(item.title)}</div>
-          <div class="at-game-meta">
-            ${due ? `<span class="at-due-pill ${due.cls}">${escapeHtml(due.text)}</span>` : '<span class="at-due-pill">未設期限</span>'}
-            ${item.note ? `<span class="at-game-note-preview">${escapeHtml(item.note)}</span>` : ''}
-            ${item.yanyuNote ? '<span class="at-note-dot">晏聿已評</span>' : ''}
-          </div>
-        </div>
-      `;
-
-      card.querySelector('.at-fav-btn').addEventListener('click', (e) => {
-        e.stopPropagation();
-        item.favorite = !item.favorite;
-        saveLists(listsData);
-        renderListModal();
-      });
-
-      card.querySelector('.at-sketch-check').addEventListener('click', (e) => {
-        e.stopPropagation();
-        item.done = !item.done;
-        item.doneAt = item.done ? Date.now() : 0;
-        saveLists(listsData);
-        renderListModal();
-      });
-
-      card.addEventListener('click', () => {
-        openDetailModal('game', item.id);
-      });
-
-      gameList.appendChild(card);
-    });
-
-    atListContainer.innerHTML = '';
-    atListContainer.appendChild(gameList);
-  }
-
-  /* =========================
-     11. 作品詳情彈窗（評價、換 DVD 封面、改遊戲期限、晏聿短評）
-     ========================= */
   function closeDetailModal() {
     detailModal.classList.remove('open');
   }
@@ -2528,14 +3210,14 @@
     atDetailBody.innerHTML = `
       <div class="at-detail-hero">
         ${category === 'movie' ? `
-          <label class="at-detail-cover-box" style="cursor:pointer;" title="點擊上傳或更換 DVD 封面">
+          <label class="at-detail-cover-box" style="cursor:pointer;" title="點擊放上或更換 DVD 海報">
             ${coverUrl ? `<img src="${coverUrl}" alt="${escapeHtml(item.title)}" />` : '<span>💿<br/>點此放<br/>封面照片</span>'}
             <input type="file" id="atDetailCoverInput" accept="image/*" hidden />
           </label>` : ''}
         <div style="flex:1; min-width:0;">
           <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
             <button class="at-mini-btn${item.favorite ? ' primary' : ''}" type="button" id="atDetFavBtn">
-              ${item.favorite ? '♥ 已收藏最愛' : '♡ 設為最愛'}
+              ${item.favorite ? '♥ 最愛收藏' : '♡ 設為最愛'}
             </button>
             <button class="at-mini-btn${item.done ? ' primary' : ''}" type="button" id="atDetDoneBtn">
               ${item.done ? '✓ 已打勾完成' : '標記完成'}
@@ -2568,7 +3250,7 @@
       </div>
       ${item.yanyuNote
         ? `<div class="at-item-yanyu">「${escapeHtml(item.yanyuNote)}」</div>`
-        : `<div class="hint-text" style="margin:0 0 12px; font-size:12px;">還沒請晏聿留短評，按右上角就能讓他看過你的備註後寫一段給你。</div>`}
+        : `<div class="hint-text" style="margin:0 0 12px; font-size:12px;">還沒請晏聿留短評，按右上角就能讓他看過你的評價後寫一段給你。</div>`}
 
       <div class="row-actions" style="justify-content:space-between; margin-top:14px;">
         <button class="at-mini-btn danger" type="button" id="atDetDelBtn">刪除這部</button>
@@ -2582,7 +3264,7 @@
     atDetailBody.querySelector('#atDetFavBtn').addEventListener('click', () => {
       item.favorite = !item.favorite;
       saveLists(listsData);
-      renderListModal();
+      refreshAllCabinetViews();
       openDetailModal(category, itemId);
     });
 
@@ -2590,13 +3272,15 @@
       item.done = !item.done;
       item.doneAt = item.done ? Date.now() : 0;
       saveLists(listsData);
-      renderListModal();
+      refreshAllCabinetViews();
       openDetailModal(category, itemId);
     });
 
     atDetailBody.querySelector('#atDetPlayBtn').addEventListener('click', () => {
       closeDetailModal();
-      closeListModal();
+      closeAnimeNoteModal();
+      closeGameNoteModal();
+      closeCabinetOverlay();
       startOrUpdateSession(category, item.title);
     });
 
@@ -2609,7 +3293,7 @@
           await saveMovieCoverBlob(item.id, file);
           item.hasCover = true;
           saveLists(listsData);
-          renderListModal();
+          refreshAllCabinetViews();
           openDetailModal(category, itemId);
           app.showToast('DVD 封面已更新');
         } catch {
@@ -2638,7 +3322,7 @@
       item.note = atDetailBody.querySelector('#atDetNoteInput').value.trim();
       if (dueInput) item.dueDate = dueInput.value;
       saveLists(listsData);
-      renderListModal();
+      refreshAllCabinetViews();
       closeDetailModal();
       app.showToast('已儲存更新');
     });
@@ -2651,8 +3335,7 @@
       if (category === 'movie') await deleteMovieCoverBlob(item.id);
       saveLists(listsData);
       closeDetailModal();
-      renderListModal();
-      renderMonthlyPickCard();
+      refreshAllCabinetViews();
       app.showToast(`已刪除《${item.title}》`);
     });
 
@@ -2660,8 +3343,9 @@
   }
 
   /* =========================
-     12. 事件綁定
+     15. 事件綁定
      ========================= */
+  // 主舞台拖曳
   let isDown = false;
   let startX = 0;
   let startScroll = 0;
@@ -2696,13 +3380,14 @@
     }
   }, true);
 
+  // 閣樓主場景按鈕
   document.getElementById('atBtnBackBedroom').addEventListener('click', () => {
     const bedroomOpen = window.CabinBedroom?.isOpen?.();
     closeAtticScene();
     if (!bedroomOpen) app.openModule('bedroom');
   });
 
-  document.getElementById('atBtnShelf').addEventListener('click', () => openListModal());
+  document.getElementById('atBtnShelf').addEventListener('click', () => openCabinetOverlay());
 
   document.getElementById('atBtnScreen').addEventListener('click', () => {
     if (runtime.active) openScreenView();
@@ -2713,6 +3398,7 @@
     app.openModule('phone', { from: 'attic' });
   });
 
+  // 投影互動畫面按鈕
   document.getElementById('atActivityPill').addEventListener('click', () => {
     openPromptModal(runtime.mode, runtime.title);
   });
@@ -2750,6 +3436,7 @@
     app.openModule('phone', { from: 'attic_screen' });
   });
 
+  // 選擇彈窗事件
   document.getElementById('atPromptModeTabs').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-at-mode]');
     if (!btn) return;
@@ -2761,7 +3448,7 @@
 
   document.getElementById('atBtnOpenListFromPrompt').addEventListener('click', () => {
     closePromptModal();
-    openListModal(promptMode);
+    openCabinetOverlay(promptMode);
   });
 
   document.getElementById('atPromptClose').addEventListener('click', closePromptModal);
@@ -2778,29 +3465,24 @@
     if (e.key === 'Enter') { e.preventDefault(); handleConfirmPrompt(); }
   });
 
-  // 清單彈窗事件
-  document.getElementById('atListClose').addEventListener('click', closeListModal);
-  listModal.addEventListener('click', (e) => { if (e.target === listModal) closeListModal(); });
+  // 影音櫃事件
+  document.getElementById('atCabCloseBtn').addEventListener('click', closeCabinetOverlay);
 
-  document.getElementById('atDetailClose').addEventListener('click', closeDetailModal);
-  detailModal.addEventListener('click', (e) => { if (e.target === detailModal) closeDetailModal(); });
-
-  document.getElementById('atListTabs').addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-list-tab]');
-    if (!btn) return;
-    activeListTab = btn.dataset.listTab;
-    renderListModal();
+  document.getElementById('atCabAddMovieToggle').addEventListener('click', () => {
+    atCabBackupDrawer.classList.remove('open');
+    const willOpen = !atCabAddMovieDrawer.classList.contains('open');
+    atCabAddMovieDrawer.classList.toggle('open', willOpen);
+    if (willOpen) atNewMovieTitle.focus();
   });
 
-  document.getElementById('atFilterRow').addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-filter]');
-    if (!btn) return;
-    activeListFilter = btn.dataset.filter;
-    renderListModal();
+  document.getElementById('atCancelAddMovieBtn').addEventListener('click', () => {
+    atCabAddMovieDrawer.classList.remove('open');
   });
 
-  atToggleAddBtn.addEventListener('click', () => setAddDrawerOpen(!isAddOpen));
-  document.getElementById('atCancelAddBtn').addEventListener('click', () => setAddDrawerOpen(false));
+  document.getElementById('atCabBackupToggle').addEventListener('click', () => {
+    atCabAddMovieDrawer.classList.remove('open');
+    atCabBackupDrawer.classList.toggle('open');
+  });
 
   atDraftCoverInput.addEventListener('change', (e) => {
     const file = e.target.files?.[0];
@@ -2810,32 +3492,113 @@
     }
   });
 
-  const handleAddListItem = async () => {
-    const ok = await addListItem(
-      activeListTab,
-      atNewItemTitle.value,
-      atNewItemNote.value,
-      atNewItemDue.value,
-      draftCoverFile
-    );
+  const handleAddMovie = async () => {
+    const ok = await addListItem('movie', atNewMovieTitle.value, atNewMovieNote.value, '', draftCoverFile);
     if (ok) {
-      atNewItemTitle.value = '';
-      atNewItemNote.value = '';
-      atNewItemDue.value = '';
-      setAddDrawerOpen(false);
+      atNewMovieTitle.value = '';
+      atNewMovieNote.value = '';
+      draftCoverFile = null;
+      atDraftCoverLabel.textContent = '選擇照片';
+      atDraftCoverInput.value = '';
+      atCabAddMovieDrawer.classList.remove('open');
     }
   };
-
-  document.getElementById('atBtnAddItem').addEventListener('click', handleAddListItem);
-  atNewItemTitle.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); handleAddListItem(); }
+  document.getElementById('atBtnAddMovie').addEventListener('click', handleAddMovie);
+  atNewMovieTitle.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); handleAddMovie(); }
   });
+
+  document.getElementById('atMovieFilterRow').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-mfilter]');
+    if (!btn) return;
+    movieFilter = btn.dataset.mfilter;
+    renderDvdShelves();
+  });
+
+  atPinnedPickCard.addEventListener('click', openMonthlyModal);
+  atStickyAnimeBtn.addEventListener('click', openAnimeNoteModal);
+  atStickyGameBtn.addEventListener('click', openGameNoteModal);
+
+  // 本月精選彈窗
+  document.getElementById('atMonthlyModalClose').addEventListener('click', closeMonthlyModal);
+  monthlyModal.addEventListener('click', (e) => { if (e.target === monthlyModal) closeMonthlyModal(); });
+
+  // 動漫手繪紙條彈窗
+  document.getElementById('atAnimeNoteClose').addEventListener('click', closeAnimeNoteModal);
+  animeNoteModal.addEventListener('click', (e) => { if (e.target === animeNoteModal) closeAnimeNoteModal(); });
+
+  document.getElementById('atAnimeFilterRow').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-afilter]');
+    if (!btn) return;
+    animeFilter = btn.dataset.afilter;
+    renderAnimeNoteList();
+  });
+
+  document.getElementById('atAnimeAddToggle').addEventListener('click', () => {
+    const willOpen = !atAnimeAddDrawer.classList.contains('open');
+    atAnimeAddDrawer.classList.toggle('open', willOpen);
+    if (willOpen) atNewAnimeTitle.focus();
+  });
+  document.getElementById('atAnimeAddCancel').addEventListener('click', () => {
+    atAnimeAddDrawer.classList.remove('open');
+  });
+
+  const handleAddAnime = async () => {
+    const ok = await addListItem('anime', atNewAnimeTitle.value, atNewAnimeNote.value);
+    if (ok) {
+      atNewAnimeTitle.value = '';
+      atNewAnimeNote.value = '';
+      atAnimeAddDrawer.classList.remove('open');
+    }
+  };
+  document.getElementById('atAnimeAddSubmit').addEventListener('click', handleAddAnime);
+  atNewAnimeTitle.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); handleAddAnime(); }
+  });
+
+  // 遊戲期限便利貼彈窗
+  document.getElementById('atGameNoteClose').addEventListener('click', closeGameNoteModal);
+  gameNoteModal.addEventListener('click', (e) => { if (e.target === gameNoteModal) closeGameNoteModal(); });
+
+  document.getElementById('atGameFilterRow').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-gfilter]');
+    if (!btn) return;
+    gameFilter = btn.dataset.gfilter;
+    renderGameNoteList();
+  });
+
+  document.getElementById('atGameAddToggle').addEventListener('click', () => {
+    const willOpen = !atGameAddDrawer.classList.contains('open');
+    atGameAddDrawer.classList.toggle('open', willOpen);
+    if (willOpen) atNewGameTitle.focus();
+  });
+  document.getElementById('atGameAddCancel').addEventListener('click', () => {
+    atGameAddDrawer.classList.remove('open');
+  });
+
+  const handleAddGame = async () => {
+    const ok = await addListItem('game', atNewGameTitle.value, atNewGameNote.value, atNewGameDue.value);
+    if (ok) {
+      atNewGameTitle.value = '';
+      atNewGameDue.value = '';
+      atNewGameNote.value = '';
+      atGameAddDrawer.classList.remove('open');
+    }
+  };
+  document.getElementById('atGameAddSubmit').addEventListener('click', handleAddGame);
+  atNewGameTitle.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); handleAddGame(); }
+  });
+
+  // 詳情彈窗關閉
+  document.getElementById('atDetailClose').addEventListener('click', closeDetailModal);
+  detailModal.addEventListener('click', (e) => { if (e.target === detailModal) closeDetailModal(); });
 
   // 打包匯出 / 匯入還原
   document.getElementById('atBtnExportLists').addEventListener('click', () => {
     const payload = {
       type: 'cabin_attic_lists_backup',
-      version: 2,
+      version: 3,
       exportedAt: new Date().toISOString(),
       lists: listsData,
       monthlyPicks
@@ -2874,8 +3637,7 @@
         monthlyPicks = parsed.monthlyPicks;
         saveMonthlyPicks(monthlyPicks);
       }
-      renderMonthlyPickCard();
-      renderListModal();
+      refreshAllCabinetViews();
       app.showToast('已還原閣樓清單備份');
     } catch (err) {
       app.showToast(`匯入失敗：${err.message || '檔案格式有誤'}`);
@@ -2885,7 +3647,7 @@
   });
 
   /* =========================
-     13. 註冊模組、事件監聽與對外橋接
+     16. 註冊模組、事件監聽與對外橋接
      ========================= */
   app.registerModule(MODULE_NAME, {
     title: '閣樓',
@@ -2939,7 +3701,7 @@
     getMonthlyPick: (monthKey) => monthlyPicks[monthKey || getCurrentMonthKey()] || null,
     open: (params) => openAtticScene(params),
     close: closeAtticScene,
-    openLists: (tab) => openListModal(tab),
+    openLists: (tab) => openCabinetOverlay(tab),
     endSession: endAtticSession
   };
 })();
