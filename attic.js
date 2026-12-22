@@ -94,6 +94,76 @@
     return `${m[1]}年${Number(m[2])}月`;
   }
 
+  const ANIME_SEASONS = [
+    { code: '01', label: '冬' },
+    { code: '04', label: '春' },
+    { code: '07', label: '夏' },
+    { code: '10', label: '秋' }
+  ];
+
+  function monthToSeasonCode(monthNum) {
+    const m = Number(monthNum);
+    if (!Number.isFinite(m) || m < 1 || m > 12) return '';
+    if (m <= 3) return '01';
+    if (m <= 6) return '04';
+    if (m <= 9) return '07';
+    return '10';
+  }
+
+  function normalizeSeasonKey(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    let m = /^(\d{4})[-/]?(\d{1,2})(?:[-/]\d{1,2})?$/.exec(s);
+    if (m) {
+      const code = monthToSeasonCode(Number(m[2]));
+      return code ? `${m[1]}${code}` : m[1];
+    }
+    m = /^(\d{4})\s*[·・\-\s]*([冬春夏秋])$/.exec(s);
+    if (m) {
+      const map = { 冬: '01', 春: '04', 夏: '07', 秋: '10' };
+      return `${m[1]}${map[m[2]]}`;
+    }
+    m = /^(\d{4})$/.exec(s);
+    if (m) return m[1];
+    return '';
+  }
+
+  function dateToSeasonKey(dateStr) {
+    return normalizeSeasonKey(dateStr);
+  }
+
+  function splitSeasonKey(seasonKey) {
+    const key = normalizeSeasonKey(seasonKey);
+    if (!key) return { year: '', code: '' };
+    if (key.length === 6) return { year: key.slice(0, 4), code: key.slice(4, 6) };
+    return { year: key.slice(0, 4), code: '' };
+  }
+
+  function buildSeasonKeyFromInputs(yearVal, codeVal) {
+    const yrRaw = String(yearVal || '').trim();
+    const code = ['01', '04', '07', '10'].includes(String(codeVal || '').trim())
+      ? String(codeVal).trim()
+      : '';
+    if (!yrRaw && !code) return { ok: true, value: '' };
+    if (!/^\d{4}$/.test(yrRaw)) {
+      return { ok: false, error: '年份請填 4 位數（例如 2022）' };
+    }
+    return { ok: true, value: code ? `${yrRaw}${code}` : yrRaw };
+  }
+
+  function formatSeasonLabel(seasonKey) {
+    const { year, code } = splitSeasonKey(seasonKey);
+    if (!year) return '未分類';
+    const found = ANIME_SEASONS.find((s) => s.code === code);
+    return found ? `${year} ${found.label}` : year;
+  }
+
+  function getSeasonSortNum(seasonKey) {
+    const { year, code } = splitSeasonKey(seasonKey);
+    if (!year) return 0;
+    return Number(year) * 100 + (code ? Number(code) : 0);
+  }
+
   function escapeHtml(str) {
     return String(str ?? '')
       .replace(/&/g, '&amp;')
@@ -1900,6 +1970,85 @@
       justify-content: space-between;
     }
 
+    .at-paper-season-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .at-paper-season-row .at-paper-input {
+      flex: 1;
+      min-width: 0;
+      padding: 6px 9px;
+      font-size: 12.5px;
+    }
+
+    .at-paper-select {
+      flex: 0 0 auto;
+      padding: 6px 8px;
+      border-radius: 8px;
+      border: 1px solid rgba(94, 64, 38, 0.28);
+      background: rgba(255, 253, 247, 0.9);
+      color: #2f2014;
+      font-size: 12.5px;
+      font-family: inherit;
+    }
+
+    .at-dark-select {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(250, 226, 196, 0.22);
+      color: #f6ece0;
+      border-radius: 9px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-family: inherit;
+    }
+
+    .at-dark-select option {
+      background: #1f1916;
+      color: #f6ece0;
+    }
+
+    .at-season-group {
+      margin-bottom: 10px;
+    }
+
+    .at-season-group:last-child {
+      margin-bottom: 0;
+    }
+
+    .at-season-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin: 12px 0 3px;
+      padding: 4px 9px;
+      border-radius: 6px;
+      background: rgba(94, 64, 38, 0.11);
+      border-left: 3px solid #6b4628;
+      color: #3d2614;
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+    }
+
+    .at-season-group:first-child .at-season-header {
+      margin-top: 4px;
+    }
+
+    .at-season-header.uncategorized {
+      background: rgba(94, 64, 38, 0.06);
+      border-left-color: rgba(94, 64, 38, 0.35);
+      color: rgba(74, 52, 34, 0.72);
+    }
+
+    .at-season-count {
+      font-size: 10.5px;
+      font-weight: 600;
+      opacity: 0.72;
+    }
+
     .at-sketch-row {
       display: flex;
       align-items: center;
@@ -2482,6 +2631,16 @@
             <button class="at-paper-search-btn" type="button" id="atBtnSearchBgmAnime">查 Bangumi</button>
           </div>
           <div class="at-paper-search-results" id="atBgmAnimeResults"></div>
+          <div class="at-paper-season-row">
+            <input class="at-paper-input" id="atNewAnimeYear" type="text" inputmode="numeric" maxlength="4" placeholder="年份（如 2022，選填）" />
+            <select class="at-paper-select" id="atNewAnimeSeason" aria-label="播映季別">
+              <option value="">季別（選填）</option>
+              <option value="01">冬（1月）</option>
+              <option value="04">春（4月）</option>
+              <option value="07">夏（7月）</option>
+              <option value="10">秋（10月）</option>
+            </select>
+          </div>
           <textarea class="at-paper-input" id="atNewAnimeSynopsis" rows="2" placeholder="作品簡介（查 Bangumi 會自動填入，選填）" style="font-size:12px; resize:vertical;"></textarea>
           <input class="at-paper-input" id="atNewAnimeNote" type="text" placeholder="進度或我的短評（選填，如看到第 6 集）" />
           <div style="display:flex; justify-content:flex-end; gap:8px;">
@@ -2673,6 +2832,8 @@
   const atMonthlyModalBody = document.getElementById('atMonthlyModalBody');
   const atAnimeAddDrawer = document.getElementById('atAnimeAddDrawer');
   const atNewAnimeTitle = document.getElementById('atNewAnimeTitle');
+  const atNewAnimeYear = document.getElementById('atNewAnimeYear');
+  const atNewAnimeSeason = document.getElementById('atNewAnimeSeason');
   const atNewAnimeSynopsis = document.getElementById('atNewAnimeSynopsis');
   const atNewAnimeNote = document.getElementById('atNewAnimeNote');
   const atBtnSearchBgmAnime = document.getElementById('atBtnSearchBgmAnime');
@@ -3144,6 +3305,11 @@
       const favDiff = Number(Boolean(b.favorite)) - Number(Boolean(a.favorite));
       if (favDiff !== 0) return favDiff;
 
+      if (category === 'anime') {
+        const seasonDiff = getSeasonSortNum(b.season || '') - getSeasonSortNum(a.season || '');
+        if (seasonDiff !== 0) return seasonDiff;
+      }
+
       return (b.createdAt || 0) - (a.createdAt || 0);
     });
   }
@@ -3172,6 +3338,7 @@
       synopsis: cleanSynopsis(extra?.synopsis || ''),
       metaInfo: String(extra?.metaInfo || '').trim(),
       coverUrl: cat === 'movie' ? String(extra?.coverUrl || '').trim() : '',
+      season: cat === 'anime' ? normalizeSeasonKey(extra?.season || '') : '',
       dueDate: cat === 'game' ? String(dueDate || '').trim() : '',
       favorite: false,
       done: false,
@@ -3605,48 +3772,75 @@
     const doneCount = raw.filter((x) => x.done).length;
     atAnimeCountText.textContent = `${raw.length} 部 · 已勾 ${doneCount}`;
 
-    const filtered = sortItems('anime', filterItems(raw, animeFilter));
+    const filtered = filterItems(raw, animeFilter);
     if (!filtered.length) {
       atAnimeNoteList.innerHTML = '<div style="padding:26px 8px; text-align:center; font-size:13px; color:rgba(74,52,34,0.6);">紙條上還空空的，點右上「＋ 寫上新番」記一部吧。</div>';
       return;
     }
 
-    atAnimeNoteList.innerHTML = '';
+    const groupMap = new Map();
     filtered.forEach((item) => {
-      const row = document.createElement('div');
-      row.className = `at-sketch-row${item.done ? ' done' : ''}`;
-      row.innerHTML = `
-        <button class="at-paper-fav${item.favorite ? ' active' : ''}" type="button" aria-label="最愛">${item.favorite ? '♥' : '♡'}</button>
-        <button class="at-paper-check" type="button" aria-label="打勾">${item.done ? '✓' : ''}</button>
-        <button class="at-paper-text-btn" type="button">
-          <span class="at-paper-name">${escapeHtml(item.title)}</span>
-          ${(item.note || item.yanyuNote || item.synopsis) ? `
-            <span class="at-paper-sub">
-              ${item.note ? `<span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:165px;">${escapeHtml(item.note)}</span>` : ''}
-              ${item.synopsis ? '<span class="at-paper-tag">有簡介</span>' : ''}
-              ${item.yanyuNote ? '<span class="at-paper-tag">晏聿已評</span>' : ''}
-            </span>` : ''}
-        </button>
+      const key = normalizeSeasonKey(item.season || '');
+      if (!groupMap.has(key)) groupMap.set(key, []);
+      groupMap.get(key).push(item);
+    });
+
+    const sortedKeys = Array.from(groupMap.keys()).sort((a, b) => {
+      return getSeasonSortNum(b) - getSeasonSortNum(a);
+    });
+
+    atAnimeNoteList.innerHTML = '';
+    sortedKeys.forEach((key) => {
+      const itemsInGroup = sortItems('anime', groupMap.get(key));
+      const groupEl = document.createElement('div');
+      groupEl.className = 'at-season-group';
+
+      const header = document.createElement('div');
+      header.className = `at-season-header${key ? '' : ' uncategorized'}`;
+      header.innerHTML = `
+        <span>${escapeHtml(formatSeasonLabel(key))}</span>
+        <span class="at-season-count">${itemsInGroup.length} 部</span>
       `;
+      groupEl.appendChild(header);
 
-      row.querySelector('.at-paper-fav').addEventListener('click', () => {
-        item.favorite = !item.favorite;
-        saveLists(listsData);
-        refreshAllCabinetViews();
+      itemsInGroup.forEach((item) => {
+        const row = document.createElement('div');
+        row.className = `at-sketch-row${item.done ? ' done' : ''}`;
+        row.innerHTML = `
+          <button class="at-paper-fav${item.favorite ? ' active' : ''}" type="button" aria-label="最愛">${item.favorite ? '♥' : '♡'}</button>
+          <button class="at-paper-check" type="button" aria-label="打勾">${item.done ? '✓' : ''}</button>
+          <button class="at-paper-text-btn" type="button">
+            <span class="at-paper-name">${escapeHtml(item.title)}</span>
+            ${(item.note || item.yanyuNote || item.synopsis) ? `
+              <span class="at-paper-sub">
+                ${item.note ? `<span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:165px;">${escapeHtml(item.note)}</span>` : ''}
+                ${item.synopsis ? '<span class="at-paper-tag">有簡介</span>' : ''}
+                ${item.yanyuNote ? '<span class="at-paper-tag">晏聿已評</span>' : ''}
+              </span>` : ''}
+          </button>
+        `;
+
+        row.querySelector('.at-paper-fav').addEventListener('click', () => {
+          item.favorite = !item.favorite;
+          saveLists(listsData);
+          refreshAllCabinetViews();
+        });
+
+        row.querySelector('.at-paper-check').addEventListener('click', () => {
+          item.done = !item.done;
+          item.doneAt = item.done ? Date.now() : 0;
+          saveLists(listsData);
+          refreshAllCabinetViews();
+        });
+
+        row.querySelector('.at-paper-text-btn').addEventListener('click', () => {
+          openDetailModal('anime', item.id);
+        });
+
+        groupEl.appendChild(row);
       });
 
-      row.querySelector('.at-paper-check').addEventListener('click', () => {
-        item.done = !item.done;
-        item.doneAt = item.done ? Date.now() : 0;
-        saveLists(listsData);
-        refreshAllCabinetViews();
-      });
-
-      row.querySelector('.at-paper-text-btn').addEventListener('click', () => {
-        openDetailModal('anime', item.id);
-      });
-
-      atAnimeNoteList.appendChild(row);
+      atAnimeNoteList.appendChild(groupEl);
     });
   }
 
@@ -3770,6 +3964,8 @@
     const meta = MODE_META[category] || MODE_META.anime;
     const coverUrl = category === 'movie' ? await ensureMovieCoverUrl(item.id, item.coverUrl || '') : '';
     const due = category === 'game' ? getDeadlineInfo(item.dueDate, item.done) : null;
+    const animeSeasonParts = category === 'anime' ? splitSeasonKey(item.season || '') : { year: '', code: '' };
+    const animeSeasonLabel = category === 'anime' && item.season ? formatSeasonLabel(item.season) : '';
     const lookupLabel = category === 'movie' ? '🔍 查 TMDB 補海報／簡介' : '🔍 查 Bangumi 補簡介';
 
     atDetailHeading.textContent = `《${item.title}》`;
@@ -3790,6 +3986,7 @@
               ${item.done ? '✓ 已打勾完成' : '標記完成'}
             </button>
           </div>
+          ${animeSeasonLabel ? `<div style="margin-bottom:8px;"><span class="at-due-pill">${escapeHtml(animeSeasonLabel)}</span></div>` : ''}
           ${due ? `<div style="margin-bottom:8px;"><span class="at-due-pill ${due.cls}">${escapeHtml(due.text)}</span></div>` : ''}
           <div style="display:flex; flex-wrap:wrap; gap:6px;">
             <button class="btn primary" type="button" id="atDetPlayBtn" style="padding:8px 14px; font-size:12.5px;">
@@ -3802,7 +3999,23 @@
 
       <div class="at-search-results" id="atDetLookupResults" style="margin-bottom:10px;"></div>
 
-      ${category === 'game' ? `
+      ${category === 'anime' ? `
+        <div class="field" style="margin-bottom:12px;">
+          <label for="atDetAnimeYear">播映年份與季別（可手動補充或調整分類）</label>
+          <div class="row-actions" style="gap:8px; flex-wrap:nowrap;">
+            <input class="at-date-input" id="atDetAnimeYear" type="text" inputmode="numeric" maxlength="4" placeholder="年份如 2022" value="${escapeHtml(animeSeasonParts.year)}" style="flex:1; min-width:0;" />
+            <select class="at-dark-select" id="atDetAnimeSeason" aria-label="播映季別">
+              <option value=""${animeSeasonParts.code === '' ? ' selected' : ''}>未選季別</option>
+              <option value="01"${animeSeasonParts.code === '01' ? ' selected' : ''}>冬（1月）</option>
+              <option value="04"${animeSeasonParts.code === '04' ? ' selected' : ''}>春（4月）</option>
+              <option value="07"${animeSeasonParts.code === '07' ? ' selected' : ''}>夏（7月）</option>
+              <option value="10"${animeSeasonParts.code === '10' ? ' selected' : ''}>秋（10月）</option>
+            </select>
+            <button class="at-mini-btn" type="button" id="atDetClearSeason">清除</button>
+          </div>
+        </div>` : ''}
+
+            ${category === 'game' ? `
         <div class="field" style="margin-bottom:12px;">
           <label for="atDetDueInput">目標看完劇情的日期</label>
           <div class="row-actions" style="gap:8px;">
@@ -3876,8 +4089,16 @@
           const full = category === 'movie'
             ? await enrichTmdbDetail(picked)
             : await enrichBangumiDetail(picked);
+          let seasonAutoFilled = false;
           if (full.summary) item.synopsis = full.summary;
           if (full.metaInfo) item.metaInfo = full.metaInfo;
+          if (category === 'anime' && !item.season && full.date) {
+            const autoSeason = dateToSeasonKey(full.date);
+            if (autoSeason) {
+              item.season = autoSeason;
+              seasonAutoFilled = true;
+            }
+          }
           if (category === 'movie' && full.coverUrl) {
             item.coverUrl = full.coverUrl;
             if (!item.hasCover) {
@@ -3890,7 +4111,7 @@
           openDetailModal(category, itemId);
           app.showToast(category === 'movie' && full.coverUrl && !item.hasCover
             ? '已補上 TMDB 海報與簡介'
-            : '已補上作品簡介');
+            : (seasonAutoFilled ? `已補上簡介與季別（${formatSeasonLabel(item.season)}）` : '已補上作品簡介'));
         });
       } catch (err) {
         if (err.message === 'NO_TMDB_KEY') {
@@ -3928,11 +4149,35 @@
       clearDue.addEventListener('click', () => { dueInput.value = ''; });
     }
 
-    const yanyuBtn = atDetailBody.querySelector('#atDetYanyuBtn');
-    yanyuBtn.addEventListener('click', () => {
+    const animeYearInput = atDetailBody.querySelector('#atDetAnimeYear');
+    const animeSeasonSelect = atDetailBody.querySelector('#atDetAnimeSeason');
+    const clearSeasonBtn = atDetailBody.querySelector('#atDetClearSeason');
+    if (clearSeasonBtn && animeYearInput && animeSeasonSelect) {
+      clearSeasonBtn.addEventListener('click', () => {
+        animeYearInput.value = '';
+        animeSeasonSelect.value = '';
+      });
+    }
+
+    const applyDetailFields = () => {
+      if (animeYearInput && animeSeasonSelect) {
+        const parsedSeason = buildSeasonKeyFromInputs(animeYearInput.value, animeSeasonSelect.value);
+        if (!parsedSeason.ok) {
+          app.showToast(parsedSeason.error);
+          animeYearInput.focus();
+          return false;
+        }
+        item.season = parsedSeason.value;
+      }
       item.synopsis = cleanSynopsis(atDetailBody.querySelector('#atDetSynopsisInput').value);
       item.note = atDetailBody.querySelector('#atDetNoteInput').value.trim();
       if (dueInput) item.dueDate = dueInput.value;
+      return true;
+    };
+
+    const yanyuBtn = atDetailBody.querySelector('#atDetYanyuBtn');
+    yanyuBtn.addEventListener('click', () => {
+      if (!applyDetailFields()) return;
       saveLists(listsData);
       generateItemYanyuNote(category, item.id, yanyuBtn, () => {
         if (detailModal.classList.contains('open')) openDetailModal(category, itemId);
@@ -3940,9 +4185,7 @@
     });
 
     atDetailBody.querySelector('#atDetSaveBtn').addEventListener('click', () => {
-      item.synopsis = cleanSynopsis(atDetailBody.querySelector('#atDetSynopsisInput').value);
-      item.note = atDetailBody.querySelector('#atDetNoteInput').value.trim();
-      if (dueInput) item.dueDate = dueInput.value;
+      if (!applyDetailFields()) return;
       saveLists(listsData);
       refreshAllCabinetViews();
       closeDetailModal();
@@ -4263,8 +4506,16 @@
         const full = await enrichBangumiDetail(picked);
         atNewAnimeTitle.value = full.title;
         if (full.summary) atNewAnimeSynopsis.value = full.summary;
+        const seasonKey = dateToSeasonKey(full.date);
+        if (seasonKey) {
+          const { year, code } = splitSeasonKey(seasonKey);
+          atNewAnimeYear.value = year;
+          atNewAnimeSeason.value = code;
+        }
         draftAnimeMeta = full.metaInfo || '';
-        app.showToast(`已填入《${full.title}》的簡介`);
+        app.showToast(seasonKey
+          ? `已填入《${full.title}》的簡介與季別（${formatSeasonLabel(seasonKey)}）`
+          : `已填入《${full.title}》的簡介`);
       });
     } catch (err) {
       app.showToast(`Bangumi 查詢失敗：${err.message || '請稍後再試'}`);
@@ -4275,12 +4526,21 @@
   });
 
   const handleAddAnime = async () => {
+    const parsedSeason = buildSeasonKeyFromInputs(atNewAnimeYear.value, atNewAnimeSeason.value);
+    if (!parsedSeason.ok) {
+      app.showToast(parsedSeason.error);
+      atNewAnimeYear.focus();
+      return;
+    }
     const ok = await addListItem('anime', atNewAnimeTitle.value, atNewAnimeNote.value, '', null, {
       synopsis: atNewAnimeSynopsis.value,
-      metaInfo: draftAnimeMeta
+      metaInfo: draftAnimeMeta,
+      season: parsedSeason.value
     });
     if (ok) {
       atNewAnimeTitle.value = '';
+      atNewAnimeYear.value = '';
+      atNewAnimeSeason.value = '';
       atNewAnimeSynopsis.value = '';
       atNewAnimeNote.value = '';
       draftAnimeMeta = '';
