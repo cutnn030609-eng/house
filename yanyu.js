@@ -1665,7 +1665,6 @@
 
     const useWebSearch = Boolean(
       shouldTriggerWebSearch(text) &&
-      yMode !== 'sleeping' &&
       !(yMode === 'away' && !onDate && !isVideo)
     );
     const searchHint = useWebSearch
