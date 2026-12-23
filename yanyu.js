@@ -1583,6 +1583,7 @@
           return await sendGemini(true);
         } catch (err) {
           console.warn('Gemini 聯網搜尋回退為一般模式：', err);
+          try { app.showToast?.(`聯網失敗已回退：${String(err?.message || err).slice(0, 36)}`); } catch {}
           return await sendGemini(false);
         }
       }
