@@ -1571,6 +1571,10 @@
           .map((p) => p.text || '')
           .join('') || '';
         const cleaned = cleanBrainReply(rawText);
+        if (withSearch) {
+       const queries = data?.candidates?.[0]?.groundingMetadata?.webSearchQueries || [];
+       console.log('[聯網搜尋成功]', queries.length ? queries : '(有掛載工具，模型未額外觸發搜尋)');
+     }
         return withSearch ? stripWebCitations(cleaned) : cleaned;
       };
 
