@@ -243,7 +243,7 @@
     const personaFull = String(cachedProfileMd || FALLBACK_PROFILE).replace(/\{\{HAIRSTYLE\}\}/g, getEffectiveHairstyle());
     return personaFull
       .split(/\n(?=#{1,2} )/)
-      .filter((blk) => !/^#{1,2}\s*(?:[一二三四五六七八九十]+、)?(?:語氣與互動範本|背景故事|成長經歷)/.test(blk))
+      .filter((blk) => !/^#{1,2}\s*(?:[一二三四五六七八九十]+、)?(?:語氣與互動範本|語氣參考|背景故事|成長經歷)/.test(blk))
       .join('\n')
       .slice(0, 5000);
   }
@@ -368,6 +368,7 @@
         chatLengthMode: 'long',
         autoSchedule: true,
         quietHoursEnabled: true,
+        webSearchEnabled: true,
         offlineMode: false
       },
       raw && typeof raw === 'object' ? raw : {}
@@ -933,20 +934,15 @@
 
   function buildStoryStylePrompt() {
     const lengthRule = settings.chatLengthMode === 'long'
-      ? '不強制固定字數與段落數，完全依當下對話份量自由伸縮：日常短句或隨口過場就 1～2 段自然收尾，絕不硬湊景物或重複提醒；有情緒深度、認真討論或親密互動時再自然展開成多段。'
-      : '篇幅偏精簡，依當下語氣自由落在 1～3 個短段落，不硬塞多餘描寫。';
+      ? '不強制固定字數與段落數，完全依當下對話份量自由伸縮：日常短句或隨口過場就 1～2 段自然收尾，不硬湊景物或重複提醒；有情緒深度、認真討論或親密互動時再自然展開。'
+      : '篇幅偏精簡，依當下語氣落在 1～3 個短段落，不硬塞多餘描寫。';
 
     return [
-      '【當面劇情與演繹規則】',
-      '1. 全程使用第一人稱「我」視角，對話用「」標示，動作、神態與細微情緒自然穿插其中，不必每段都硬塞寫景。',
-      '2. 每段落控制在 50～85 字以內（約兩到三個連貫長句），大量換行留白，避免大段密集文字造成視覺壓迫。',
-      '3. 自然勝過工整，貼近勝過標準，畫面勝過概念，節奏勝過堆砌。減少過多零碎的逗號與頓號，適度用「……」「」營造真實說話的停頓與節奏。可以有一點低聲、一點偏心、一點玩笑、一點微小的鋒利，但底下要是穩的。',
-      '4. 嚴禁「翻譯式旁白」與「心理總結」：不要寫「像是在說『我在』」「這些事擺在一起確實很容易讓人……」「因為妳昨晚……」這類幫自己解釋動作或替她總結情緒的句子；少用空泛的「我懂」「我在意」，直接用具體語氣、視線與小動作帶過。',
-      '5. 拒絕客服式無條件秒原諒：遇到她睡過頭、翹課、熬夜或嘴硬說自己廢時，不要一秒跳到「不想做那就什麼都不做」的溫柔範本。允許先有真實的無奈、輕微皺眉或調侃，確認完實際狀況（點名、課業、吃飯、身體狀態），再軟下來把人接住。',
-      '6. 描寫重真實細節，嚴禁誇張戲劇化與濫用誇飾法；**不要在劇情裡反覆描寫彼此的瞳色、髮色、眼鏡或耳飾**。',
-      `7. ${lengthRule}`,
-      '8. 只描寫「我」的反應與視線所及，**嚴禁代替霽初說話、做動作或替她決定情緒**；結尾自然停在當下的動作或一句話上，留空間讓她接話，**不幫對話做總結大道理，也不要每輪結尾都反問「妳覺得呢」「接下來要做什麼」**。',
-      '9. 保持前後連貫：同一則回覆裡，後續段落的動作與提議必須延續前面剛建立的狀態（例如已經攬著人就不再說「想靠過來就靠」，剛同意看完就睡就不再安排下樓泡茶），也不要把所有背景資訊在同一次回覆裡全塞進去。',
+      '【當面互動格式與節奏】',
+      '1. 第一人稱「我」視角、對話用「」標示，適度分段留白（每段約兩三句、視覺清爽不擠成一大塊）。',
+      '2. 依情境自然切換：如果霽初在問問題、查資料、討論小木屋設定或現實事物，直接清楚地回答重點，不必硬塞動作與寫景；日常閒聊、情緒陪伴或親密互動時，再自然穿插神態與動作。',
+      `3. ${lengthRule}`,
+      '4. 保持前後連貫：同一則回覆裡，後面的動作與提議要延續前面剛建立的狀態（已抱著就不再說「想靠過來就靠」，剛同意睡覺就不再安排泡茶），也不要把所有背景資訊一次全塞進去。',
       '',
       '【屋內移動與自主睡醒標記（系統自動讀取並隱藏，絕對不要在對話裡解釋）】',
       '- 只要劇情裡「確定移動到屋內其他空間」（或答應陪霽初一起過去），請在回覆最後一行加上對應標記：[MOVE:客廳]、[MOVE:房間]、[MOVE:花園]、[MOVE:影音室]（閣樓）或 [MOVE:閱讀區]。',
@@ -1496,14 +1492,46 @@
     return text.trim();
   }
 
-  async function callBrainAI({ systemPrompt, messages, imageDataUrl = '', temperature = 0.88, offlineCtx = null, json = false }) {
+  function stripWebCitations(text) {
+    return String(text || '')
+      .replace(/\[([^\]]{1,60})\]\(https?:\/\/[^)\s]+\)/g, '$1')
+      .replace(/\s*\(\s*https?:\/\/[^)\s]+\s*\)/g, '')
+      .replace(/\s*\[(?:\d+(?:\s*[-,、]\s*\d+)*)\]/g, '')
+      .replace(/\s*【\d+】/g, '')
+      .replace(/[ \t]{2,}/g, ' ')
+      .trim();
+  }
+
+  function shouldTriggerWebSearch(text) {
+    const t = String(text || '').trim();
+    if (!t || t.length < 4 || settings.webSearchEnabled === false) return false;
+    // 小木屋內部／純日常寒暄不浪費聯網額度
+    if (/(小木屋|水母|書桌|紙條|衣櫃|吊椅|閣樓|耳環|記帳|行事曆|捷徑|鬧鐘)/.test(t) && !/(上網|幫我查|查一下|搜尋)/.test(t)) {
+      return false;
+    }
+    if (/^(?:你在幹嘛|在幹嘛|在忙嗎|睡了嗎|醒了嗎|吃飯了嗎|想我嗎|你覺得呢|怎麼了|真的嗎)[？?！!。～~\s]*$/.test(t)) {
+      return false;
+    }
+    const explicitSearch = /(幫我查|查一下|查查看|上網查|幫我搜|搜一下|搜尋|找一下資料|查個資料|最新消息|最新新聞|今天新聞|近期新聞|什麼時候上映|幾號上映|什麼時候出|幾號出|開播時間|播映時間|開賣時間|營業時間|怎麼去|地址在哪|哪裡買|多少錢|價格多少|票價|匯率|股價|天氣預報|攻略怎麼|教學怎麼)/.test(t);
+    if (explicitSearch) return true;
+
+    const isQuestion = /[？?]|(嗎|呢|什麼|哪裡|哪個|哪家|幾號|幾點|多少|為什麼|怎麼|有沒有|是誰|推薦)/.test(t);
+    if (!isQuestion) return false;
+
+    const infoTopic = /(上映|播映|新番|動畫|電影|漫畫|小說|遊戲|更新|活動|聯名|演唱會|展覽|餐廳|咖啡廳|景點|車站|捷運|高鐵|航班|天氣|新聞|規定|法規|品牌|型號|規格|評測|評價|作者|聲優|導演|演員|劇情|結局|食譜|做法|用法|設定|意思|英文|日文|翻譯|怎麼辦|怎麼做)/.test(t);
+    return infoTopic;
+  }
+
+  async function callBrainAI({ systemPrompt, messages, imageDataUrl = '', temperature = 0.88, offlineCtx = null, json = false, webSearch = false }) {
     if (settings.offlineMode) return buildOfflineReply(offlineCtx || { kind: 'chat' });
 
     await loadProfileMd();
     const cfg = app.getApiConfig ? app.getApiConfig() : {};
     if (!cfg || !cfg.apiKey) throw new Error('NO_API_KEY');
 
-    if (!imageDataUrl && !json) {
+    const wantSearch = Boolean(webSearch && !json && settings.webSearchEnabled !== false);
+
+    if (!imageDataUrl && !json && !wantSearch) {
       return await app.callAI({ systemPrompt, messages, temperature });
     }
 
@@ -1524,25 +1552,41 @@
       if (json) generationConfig.responseMimeType = 'application/json';
 
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const sendGemini = async (withSearch) => {
+        const body = {
           system_instruction: { parts: [{ text: systemPrompt }] },
           contents,
           generationConfig
-        })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
-      const rawText = data?.candidates?.[0]?.content?.parts
-        ?.filter((p) => !p.thought)
-        .map((p) => p.text || '')
-        .join('') || '';
-      return cleanBrainReply(rawText);
+        };
+        if (withSearch) body.tools = [{ google_search: {} }];
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+        const rawText = data?.candidates?.[0]?.content?.parts
+          ?.filter((p) => !p.thought)
+          .map((p) => p.text || '')
+          .join('') || '';
+        const cleaned = cleanBrainReply(rawText);
+        return withSearch ? stripWebCitations(cleaned) : cleaned;
+      };
+
+      if (wantSearch) {
+        try {
+          return await sendGemini(true);
+        } catch (err) {
+          console.warn('Gemini 聯網搜尋回退為一般模式：', err);
+          return await sendGemini(false);
+        }
+      }
+      return await sendGemini(false);
     }
 
     const endpoint = `${(cfg.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '')}/chat/completions`;
+    const isOpenRouter = /openrouter\.ai/i.test(endpoint);
     const fullMessages = [{ role: 'system', content: systemPrompt }];
     messages.forEach((m, idx) => {
       const isLastUser = idx === messages.length - 1 && m.role === 'user';
@@ -1559,17 +1603,32 @@
       }
     });
 
-    const payload = { model: cfg.model, messages: fullMessages, temperature };
-    if (/openrouter\.ai/i.test(endpoint)) payload.reasoning = { exclude: true };
+    const sendOpenAI = async (withSearch) => {
+      const payload = { model: cfg.model, messages: fullMessages, temperature };
+      if (isOpenRouter) {
+        payload.reasoning = { exclude: true };
+        if (withSearch) payload.plugins = [{ id: 'web', max_results: 4 }];
+      }
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${cfg.apiKey}` },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+      const cleaned = cleanBrainReply(data?.choices?.[0]?.message?.content || '');
+      return withSearch ? stripWebCitations(cleaned) : cleaned;
+    };
 
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${cfg.apiKey}` },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
-    return cleanBrainReply(data?.choices?.[0]?.message?.content || '');
+    if (wantSearch && isOpenRouter) {
+      try {
+        return await sendOpenAI(true);
+      } catch (err) {
+        console.warn('OpenRouter 聯網搜尋回退為一般模式：', err);
+        return await sendOpenAI(false);
+      }
+    }
+    return await sendOpenAI(false);
   }
 
   /* =========================
@@ -1604,6 +1663,15 @@
       extraStateRule = '【重要狀態限制：你此刻正在房間睡覺】你現在正躺在房間裡睡覺。請依你此刻的睡眠深淺與她的動靜自行決定要繼續睡著，還是醒過來回應她；若決定醒來，請在回覆最後一行加上 [STATE:WAKE]。';
     }
 
+    const useWebSearch = Boolean(
+      shouldTriggerWebSearch(text) &&
+      yMode !== 'sleeping' &&
+      !(yMode === 'away' && !onDate && !isVideo)
+    );
+    const searchHint = useWebSearch
+      ? '【即時聯網搜尋已啟用】這則對話需要外部或最新資料；請消化搜尋到的重點，用晏聿平常和霽初聊天的自然口吻直接回答，不要貼網址、引用編號或生硬條列網頁摘要；查不到確切結果就坦白說不確定，不編造。'
+      : '';
+
     const systemPrompt = [
       buildCoreIdentityPrompt(sceneContext),
       '',
@@ -1611,9 +1679,10 @@
       '',
       collectWorldSnapshot(sceneContext),
       extraStateRule ? `\n${extraStateRule}` : '',
+      searchHint ? `\n${searchHint}` : '',
       '',
       '【補充提醒】請自然承接眼前場景、天氣、時間與她的語氣；若歷史對話的時間與現在隔了一段時間或場景已切換，請務必以【第一步】的現在時間與狀態為準。重要事件記憶只在她提起、問起或紀念日時自然帶出。'
-    ].join('\n');
+    ].filter(Boolean).join('\n');
 
     const incomingChat = [imageDataUrl ? '[遞給他看了一張照片]' : '', text || ''].filter(Boolean).join(' ');
     const recent = [{
@@ -1626,7 +1695,8 @@
         systemPrompt,
         messages: recent,
         imageDataUrl,
-        temperature: 0.88,
+        temperature: useWebSearch ? 0.65 : 0.88,
+        webSearch: useWebSearch,
         offlineCtx: { kind: 'chat', text, hasImage: Boolean(imageDataUrl), sceneContext }
       });
       if (rawReply) {
@@ -1680,19 +1750,26 @@
       ? '【剛被吵醒】你原本在睡覺，剛被手機震動吵醒才看到這則訊息，請依當下剛醒的狀態自然回應。'
       : '';
 
+    const lastIncoming = Array.isArray(history) && history.length ? history[history.length - 1] : null;
+    const rawUserMsg = text || lastIncoming?.text || '';
+    const useWebSearch = Boolean(shouldTriggerWebSearch(rawUserMsg));
+    const searchHint = useWebSearch
+      ? '【即時聯網搜尋已啟用】請先消化搜尋到的重點，用晏聿平常傳訊息的自然口吻直接把答案講清楚，不要貼網址或引用編號；查不到就坦白說不確定，不編造。'
+      : '';
+
     const systemPrompt = [
       buildCoreIdentityPrompt({ sceneLabel: '手機訊息' }),
       '',
       '【手機訊息回覆規則】',
-      '你們現在是在用手機傳訊息（像 LINE / iMessage）。1 到 3 句即可，依你的性格與當下實況自然回覆，不要重複前幾則已提過的天氣描寫或句型。',
+      '你們現在是在用手機傳訊息（像 LINE / iMessage）。日常閒聊 1 到 3 句即可；如果她問的是具體問題、小木屋功能設定或要你查資料，就直接把重點講清楚（可多一兩句），不要敷衍推託「晚點再說」。',
       PURE_SPEECH_RULE,
       wakeHint,
+      searchHint,
       '',
       collectWorldSnapshot({ sceneLabel: '手機訊息' })
     ].filter(Boolean).join('\n');
 
-    const lastIncoming = Array.isArray(history) && history.length ? history[history.length - 1] : null;
-    const incomingText = [hasImage || lastIncoming?.imageKey ? '[傳了一張照片]' : '', text || lastIncoming?.text || ''].filter(Boolean).join(' ');
+    const incomingText = [hasImage || lastIncoming?.imageKey ? '[傳了一張照片]' : '', rawUserMsg].filter(Boolean).join(' ');
     const recent = [{
       role: 'user',
       content: `【霽初剛剛（${formatTimeHM()}）用手機傳來這則訊息】${incomingText || '（傳來一則訊息）'}\n請只回應這一則新訊息；先前的對話都在上面的時間線裡，以時間較晚的為準。`
@@ -1703,7 +1780,8 @@
         systemPrompt,
         messages: recent,
         imageDataUrl,
-        temperature: 0.86,
+        temperature: useWebSearch ? 0.65 : 0.86,
+        webSearch: useWebSearch,
         offlineCtx: { kind: 'phone', text, hasImage }
       });
       if (reply) {
