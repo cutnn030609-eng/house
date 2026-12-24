@@ -1489,6 +1489,8 @@
       text = text.replace(/^[\s\S]*?<\/(think|thought|thinking|reasoning)>/i, '');
     }
     text = text.replace(/<(think|thought|thinking|reasoning)>[\s\S]*$/gi, '');
+    text = text.replace(/\s*(?:\[|【)\s*(?:對話結束|对话结束|回合結束|本輪結束|對話完畢|END(?:\s+OF\s+(?:CONVERSATION|DIALOGUE))?)\s*(?:\]|】)/gi, '');
+    text = text.replace(/\s*(?:\[|【)\s*完\s*(?:\]|】)\s*$/g, '');
     return text.trim();
   }
 
