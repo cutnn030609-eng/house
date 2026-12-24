@@ -139,47 +139,6 @@
       mix-blend-mode: screen;
       opacity: 0;
     }
-        /* 窗外獨立夜幕層（沿用天氣畫布的門窗輪廓） */
-    .window-night-layer {
-      position: absolute;
-      left: 30%;
-      top: 0%;
-      width: 40%;
-      height: 70%;
-      pointer-events: none;
-      z-index: 3;
-      mix-blend-mode: multiply;
-      opacity: 0;
-      transition: opacity 0.6s ease;
-      -webkit-clip-path: polygon(
-        50% 1%,
-        68% 14%,
-        87% 43%,
-        90% 74%,
-        75% 80%,
-        71% 98%,
-        40% 98%,
-        40% 85%,
-        6% 85%,
-        8% 63%,
-        13% 43%,
-        32% 14%
-      );
-      clip-path: polygon(
-        50% 1%,
-        68% 14%,
-        87% 43%,
-        90% 74%,
-        75% 80%,
-        71% 98%,
-        40% 98%,
-        40% 85%,
-        6% 85%,
-        8% 63%,
-        13% 43%,
-        32% 14%
-      );
-    }
 
         /* 窗外天氣粒子層 */
     .weather-layer {
@@ -1160,7 +1119,6 @@
       <!-- 純 CSS 輕量天色與暖燈層 -->
       <div class="atmosphere-layer" id="atmosphereGrade"></div>
       <div class="atmosphere-layer" id="atmosphereTint"></div>
-      <div class="window-night-layer" id="windowNightLayer"></div>
       <div class="atmosphere-layer" id="lampWarmGlow"></div>
 
       <!-- 窗外天氣粒子 -->
@@ -1909,7 +1867,6 @@
       const clockText = document.getElementById('clockText');
       const atmosphereGrade = document.getElementById('atmosphereGrade');
       const atmosphereTint = document.getElementById('atmosphereTint');
-            const windowNightLayer = document.getElementById('windowNightLayer');
       const lampWarmGlow = document.getElementById('lampWarmGlow');
       const btnFloorLamp = document.getElementById('btnFloorLamp');
       const weatherLayer = document.getElementById('weatherLayer');
@@ -2347,20 +2304,6 @@
 
         const [tr, tg, tb, ta] = light.tint;
         atmosphereTint.style.background = ta > 0.005 ? `rgba(${tr},${tg},${tb},${ta.toFixed(3)})` : 'transparent';
-
-                if (windowNightLayer) {
-          const nightStrength = Math.max(0, Math.min(1, (baseDark - 0.18) / 0.44));
-          if (nightStrength <= 0.005) {
-            windowNightLayer.style.opacity = '0';
-          } else {
-            const topAlpha = (nightStrength * (lampOn ? 0.92 : 0.86)).toFixed(3);
-            const midAlpha = (nightStrength * (lampOn ? 0.78 : 0.68)).toFixed(3);
-            const botAlpha = (nightStrength * (lampOn ? 0.60 : 0.46)).toFixed(3);
-            windowNightLayer.style.background =
-              `linear-gradient(180deg, rgba(${light.r},${light.g},${light.b},${topAlpha}) 0%, rgba(${light.r},${light.g},${light.b},${topAlpha}) 44%, rgba(${light.r},${light.g},${light.b},${midAlpha}) 66%, rgba(${light.r},${light.g},${light.b},${botAlpha}) 100%)`;
-                        windowNightLayer.style.opacity = '1';
-          }
-        }
 
         btnFloorLamp.classList.toggle('on', lampOn);
         localStorage.setItem('cabin_lamp_on', String(lampOn));
