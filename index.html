@@ -2348,6 +2348,21 @@
         const [tr, tg, tb, ta] = light.tint;
         atmosphereTint.style.background = ta > 0.005 ? `rgba(${tr},${tg},${tb},${ta.toFixed(3)})` : 'transparent';
 
+                if (windowNightLayer) {
+          const nightStrength = Math.max(0, Math.min(1, (baseDark - 0.18) / 0.44));
+          if (nightStrength <= 0.005) {
+            windowNightLayer.style.opacity = '0';
+          } else {
+            const topAlpha = (nightStrength * (lampOn ? 0.92 : 0.86)).toFixed(3);
+            const midAlpha = (nightStrength * (lampOn ? 0.78 : 0.68)).toFixed(3);
+            const botAlpha = (nightStrength * (lampOn ? 0.60 : 0.46)).toFixed(3);
+            windowNightLayer.style.background =
+              `linear-gradient(180deg, rgba(${light.r},${light.g},${light.b},${topAlpha}) 0%, rgba(${light.r},${light.g},${light.b},${topAlpha}) 44%, rgba(${light.r},${light.g},${light.b},${midAlpha}) 66%, rgba(${light.r},${light.g},${light.b},${botAlpha}) 100%)`;
+            windowNightLayer.style.opacity = '1';
+          }
+        }
+```[span_2](start_span)[span_2](end_span)
+        
         btnFloorLamp.classList.toggle('on', lampOn);
         localStorage.setItem('cabin_lamp_on', String(lampOn));
 
