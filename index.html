@@ -139,6 +139,47 @@
       mix-blend-mode: screen;
       opacity: 0;
     }
+        /* 窗外獨立夜幕層（沿用天氣畫布的門窗輪廓） */
+    .window-night-layer {
+      position: absolute;
+      left: 30%;
+      top: 0%;
+      width: 40%;
+      height: 70%;
+      pointer-events: none;
+      z-index: 3;
+      mix-blend-mode: multiply;
+      opacity: 0;
+      transition: opacity 0.6s ease;
+      -webkit-clip-path: polygon(
+        50% 1%,
+        68% 14%,
+        87% 43%,
+        90% 74%,
+        75% 80%,
+        71% 98%,
+        40% 98%,
+        40% 85%,
+        6% 85%,
+        8% 63%,
+        13% 43%,
+        32% 14%
+      );
+      clip-path: polygon(
+        50% 1%,
+        68% 14%,
+        87% 43%,
+        90% 74%,
+        75% 80%,
+        71% 98%,
+        40% 98%,
+        40% 85%,
+        6% 85%,
+        8% 63%,
+        13% 43%,
+        32% 14%
+      );
+    }
 
         /* 窗外天氣粒子層 */
     .weather-layer {
