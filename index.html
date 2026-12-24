@@ -2426,21 +2426,23 @@
         }
 
         const gradeDark = hasNightBg
-          ? Math.min(0.70, light.dark * (1 - nightBlend * 0.85) + weatherDimBonus)
+          ? Math.min(0.70, light.dark * (1 - nightBlend * 0.42) + weatherDimBonus)
           : baseDark;
 
         if (lampOn) {
-          const topDark = (gradeDark * 0.68).toFixed(3);
-          const bottomDark = (gradeDark * 0.28).toFixed(3);
+          const topDark = (gradeDark * (hasNightBg ? 0.30 : 0.48)).toFixed(3);
+          const bottomDark = (hasNightBg ? 0 : gradeDark * 0.14).toFixed(3);
           atmosphereGrade.style.background = gradeDark > 0.005
-            ? `linear-gradient(180deg, rgba(${light.r},${light.g},${light.b},${topDark}) 0%, rgba(${light.r},${light.g},${light.b},${bottomDark}) 100%)`
+            ? `linear-gradient(180deg, rgba(${light.r},${light.g},${light.b},${topDark}) 0%, rgba(${light.r},${light.g},${light.b},${bottomDark}) 56%)`
             : 'transparent';
-          lampWarmGlow.style.opacity = (0.55 + baseDark * 0.45).toFixed(2);
+          lampWarmLift.style.opacity = Math.min(1, 0.28 + baseDark * 1.1).toFixed(2);
+          lampWarmGlow.style.opacity = Math.min(1, 0.36 + baseDark * 0.95).toFixed(2);
         } else {
           const d = gradeDark.toFixed(3);
           atmosphereGrade.style.background = gradeDark > 0.005
             ? `rgba(${light.r},${light.g},${light.b},${d})`
             : 'transparent';
+          lampWarmLift.style.opacity = '0';
           lampWarmGlow.style.opacity = '0';
         }
 
