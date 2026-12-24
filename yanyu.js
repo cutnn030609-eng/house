@@ -929,8 +929,7 @@
     const layoutPrompt = insideCabin && window.CabinMap?.buildHouseLayoutPrompt
       ? window.CabinMap.buildHouseLayoutPrompt(sceneContext?.sceneKey || sceneContext?.sceneLabel || '')
       : '';
-    return [baseProfile, spaceRule, layoutPrompt].filter(Boolean).join('\n\n');
-  }
+    return [baseProfile, VOICE_CALIBRATION_RULE, spaceRule, layoutPrompt].filter(Boolean).join('\n\n');
 
   function buildStoryStylePrompt() {
     const lengthRule = settings.chatLengthMode === 'long'
