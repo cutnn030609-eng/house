@@ -2369,6 +2369,31 @@
         return LIGHTING_STOPS[0];
       }
 
+            const NIGHT_BLEND_STOPS = [
+        { h: 0.0,  v: 1.00 },
+        { h: 4.8,  v: 1.00 },
+        { h: 6.2,  v: 0.35 },
+        { h: 7.5,  v: 0.00 },
+        { h: 16.5, v: 0.00 },
+        { h: 17.8, v: 0.45 },
+        { h: 19.2, v: 0.95 },
+        { h: 20.0, v: 1.00 },
+        { h: 24.0, v: 1.00 }
+      ];
+
+      function sampleNightBlend(hourFloat) {
+        const h = ((hourFloat % 24) + 24) % 24;
+        for (let i = 0; i < NIGHT_BLEND_STOPS.length - 1; i++) {
+          const a = NIGHT_BLEND_STOPS[i];
+          const b = NIGHT_BLEND_STOPS[i + 1];
+          if (h >= a.h && h <= b.h) {
+            const t = (h - a.h) / (b.h - a.h || 1);
+            return lerp(a.v, b.v, t);
+          }
+        }
+        return 0;
+      }
+
       function applyEnvironment(emitEvent = true) {
         syncEffectiveWeather();
         const mins = getCurrentMinutes();
@@ -2379,20 +2404,36 @@
 
         const weatherDimBonus = weather === 'rain' ? 0.08 : (weather === 'fog' ? 0.04 : 0);
         const baseDark = Math.min(0.70, light.dark + weatherDimBonus);
+        const nightBlend = hasNightBg ? sampleNightBlend(mins / 60) : 0;
+
+        if (sceneBgNight) {
+          sceneBgNight.style.opacity = nightBlend.toFixed(3);
+        }
+
+        const gradeDark = hasNightBg
+          ? Math.min(0.70, light.dark * (1 - nightBlend * 0.85) + weatherDimBonus)
+          : baseDark;
 
         if (lampOn) {
-          const topDark = (baseDark * 0.68).toFixed(3);
-          const bottomDark = (baseDark * 0.28).toFixed(3);
-          atmosphereGrade.style.background = `linear-gradient(180deg, rgba(${light.r},${light.g},${light.b},${topDark}) 0%, rgba(${light.r},${light.g},${light.b},${bottomDark}) 100%)`;
+          const topDark = (gradeDark * 0.68).toFixed(3);
+          const bottomDark = (gradeDark * 0.28).toFixed(3);
+          atmosphereGrade.style.background = gradeDark > 0.005
+            ? `linear-gradient(180deg, rgba(${light.r},${light.g},${light.b},${topDark}) 0%, rgba(${light.r},${light.g},${light.b},${bottomDark}) 100%)`
+            : 'transparent';
           lampWarmGlow.style.opacity = (0.55 + baseDark * 0.45).toFixed(2);
         } else {
-          const d = baseDark.toFixed(3);
-          atmosphereGrade.style.background = `rgba(${light.r},${light.g},${light.b},${d})`;
+          const d = gradeDark.toFixed(3);
+          atmosphereGrade.style.background = gradeDark > 0.005
+            ? `rgba(${light.r},${light.g},${light.b},${d})`
+            : 'transparent';
           lampWarmGlow.style.opacity = '0';
         }
 
         const [tr, tg, tb, ta] = light.tint;
-        atmosphereTint.style.background = ta > 0.005 ? `rgba(${tr},${tg},${tb},${ta.toFixed(3)})` : 'transparent';
+        const effectiveTa = hasNightBg ? ta * (1 - nightBlend * 0.65) : ta;
+        atmosphereTint.style.background = effectiveTa > 0.005
+          ? `rgba(${tr},${tg},${tb},${effectiveTa.toFixed(3)})`
+          : 'transparent';
 
         btnFloorLamp.classList.toggle('on', lampOn);
         localStorage.setItem('cabin_lamp_on', String(lampOn));
