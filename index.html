@@ -1259,16 +1259,29 @@
         <button class="close-btn" type="button" data-close="settingsModal">×</button>
       </div>
       <div class="modal-body">
-        <div class="section-block">
+                <div class="section-block">
           <h3 class="section-title">主畫面照片</h3>
-          <div class="row-actions">
-            <label class="btn primary" style="cursor:pointer;">
-              選擇照片
-              <input type="file" id="bgFileInput" accept="image/*" hidden />
-            </label>
-            <button class="btn" type="button" id="btnResetBg">恢復預設 (bg.jpg)</button>
+          <div class="field">
+            <label>白天底圖</label>
+            <div class="row-actions">
+              <label class="btn primary" style="cursor:pointer;">
+                選擇白天照片
+                <input type="file" id="bgFileInput" accept="image/*" hidden />
+              </label>
+              <button class="btn" type="button" id="btnResetBg">恢復預設 (bg.jpg)</button>
+            </div>
           </div>
-          <p class="hint-text">照片會自動壓縮成適合螢幕的解析度並存在本機資料庫裡，重新整理也不會消失。</p>
+          <div class="field" style="margin-bottom:0;">
+            <label>夜晚底圖（黃昏起平滑淡入，未設定則維持單圖暗化）</label>
+            <div class="row-actions">
+              <label class="btn primary" style="cursor:pointer;">
+                選擇夜景照片
+                <input type="file" id="bgNightFileInput" accept="image/*" hidden />
+              </label>
+              <button class="btn" type="button" id="btnResetNightBg">恢復預設 (bg_night.jpg)</button>
+            </div>
+          </div>
+          <p class="hint-text">兩張照片都會自動壓縮並存在本機資料庫裡，重新整理也不會消失。</p>
         </div>
 
         <div class="section-block">
