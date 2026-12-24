@@ -1703,6 +1703,23 @@
         }
       }, true);
 
+            const sceneBgNight = document.getElementById('sceneBgNight');
+      let currentNightBgObjectUrl = null;
+      let hasNightBg = false;
+
+      sceneBgNight.addEventListener('load', () => {
+        hasNightBg = true;
+        sceneBgNight.style.display = 'block';
+        applyEnvironment(false);
+      });
+
+      sceneBgNight.addEventListener('error', () => {
+        hasNightBg = false;
+        sceneBgNight.style.display = 'none';
+        sceneBgNight.style.opacity = '0';
+        applyEnvironment(false);
+      });
+
       async function loadSavedBackground() {
         try {
           const blob = await dbHelper.get('kv', 'main_bg_blob');
@@ -1713,6 +1730,22 @@
           }
         } catch (err) {
           console.warn('讀取背景圖失敗：', err);
+        }
+
+        try {
+          const nightBlob = await dbHelper.get('kv', 'main_bg_night_blob');
+          if (nightBlob instanceof Blob) {
+            if (currentNightBgObjectUrl) URL.revokeObjectURL(currentNightBgObjectUrl);
+            currentNightBgObjectUrl = URL.createObjectURL(nightBlob);
+            sceneBgNight.style.display = 'block';
+            sceneBgNight.src = currentNightBgObjectUrl;
+          } else if (sceneBgNight.complete && sceneBgNight.naturalWidth > 0) {
+            hasNightBg = true;
+            sceneBgNight.style.display = 'block';
+            applyEnvironment(false);
+          }
+        } catch (err) {
+          console.warn('讀取夜景背景圖失敗：', err);
         }
       }
 
@@ -1725,7 +1758,7 @@
           if (currentBgObjectUrl) URL.revokeObjectURL(currentBgObjectUrl);
           currentBgObjectUrl = URL.createObjectURL(optimizedBlob);
           sceneBg.src = currentBgObjectUrl;
-          showToast('主畫面照片已更新並儲存');
+          showToast('白天底圖已更新並儲存');
         } catch {
           showToast('照片儲存失敗，請再試一次');
         } finally {
@@ -1741,6 +1774,40 @@
         }
         sceneBg.src = './bg.jpg';
         showToast('已切回預設 bg.jpg');
+      });
+
+      document.getElementById('bgNightFileInput').addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+          const optimizedBlob = await compressImageToBlob(file, 1600, 0.85);
+          await dbHelper.set('kv', optimizedBlob, 'main_bg_night_blob');
+          if (currentNightBgObjectUrl) URL.revokeObjectURL(currentNightBgObjectUrl);
+          currentNightBgObjectUrl = URL.createObjectURL(optimizedBlob);
+          sceneBgNight.style.display = 'block';
+          sceneBgNight.src = currentNightBgObjectUrl;
+          showToast('夜晚底圖已更新並儲存');
+        } catch {
+          showToast('夜景照片儲存失敗，請再試一次');
+        } finally {
+          e.target.value = '';
+        }
+      });
+
+      document.getElementById('btnResetNightBg').addEventListener('click', async () => {
+        await dbHelper.delete('kv', 'main_bg_night_blob');
+        const hadBlob = Boolean(currentNightBgObjectUrl);
+        if (currentNightBgObjectUrl) {
+          URL.revokeObjectURL(currentNightBgObjectUrl);
+          currentNightBgObjectUrl = null;
+        }
+        if (hadBlob || !sceneBgNight.complete || !sceneBgNight.naturalWidth) {
+          hasNightBg = false;
+          sceneBgNight.style.display = 'block';
+          sceneBgNight.src = './bg_night.jpg';
+        }
+        applyEnvironment(false);
+        showToast('已恢復預設夜晚底圖 (bg_night.jpg)');
       });
 
       const toggleHintsEl = document.getElementById('toggleHints');
