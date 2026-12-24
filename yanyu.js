@@ -1532,7 +1532,7 @@
     const wantSearch = Boolean(webSearch && !json && settings.webSearchEnabled !== false);
 
     if (!imageDataUrl && !json && !wantSearch) {
-      return await app.callAI({ systemPrompt, messages, temperature });
+      return cleanBrainReply(await app.callAI({ systemPrompt, messages, temperature }));
     }
 
     if (cfg.provider === 'gemini') {
