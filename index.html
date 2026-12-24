@@ -2544,12 +2544,19 @@
         const slot = getSlotFromMinutes(getCurrentMinutes());
 
         weatherCtx.save();
-        weatherCtx.beginPath();
-        weatherCtx.moveTo(weatherW * 0.52, weatherH * 0.04);
-        weatherCtx.lineTo(weatherW * 0.89, weatherH * 0.50);
-        weatherCtx.lineTo(weatherW * 0.91, weatherH * 0.96);
-        weatherCtx.lineTo(weatherW * 0.10, weatherH * 0.96);
-        weatherCtx.lineTo(weatherW * 0.12, weatherH * 0.50);
+                weatherCtx.beginPath();
+        weatherCtx.moveTo(weatherW * 0.50, weatherH * 0.01); // 頂端小三角尖角
+        weatherCtx.lineTo(weatherW * 0.68, weatherH * 0.14); // 右上橫樑與窗簾交界
+        weatherCtx.lineTo(weatherW * 0.87, weatherH * 0.43); // 右側窗簾中橫框
+        weatherCtx.lineTo(weatherW * 0.90, weatherH * 0.74); // 右側窗簾（盆栽上方）
+        weatherCtx.lineTo(weatherW * 0.75, weatherH * 0.80); // 避開右下盆栽葉子
+        weatherCtx.lineTo(weatherW * 0.71, weatherH * 0.98); // 滑門底軌（提燈左側）
+        weatherCtx.lineTo(weatherW * 0.40, weatherH * 0.98); // 滑門底軌（書桌右側）
+        weatherCtx.lineTo(weatherW * 0.40, weatherH * 0.88); // 書桌桌面右緣
+        weatherCtx.lineTo(weatherW * 0.06, weatherH * 0.88); // 書桌桌面左緣
+        weatherCtx.lineTo(weatherW * 0.08, weatherH * 0.63); // 左側窗簾中段
+        weatherCtx.lineTo(weatherW * 0.13, weatherH * 0.43); // 左側窗簾中橫框
+        weatherCtx.lineTo(weatherW * 0.32, weatherH * 0.14); // 左上橫樑與窗簾交界
         weatherCtx.closePath();
         weatherCtx.clip();
 
