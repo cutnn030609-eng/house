@@ -1709,7 +1709,7 @@
         systemPrompt,
         messages: recent,
         imageDataUrl,
-        temperature: useWebSearch ? 0.65 : 0.88,
+        temperature: useWebSearch ? 0.62 : 0.72,
         webSearch: useWebSearch,
         offlineCtx: { kind: 'chat', text, hasImage: Boolean(imageDataUrl), sceneContext }
       });
