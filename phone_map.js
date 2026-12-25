@@ -16,98 +16,112 @@
     settingsKey: 'cabin_phone_map_settings'
   };
 
-  // 座標對應「轉 180 度後的小屋剖面圖」：左＝客廳、左下＝花園涼亭、右1F＝房間、右2F＝閣樓影音室、右下大門外＝外出
+  // 座標對應「左私右公」新版直式剖面圖：
+  // 2F＝閣樓影音室、1F左後＝浴室、1F左前＝房間、1F右後＝廚房、1F右前＝客廳、右前方前廊＝花園涼亭與玄關、右下拱門外＝外出
   const HOUSE_SPACES = {
     living: {
       id: 'living',
       name: '客廳',
       shortName: '客廳',
-      floor: '1F 左側',
+      floor: '1F 右前',
       locationText: '小木屋 · 客廳',
       moduleName: null,
-      furniture: ['沙發', '壁爐', '大書櫃', '書桌', '落地窗', '落地燈'],
-      desc: '一樓主要活動空間，靠牆是大書櫃與壁爐沙發，中間落地窗前放著書桌，推開落地窗直接通往花園涼亭。',
-      connections: ['房間（往右進門）', '花園涼亭（從落地窗往外走）', '沙發閱讀區', '廚房'],
-      pin: { x: 34, y: 55 },
-      hotspot: { left: 5, top: 36, width: 47, height: 27, label: '客廳' }
+      furniture: ['沙發', '茶几', '黑色鑄鐵火爐', '大書櫃', '書桌', '落地窗與白紗簾', '暖黃落地燈'],
+      desc: '一樓右側主要活動空間，靠左隔間牆是大書櫃與通往房間的木門，靠右牆是黑色鑄鐵火爐與沙發，前方落地窗與大門連著玄關前廊與花園涼亭。',
+      connections: ['房間（往左進門）', '廚房（客廳後方）', '花園涼亭與玄關（推開前方落地窗或大門）', '沙發閱讀區'],
+      pin: { x: 69, y: 57 },
+      hotspot: { left: 44, top: 47, width: 50, height: 19, label: '客廳' }
     },
     reading: {
       id: 'reading',
       name: '沙發閱讀區',
       shortName: '閱讀區',
-      floor: '1F 左側（客廳內）',
+      floor: '1F 右前（客廳沙發區）',
       locationText: '小木屋 · 閱讀區',
       moduleName: 'reading',
-      furniture: ['沙發', '茶几', '壁爐', '暖黃落地燈'],
-      desc: '位於客廳左側壁爐與沙發這一帶，適合靠在一起安靜看書、休息。',
-      connections: ['客廳', '花園涼亭', '房間'],
-      pin: { x: 25, y: 54 },
+      furniture: ['沙發', '茶几', '黑色鑄鐵火爐', '暖黃落地燈', '地毯'],
+      desc: '位於客廳右側鑄鐵火爐與沙發這一帶，適合靠在一起安靜看書、取暖休息。',
+      connections: ['客廳', '廚房', '花園涼亭', '房間'],
+      pin: { x: 74, y: 56 },
       hotspot: null
     },
     desk: {
       id: 'desk',
       name: '書桌',
       shortName: '書桌',
-      floor: '1F 左側（客廳窗邊）',
+      floor: '1F 右前（客廳靠窗與書櫃旁）',
       locationText: '小木屋 · 書桌',
       moduleName: 'desk',
       furniture: ['木書桌', '檯燈', '筆架', '便條紙', '筆記本'],
-      desc: '位於客廳落地窗旁，處理書稿、寫紙條與放生活小物的地方。',
+      desc: '位於客廳落地窗與大書櫃之間，處理書稿、寫紙條與放生活小物的地方。',
       connections: ['客廳', '花園涼亭', '房間'],
-      pin: { x: 56, y: 66 },
+      pin: { x: 58, y: 63 },
       hotspot: null
     },
     kitchen: {
       id: 'kitchen',
       name: '廚房',
       shortName: '廚房',
-      floor: '1F 內側',
+      floor: '1F 右後（半開放式）',
       locationText: '小木屋 · 廚房',
       moduleName: null,
-      furniture: ['流理台', '茶壺', '杯具', '簡單廚具'],
-      desc: '緊鄰客廳內側的小廚房，泡茶、倒水或準備簡單餐點的地方。',
+      furniture: ['L型木流理台', '小中島吧台與高腳椅', '薄荷綠復古小冰箱', '爐灶', '茶壺與茶罐'],
+      desc: '緊鄰客廳後方的半開放式小廚房，泡茶、倒水、煮湯或準備簡單餐點的地方，一轉身就能把熱茶遞到客廳。',
       connections: ['客廳'],
-      pin: { x: 43, y: 47 },
+      pin: { x: 61, y: 47 },
       hotspot: null
     },
     bedroom: {
       id: 'bedroom',
       name: '房間',
       shortName: '房間',
-      floor: '1F 右側',
+      floor: '1F 左前',
       locationText: '小木屋 · 房間',
       moduleName: 'bedroom',
-      furniture: ['雙人床', '黃色鴨鴨玩偶', '暖黃床頭燈', '發光水母缸', '木樓梯'],
-      desc: '從客廳往裡走的臥室，偏暗安靜，靠窗放著發光水母缸，房內有木樓梯直接通往二樓閣樓影音室。',
-      connections: ['客廳（往左回客廳）', '二樓閣樓影音室（走房內木樓梯往上）'],
-      pin: { x: 79, y: 58 },
-      hotspot: { left: 55, top: 45, width: 41, height: 23, label: '房間' }
+      furniture: ['低矮原木雙人床', '毛茸茸黃色鴨鴨玩偶', '暖黃床頭燈', '發光水母缸', '床頭木層板與綠植'],
+      desc: '從客廳往左推門進來的私密臥室，深灰炭色牆面沉靜安穩，床邊放著發光水母缸與大隻黃鴨鴨，後方接著木質浴室，往內有木樓梯直通二樓閣樓影音室。',
+      connections: ['客廳（往右回客廳）', '浴室（往後方走）', '二樓閣樓影音室（走木樓梯往上）'],
+      pin: { x: 24, y: 66 },
+      hotspot: { left: 5, top: 52, width: 36, height: 20, label: '房間' }
+    },
+    bathroom: {
+      id: 'bathroom',
+      name: '浴室',
+      shortName: '浴室',
+      floor: '1F 左後（房間後方）',
+      locationText: '小木屋 · 浴室',
+      moduleName: null,
+      furniture: ['深泡澡木浴缸', '木頭洗手台與鏡子', '小森林窗', '毛巾架'],
+      desc: '緊貼臥室後方的溫潤木質小浴室，靠窗放著深浴缸，適合洗熱水澡、泡澡放鬆。',
+      connections: ['房間'],
+      pin: { x: 22, y: 47 },
+      hotspot: null
     },
     attic: {
       id: 'attic',
       name: '閣樓影音室',
       shortName: '閣樓',
-      floor: '2F 樓上（房間正上方）',
+      floor: '2F 樓上（一樓後方正上方）',
       locationText: '小木屋 · 影音室',
       moduleName: 'attic',
-      furniture: ['投影機與大布幕', '環形懶骨頭大沙發', '矮木桌', '天窗', '暖黃串燈', '影音書櫃'],
-      desc: '小木屋唯一的二樓空間（「樓上」固定指這裡），從房間走木樓梯上來，專門用來窩著看電影、追劇、看動漫與打遊戲。',
-      connections: ['房間（下木樓梯回房間）'],
-      pin: { x: 71, y: 34 },
-      hotspot: { left: 48, top: 18, width: 48, height: 26, label: '閣樓影音室' }
+      furniture: ['投影機與大布幕', 'L型大懶人沙發與針織毯', '矮木桌', '天窗', '暖黃串燈', '矮木書櫃'],
+      desc: '小木屋唯一的二樓空間（「樓上」固定指這裡），從一樓左側走木樓梯上來，專門用來窩在 L 型大懶人沙發上看電影、追劇、看動漫與打遊戲。',
+      connections: ['房間與浴室（下木樓梯）'],
+      pin: { x: 49, y: 31 },
+      hotspot: { left: 22, top: 15, width: 55, height: 24, label: '閣樓影音室' }
     },
     garden: {
       id: 'garden',
       name: '花園涼亭',
       shortName: '花園',
-      floor: '1F 戶外（客廳落地窗外）',
+      floor: '1F 戶外前廊（客廳正前方）',
       locationText: '小木屋 · 花園',
       moduleName: 'garden',
-      furniture: ['木頭涼亭', '編織吊椅', '小木桌', '暖色提燈', '四季花圃與石板小徑'],
-      desc: '連著客廳大落地窗延伸出去的木頭涼亭與庭院，可以在吊椅上吹風、看書或小睡。',
-      connections: ['客廳（推開落地窗進客廳）', '木柵欄大門（外出小徑）'],
-      pin: { x: 22, y: 74 },
-      hotspot: { left: 4, top: 63, width: 43, height: 23, label: '花園涼亭' }
+      furniture: ['木造前廊與玄關鞋凳', '木頭涼亭', '編織吊椅', '小木桌', '暖色提燈', '左側小池塘與石板花徑'],
+      desc: '客廳正前方延伸出去的一體式木頭前廊，右半是玄關大門，左半連著落地窗外的木涼亭與編織吊椅，階梯下去是石板花徑、小池塘與木柵欄拱門。',
+      connections: ['客廳（推開落地窗或玄關大門）', '木柵欄拱門（外出小徑）'],
+      pin: { x: 50, y: 78 },
+      hotspot: { left: 34, top: 67, width: 52, height: 18, label: '花園涼亭' }
     },
     outside: {
       id: 'outside',
@@ -117,9 +131,9 @@
       locationText: '外出中',
       moduleName: 'outside',
       furniture: [],
-      desc: '離開小木屋圍欄大門、外出走走或約會中。',
+      desc: '離開小木屋木柵欄拱門、外出走走或約會中。',
       connections: ['花園涼亭'],
-      pin: { x: 68, y: 89 },
+      pin: { x: 80, y: 92 },
       hotspot: null
     }
   };
@@ -127,15 +141,18 @@
   // 供 yanyu.js 共用的地點名稱對照表
   const PLACE_MAP = {
     客廳: '小木屋 · 客廳',
+    玄關: '小木屋 · 客廳',
     書桌: '小木屋 · 書桌',
     閱讀區: '小木屋 · 閱讀區',
     沙發閱讀區: '小木屋 · 閱讀區',
     廚房: '小木屋 · 廚房',
     花園: '小木屋 · 花園',
     涼亭: '小木屋 · 花園',
+    前廊: '小木屋 · 花園',
     花園涼亭: '小木屋 · 花園',
     房間: '小木屋 · 房間',
     臥室: '小木屋 · 房間',
+    浴室: '小木屋 · 浴室',
     影音室: '小木屋 · 影音室',
     視聽室: '小木屋 · 影音室',
     閣樓: '小木屋 · 影音室',
@@ -157,12 +174,13 @@
     if (!raw) return 'living';
     if (HOUSE_SPACES[raw]) return raw;
     if (/閣樓|影音|視聽|樓上|二樓|attic/i.test(raw)) return 'attic';
-    if (/花園|涼亭|吊椅|庭院|garden/i.test(raw)) return 'garden';
+    if (/花園|涼亭|吊椅|庭院|前廊|池塘|garden/i.test(raw)) return 'garden';
+    if (/浴室|洗澡|泡澡|bath/i.test(raw)) return 'bathroom';
     if (/房間|臥室|睡覺|床|bedroom/i.test(raw)) return 'bedroom';
     if (/閱讀區|reading/i.test(raw)) return 'reading';
     if (/書桌|desk/i.test(raw)) return 'desk';
     if (/廚房|kitchen/i.test(raw)) return 'kitchen';
-    if (/客廳|living/i.test(raw)) return 'living';
+    if (/客廳|玄關|living/i.test(raw)) return 'living';
     if (/出門|外出|約會|outside|date/i.test(raw)) return 'outside';
     return 'living';
   }
@@ -208,7 +226,7 @@
       return { spaceId: 'outside', mode: 'away', label: dest || '外出中', activity: '獨自外出中' };
     }
 
-    // 優先序：閣樓（可能在房間上層）> 花園 > 閱讀區 > 房間 > 書桌 > 客廳
+    // 優先序：閣樓（可能在房間上層）> 花園 > 閱讀區 > 房間 > 書桌 > 浴室 > 客廳
     if (window.CabinAttic?.isOpen?.() || window.CabinAttic?.isActive?.() || activeMod === 'attic' || /閣樓|影音/.test(jLoc)) {
       const st = window.CabinAttic?.getState?.();
       const act = st?.modeLabel ? `${st.modeLabel}${st.title ? `《${st.title}》` : ''}` : '';
@@ -229,6 +247,9 @@
     }
     if (activeMod === 'desk' || /書桌/.test(jLoc)) {
       return { spaceId: 'desk', mode: jMode, label: '書桌', activity: '' };
+    }
+    if (/浴室/.test(jLoc)) {
+      return { spaceId: 'bathroom', mode: jMode, label: '浴室', activity: '' };
     }
     return { spaceId: 'living', mode: jMode, label: '客廳', activity: '' };
   }
@@ -267,7 +288,7 @@
     const yPos = getCurrentYanyuPosition();
     const activeSpace = currentSpaceKey ? getSpace(currentSpaceKey) : getSpace(jPos.spaceId);
 
-    const floorList = ['living', 'bedroom', 'attic', 'garden', 'kitchen']
+    const floorList = ['living', 'kitchen', 'bedroom', 'bathroom', 'attic', 'garden']
       .map((id) => {
         const s = HOUSE_SPACES[id];
         const furn = s.furniture.length ? `（家具：${s.furniture.join('、')}）` : '';
@@ -280,8 +301,8 @@
       floorList,
       '',
       '【空間互動鐵則】',
-      '1. 「樓上」固定指二樓的「閣樓影音室」（從房間走木樓梯上去），絕對不要反問哪一層是樓上。',
-      '2. 動線：客廳落地窗外是花園涼亭；客廳往裡走是房間；房間往上是閣樓影音室。',
+      '1. 「樓上」固定指二樓的「閣樓影音室」（從一樓左側走木樓梯上去），絕對不要反問哪一層是樓上。',
+      '2. 動線為「左私右公」：右前是客廳、右後是半開放式廚房、客廳正前方落地窗與大門連著玄關前廊與花園涼亭；客廳往左推門進房間、房間後方是木質浴室；從左側走木樓梯上樓即為閣樓影音室。',
       `3. 你們此刻位置：霽初在「${getSpace(jPos.spaceId).name}」，你在「${yPos.spaceId === 'outside' ? yPos.label : getSpace(yPos.spaceId).name}」。`,
       activeSpace && activeSpace.id !== 'outside' && activeSpace.furniture.length
         ? `4. 目前對話空間「${activeSpace.name}」裡有的家具為：${activeSpace.furniture.join('、')}。不要憑空互動其他房間才有的家具（例如人在客廳不要挪椅子到床邊、人在房間不要把筆放回客廳書桌筆架）。`
@@ -403,7 +424,7 @@
     if (target !== 'reading') {
       try { if (window.CabinReading?.close) window.CabinReading.close(); } catch {}
     }
-    if (target !== 'bedroom') {
+    if (target !== 'bedroom' && target !== 'bathroom') {
       try { if (window.CabinBedroom?.close) window.CabinBedroom.close(); } catch {}
     }
     if (typeof app.closeModule === 'function') {
@@ -417,7 +438,7 @@
       app.openModule('desk');
     } else if (target === 'reading') {
       app.openModule('reading');
-    } else if (target === 'bedroom') {
+    } else if (target === 'bedroom' || target === 'bathroom') {
       app.openModule('bedroom');
     } else if (target === 'garden') {
       app.openModule('garden');
@@ -541,13 +562,13 @@
       opacity: 0;
     }
 
-    /* 外出大門點擊熱區（只在有人外出時啟用） */
+    /* 外出大門點擊熱區（對準右下木柵欄拱門） */
     .pm-outside-hit {
       position: absolute;
-      left: 50%;
-      top: 82%;
-      width: 44%;
-      height: 16%;
+      left: 60%;
+      top: 84%;
+      width: 36%;
+      height: 15%;
       z-index: 3;
       background: transparent;
       border: none;
@@ -819,6 +840,8 @@
       pillText = '廚房';
     } else if (pos.spaceId === 'desk') {
       pillText = '書桌';
+    } else if (pos.spaceId === 'bathroom') {
+      pillText = '浴室';
     }
 
     return `
@@ -863,7 +886,10 @@
     // 更新熱區「目前所在」高亮
     stageEl.querySelectorAll('.pm-hotspot').forEach((btn) => {
       const sid = btn.dataset.space;
-      const isHere = sid === jPos.spaceId || (sid === 'living' && ['reading', 'desk', 'kitchen'].includes(jPos.spaceId));
+      const isHere =
+        sid === jPos.spaceId ||
+        (sid === 'living' && ['reading', 'desk', 'kitchen'].includes(jPos.spaceId)) ||
+        (sid === 'bedroom' && jPos.spaceId === 'bathroom');
       btn.classList.toggle('is-here', isHere);
     });
 
