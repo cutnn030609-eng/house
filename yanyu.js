@@ -1794,7 +1794,7 @@
         systemPrompt,
         messages: recent,
         imageDataUrl,
-        temperature: useWebSearch ? 0.65 : 0.86,
+        temperature: useWebSearch ? 0.62 : 0.75,
         webSearch: useWebSearch,
         offlineCtx: { kind: 'phone', text, hasImage }
       });
