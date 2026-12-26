@@ -318,6 +318,8 @@
     const worn = list.filter((e) => e.worn);
     const lastPicked = getLastPicked();
 
+    const thisWeekPicked = isPickedThisWeek(lastPicked) ? lastPicked : null;
+
     container.innerHTML = `
       <div class="ph-nav">
         <button class="ph-nav-btn" type="button" id="earBackHome">‹ 主畫面</button>
