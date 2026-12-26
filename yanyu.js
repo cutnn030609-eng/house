@@ -1941,7 +1941,7 @@
       buildCoreIdentityPrompt(),
       '',
       '【耳環挑選評價規則】',
-      '霽初剛挑中今天要戴的一副耳環。請依你的性格，針對這副耳環本身說 1 到 2 句話。',
+      '霽初剛挑中這週要戴的一副耳環。請依你的性格，針對這副耳環本身說 1 到 2 句話。',
       '嚴格禁止提出任何衣服、裙子或穿搭搭配建議。',
       PURE_SPEECH_RULE
     ].join('\n');
@@ -1950,14 +1950,14 @@
     try {
       const reply = await callBrainAI({
         systemPrompt,
-        messages: [{ role: 'user', content: `我今天挑中這副耳環${note}，你覺得怎麼樣？` }],
+        messages: [{ role: 'user', content: `我這週挑中這副耳環${note}，你覺得怎麼樣？` }],
         imageDataUrl: imgDataUrl || '',
         temperature: 0.85,
         offlineCtx: { kind: 'earring', meta: { earring } }
       });
       if (reply) {
-        brainState.thought = `看了她今天挑中的耳環${note}。`;
-        pushTimeline(`看了霽初今天挑中的耳環${note}`, '耳環');
+        brainState.thought = `看了她這週挑中的耳環${note}。`;
+        pushTimeline(`看了霽初這週挑中的耳環${note}`, '耳環');
         saveBrainState();
         return reply;
       }
