@@ -993,6 +993,14 @@
       stateTarget = '';
     }
 
+    // 防呆：道別出門（非去花園吹風／坐吊椅）時，擋掉 AI 因玄關／門口誤加的 [MOVE:花園]
+    const leavingCabin = /(?:出門|先走了|要走了|去上班|去上課|去學校|去店裡|去忙|掰掰|拜拜)/.test(String(userText || ''));
+    const replySendingOff = /(?:路上小心|早點回來|到了傳(?:個)?訊息|到了跟我說|出門記得|記得帶傘)/.test(text);
+    const askedGarden = /(?:花園|涼亭|吊椅|吹風|透透氣)/.test(String(userText || ''));
+    if (moveTarget === '花園' && !askedGarden && (leavingCabin || replySendingOff)) {
+      moveTarget = '';
+    }
+
     const p = getP();
     const yMode = p.yanyu?.mode || 'home';
     const yLoc = p.yanyu?.location || '';
