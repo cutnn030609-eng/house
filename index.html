@@ -805,6 +805,197 @@
       margin-bottom: 6px;
     }
 
+        /* 霽初即時狀態卡（對齊晏聿動態卡片排版） */
+    .jc-card {
+      padding: 15px;
+      border-radius: 16px;
+      background: rgba(15, 11, 8, 0.56);
+      border: 1px solid rgba(250, 226, 196, 0.14);
+      margin-bottom: 14px;
+    }
+
+    .jc-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .jc-head-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 15px;
+      font-weight: 500;
+      color: var(--warm-text);
+    }
+
+    .jc-badge {
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(250, 226, 196, 0.18);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--warm-muted);
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+
+    .jc-sub {
+      font-size: 13px;
+      color: var(--warm-muted);
+      line-height: 1.6;
+      margin-bottom: 12px;
+    }
+
+    .jc-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .jc-box {
+      padding: 10px 12px;
+      border-radius: 11px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(250, 226, 196, 0.1);
+      margin-bottom: 8px;
+    }
+
+    .jc-grid-2 .jc-box {
+      margin-bottom: 0;
+    }
+
+    .jc-box-label {
+      font-size: 11px;
+      color: var(--warm-muted);
+      margin-bottom: 4px;
+      letter-spacing: 0.04em;
+    }
+
+    .jc-box-val {
+      font-size: 13px;
+      color: var(--warm-text);
+      line-height: 1.45;
+      word-break: break-word;
+    }
+
+    .jc-note-box {
+      padding: 10px 12px;
+      border-radius: 11px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(250, 226, 196, 0.1);
+      border-left: 2.5px solid var(--accent);
+      margin-bottom: 12px;
+    }
+
+    .jc-note-row {
+      display: flex;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    .jc-note-row .input {
+      flex: 1;
+      min-width: 0;
+      padding: 7px 10px;
+      font-size: 13px;
+    }
+
+    .jc-mode-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .jc-mode-btn {
+      padding: 7px 13px;
+      border-radius: 10px;
+      border: 1px solid rgba(250, 226, 196, 0.16);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--warm-text);
+      font-size: 12px;
+      font-family: inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.16s ease, border-color 0.16s ease;
+    }
+
+    .jc-mode-btn:hover {
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    .jc-mode-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: #fff4e4;
+    }
+
+    .jc-mood-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+
+    .jc-mood-chip {
+      padding: 7px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(250, 226, 196, 0.16);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--warm-text);
+      font-size: 12px;
+      font-family: inherit;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .jc-mood-chip.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: #fff4e4;
+    }
+
+    .jc-stayup-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      border: 1px solid rgba(250, 226, 196, 0.14);
+      background: rgba(15, 11, 8, 0.52);
+      color: var(--warm-text);
+      text-align: left;
+      font-family: inherit;
+      cursor: pointer;
+      transition: background 0.16s ease, border-color 0.16s ease;
+    }
+
+    .jc-stayup-btn.active {
+      border-color: rgba(156, 180, 244, 0.65);
+      background: rgba(34, 42, 68, 0.52);
+    }
+
+    .jc-stayup-pill {
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      border: 1px solid rgba(250, 226, 196, 0.18);
+      color: var(--warm-muted);
+      flex-shrink: 0;
+    }
+
+    .jc-stayup-btn.active .jc-stayup-pill {
+      border-color: rgba(156, 180, 244, 0.7);
+      background: rgba(156, 180, 244, 0.2);
+      color: #dce6ff;
+    }
+
     .chip-grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
