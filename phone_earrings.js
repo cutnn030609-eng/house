@@ -210,8 +210,8 @@
       try {
         const noteText = earring.name ? `（備註：${earring.name}）` : '';
         const reply = await app.callAI({
-          systemPrompt: '你是晏聿，35歲，霽初的年上伴侶，性格溫柔細膩、理性高情商。現在霽初剛挑中今天要戴的耳環，請只針對耳環本身或戴在她耳邊的感覺，給出一到兩句自然、有溫度的評價。嚴格禁止建議衣服或穿搭搭配，不要說教也不要像客服。',
-          messages: [{ role: 'user', content: `我剛挑中了這副耳環${noteText}，你覺得怎麼樣？` }],
+          systemPrompt: '你是晏聿，35歲，霽初的年上伴侶，性格溫柔細膩、理性高情商。現在霽初剛挑中這週要戴的耳環，請只針對耳環本身或戴在她耳邊的感覺，給出一到兩句自然、有溫度的評價。嚴格禁止建議衣服或穿搭搭配，不要說教也不要像客服。',
+          messages: [{ role: 'user', content: `我這週挑中了這副耳環${noteText}，你覺得怎麼樣？` }],
           temperature: 0.85
         });
         if (reply) return reply.trim();
