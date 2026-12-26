@@ -2045,7 +2045,8 @@
       /* =========================
          5. 晏聿 & 霽初 在家/睡覺/出門狀態燈系統
          ========================= */
-      const VALID_MODES = ['home', 'away', 'together', 'sleeping'];
+            const VALID_MODES = ['home', 'away', 'together', 'sleeping'];
+      const JICHU_MOODS = ['平靜', '心情不錯', '有點累', '想討抱', '有點煩', '不太舒服', '剛忙完'];
       const SCENE_LOCATIONS = {
         bedroom: '小木屋 · 房間',
         garden: '小木屋 · 花園',
@@ -2056,22 +2057,32 @@
       const jichuModalLight = document.getElementById('jichuModalLight');
       const jichuModalStateText = document.getElementById('jichuModalStateText');
       const jichuModalSubText = document.getElementById('jichuModalSubText');
+      const jcLocationBadge = document.getElementById('jcLocationBadge');
+      const jcLocationVal = document.getElementById('jcLocationVal');
+      const jcMoodVal = document.getElementById('jcMoodVal');
+      const jcEarringVal = document.getElementById('jcEarringVal');
+      const jcScheduleVal = document.getElementById('jcScheduleVal');
+      const jcNoteInput = document.getElementById('jcNoteInput');
+      const jcNoteSaveBtn = document.getElementById('jcNoteSaveBtn');
+      const jcMoodRow = document.getElementById('jcMoodRow');
+      const jcStayUpBtn = document.getElementById('jcStayUpBtn');
+      const jcStayUpSub = document.getElementById('jcStayUpSub');
+      const jcStayUpPill = document.getElementById('jcStayUpPill');
       const btnOpenOutsideFromJichu = document.getElementById('btnOpenOutsideFromJichu');
 
       let presenceState = (() => {
+        const def = {
+          yanyu: { mode: 'home', activity: '正在屋裡看書，桌邊放著一杯剛泡好的茶。', location: '小木屋 · 客廳' },
+          jichu: { mode: 'home', location: '小木屋 · 客廳', mood: '平靜', note: '', stayUpUntil: 0 }
+        };
         try {
-          return Object.assign(
-            {
-              yanyu: { mode: 'home', activity: '正在屋裡看書，桌邊放著一杯剛泡好的茶。', location: '小木屋 · 客廳' },
-              jichu: { mode: 'home', location: '小木屋 · 客廳' }
-            },
-            JSON.parse(localStorage.getItem('cabin_presence_state') || '{}')
-          );
-        } catch {
+          const saved = JSON.parse(localStorage.getItem('cabin_presence_state') || '{}');
           return {
-            yanyu: { mode: 'home', activity: '正在屋裡看書，桌邊放著一杯剛泡好的茶。', location: '小木屋 · 客廳' },
-            jichu: { mode: 'home', location: '小木屋 · 客廳' }
+            yanyu: Object.assign({}, def.yanyu, saved.yanyu || {}),
+            jichu: Object.assign({}, def.jichu, saved.jichu || {})
           };
+        } catch {
+          return def;
         }
       })();
 
@@ -2081,29 +2092,145 @@
         el.classList.add(VALID_MODES.includes(mode) ? mode : 'home');
       }
 
+      function getTodayEarringText() {
+        try {
+          const lastEar = JSON.parse(localStorage.getItem('cabin_phone_earring_last') || 'null');
+          if (lastEar?.pickedAt && (Date.now() - lastEar.pickedAt) < 86400000 && lastEar.name) {
+            return lastEar.name;
+          }
+        } catch {}
+        return '今天還沒挑耳環';
+      }
+
+      function getTodayNextScheduleText() {
+        try {
+          const list = JSON.parse(localStorage.getItem('cabin_phone_calendar') || '[]');
+          if (!Array.isArray(list) || !list.length) return '今天暫無待辦行程';
+          const now = new Date();
+          const ymd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+          const nowMin = now.getHours() * 60 + now.getMinutes();
+          const todayList = list
+            .filter((e) => e && e.date === ymd)
+            .sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')));
+          if (!todayList.length) return '今天暫無待辦行程';
+          const toMin = (s) => {
+            if (!s || typeof s !== 'string') return null;
+            const [h, m] = s.split(':').map(Number);
+            return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null;
+          };
+          const upcoming = todayList.find((e) => {
+            const en = toMin(e.endTime);
+            const st = toMin(e.time);
+            if (en !== null) return nowMin <= en;
+            if (st !== null) return nowMin <= st + 60;
+            return true;
+          });
+          if (!upcoming) return `今日 ${todayList.length} 項行程已結束`;
+          const timePart = upcoming.time
+            ? (upcoming.endTime ? `${upcoming.time}–${upcoming.endTime}` : upcoming.time)
+            : '全天';
+          return `${timePart} ${upcoming.title || '行程'}`;
+        } catch {
+          return '今天暫無待辦行程';
+        }
+      }
+
+      function isJichuStayUpActive() {
+        const now = Date.now();
+        const yStay = Number(window.CabinYanyu?.getState?.()?.stayUpUntil) || 0;
+        const jStay = Number(presenceState.jichu?.stayUpUntil) || 0;
+        return Math.max(yStay, jStay) > now && presenceState.jichu.mode !== 'sleeping';
+      }
+
+      function getNextStayUpDeadline() {
+        const now = Date.now();
+        const d = new Date();
+        d.setHours(5, 0, 0, 0);
+        if (d.getTime() <= now) d.setDate(d.getDate() + 1);
+        return d.getTime();
+      }
+
+      function resolveJichuDisplayLocation() {
+        const jMode = presenceState.jichu.mode;
+        if (jMode === 'away' || jMode === 'together') {
+          return presenceState.jichu.location || (jMode === 'together' ? '和晏聿出門中' : '獨自出門中');
+        }
+        const pos = window.CabinMap?.getCurrentJichuPosition?.();
+        if (pos && pos.spaceId && pos.spaceId !== 'outside') {
+          return `小木屋 · ${pos.label || '客廳'}`;
+        }
+        return presenceState.jichu.location || '小木屋 · 客廳';
+      }
+
+      function renderJichuMoodChips() {
+        if (!jcMoodRow) return;
+        const curMood = presenceState.jichu.mood || '平靜';
+        jcMoodRow.innerHTML = '';
+        JICHU_MOODS.forEach((mood) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `jc-mood-chip${mood === curMood ? ' active' : ''}`;
+          btn.textContent = mood;
+          btn.addEventListener('click', () => {
+            presenceState.jichu.mood = mood;
+            renderPresenceUI(true);
+            showToast(`心情已設為「${mood}」`);
+          });
+          jcMoodRow.appendChild(btn);
+        });
+      }
+
       function renderPresenceUI(emitEvent = true) {
         const yMode = presenceState.yanyu.mode;
         const jMode = presenceState.jichu.mode;
+        const locText = resolveJichuDisplayLocation();
+        const moodText = presenceState.jichu.mood || '平靜';
+        const noteText = String(presenceState.jichu.note || '').trim();
 
         applyLightClass(yanyuLightEl, yMode);
         applyLightClass(jichuLightEl, jMode);
         applyLightClass(jichuModalLight, jMode);
 
-        const jTextMap = {
-          home: [`正在${presenceState.jichu.location || '小木屋'}`, '待在家裡休息，隨時都可以換個心情出門。'],
-          sleeping: ['正在房間裡睡覺', '月光藍 · 休息中，醒來再切回綠燈。'],
-          away: ['正一個人出門在外', '目前自己在外頭走走，回到屋裡再切回綠燈。'],
-          together: ['正和晏聿一起出門', '你們兩人的狀態已同步亮起粉色燈。']
+        const modeTitleMap = {
+          home: '霽初 · 在家',
+          sleeping: '霽初 · 睡覺中',
+          away: '霽初 · 獨自外出',
+          together: '霽初 · 約會中'
         };
-        const [title, sub] = jTextMap[jMode] || jTextMap.home;
-        jichuModalStateText.textContent = title;
-        jichuModalSubText.textContent = sub;
+        const defaultSubMap = {
+          home: '待在小木屋裡休息。',
+          sleeping: '正在房間裡休息睡覺。',
+          away: '自己在外頭辦事或走走。',
+          together: '正和晏聿一起出門約會。'
+        };
+
+        jichuModalStateText.textContent = modeTitleMap[jMode] || modeTitleMap.home;
+        jichuModalSubText.textContent = noteText || defaultSubMap[jMode] || defaultSubMap.home;
+        if (jcLocationBadge) jcLocationBadge.textContent = locText.replace(/^小木屋\s*·\s*/, '');
+        if (jcLocationVal) jcLocationVal.textContent = locText;
+        if (jcMoodVal) jcMoodVal.textContent = moodText;
+        if (jcEarringVal) jcEarringVal.textContent = getTodayEarringText();
+        if (jcScheduleVal) jcScheduleVal.textContent = getTodayNextScheduleText();
+        if (jcNoteInput && document.activeElement !== jcNoteInput) {
+          jcNoteInput.value = noteText;
+        }
+
+        const stayingUp = isJichuStayUpActive();
+        if (jcStayUpBtn) jcStayUpBtn.classList.toggle('active', stayingUp);
+        if (jcStayUpPill) jcStayUpPill.textContent = stayingUp ? '已開啟' : '未開啟';
+        if (jcStayUpSub) {
+          jcStayUpSub.textContent = stayingUp
+            ? '晏聿知道妳今晚會晚點睡，會陪到妳去睡為止'
+            : '開啟後晏聿會先陪著妳，等妳睡了才跟著回房';
+        }
+
+        renderJichuMoodChips();
 
         document.querySelectorAll('[data-jichu-mode]').forEach((btn) => {
           btn.classList.toggle('active', btn.dataset.jichuMode === jMode);
         });
 
-        btnOpenOutsideFromJichu.style.display = (jMode === 'away' || jMode === 'together') ? 'inline-block' : 'none';
+        btnOpenOutsideFromJichu.style.display = (jMode === 'away' || jMode === 'together') ? 'inline-flex' : 'none';
         localStorage.setItem('cabin_presence_state', JSON.stringify(presenceState));
 
         if (emitEvent && window.CabinApp) {
@@ -2128,6 +2255,7 @@
           }
         } else if (mode === 'sleeping') {
           presenceState.jichu.location = activeModuleName === 'garden' ? '小木屋 · 花園' : '小木屋 · 房間';
+          presenceState.jichu.stayUpUntil = 0;
         } else {
           presenceState.jichu.location = SCENE_LOCATIONS[activeModuleName] || '小木屋 · 客廳';
           if (prevJichuMode === 'together' && presenceState.yanyu.mode === 'together') {
@@ -2154,6 +2282,13 @@
         }
       }
 
+      function saveJichuNote() {
+        const val = String(jcNoteInput?.value || '').trim().slice(0, 40);
+        presenceState.jichu.note = val;
+        renderPresenceUI(true);
+        showToast(val ? '已更新近況，晏聿看得到' : '已清空近況備忘');
+      }
+
       document.getElementById('btnJichuStatus').addEventListener('click', () => {
         renderPresenceUI(false);
         openModal('jichuModal');
@@ -2163,6 +2298,28 @@
         btn.addEventListener('click', () => {
           setJichuMode(btn.dataset.jichuMode, true);
         });
+      });
+
+      jcNoteSaveBtn?.addEventListener('click', saveJichuNote);
+      jcNoteInput?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          saveJichuNote();
+        }
+      });
+
+      jcStayUpBtn?.addEventListener('click', () => {
+        if (presenceState.jichu.mode === 'sleeping') {
+          showToast('目前在睡覺中，醒來再開啟晚睡設定');
+          return;
+        }
+        const nextUntil = isJichuStayUpActive() ? 0 : getNextStayUpDeadline();
+        presenceState.jichu.stayUpUntil = nextUntil;
+        renderPresenceUI(true);
+        if (window.CabinApp) {
+          window.CabinApp.emit('jichu:stayup_change', { stayUpUntil: nextUntil });
+        }
+        showToast(nextUntil ? '已告訴晏聿今晚想晚點睡' : '已關閉晚睡設定');
       });
 
       btnOpenOutsideFromJichu.addEventListener('click', () => {
