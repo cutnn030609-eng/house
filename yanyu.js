@@ -2857,7 +2857,7 @@
     return mins * 60000;
   }
 
-  function queueMoment({ type, channel = 'auto', chance = 0.8, situation = '', dueAt = Date.now(), key = '', logNote = '' }) {
+  function queueMoment({ type, channel = 'auto', chance = 0.8, situation = '', dueAt = Date.now(), key = '', logNote = '', cycleKey = '' }) {
     if (!situation) return;
     if (key && hasTriggeredToday(key)) return;
     const now = Date.now();
@@ -2875,7 +2875,8 @@
       chance,
       situation,
       key,
-      logNote
+      logNote,
+      cycleKey
     });
     brainState.pendingMoments = list.slice(-8);
     saveBrainState();
