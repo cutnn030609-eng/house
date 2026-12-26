@@ -7,7 +7,7 @@
   }
 
   /* =========================
-     1. 注入行事曆專屬樣式（樣式三：迷你便條貼風）
+     1. 注入行事曆專屬樣式（樣式三：迷你便條貼風＋生理期標記）
      ========================= */
   const oldStyle = document.getElementById('phone-calendar-styles');
   if (oldStyle) oldStyle.remove();
@@ -19,8 +19,16 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      flex-wrap: wrap;
       gap: 8px;
       margin-bottom: 10px;
+    }
+
+    .cal-day-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
     }
 
     .cal-month-badge {
@@ -45,6 +53,60 @@
       background: rgba(255, 255, 255, 0.08);
       padding: 2px 8px;
       border-radius: 999px;
+    }
+
+    /* 生理期週期狀態條 */
+    .cal-period-bar {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 13px;
+      margin-bottom: 10px;
+      border-radius: 16px;
+      border: 1px solid rgba(244, 151, 182, 0.28);
+      background: linear-gradient(135deg, rgba(244, 151, 182, 0.13), rgba(244, 151, 182, 0.05));
+      color: #fde8ef;
+      font-family: inherit;
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+    }
+
+    .cal-period-bar:active {
+      transform: scale(0.985);
+    }
+
+    .cal-period-bar-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .cal-period-bar-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #f497b6;
+      box-shadow: 0 0 8px rgba(244, 151, 182, 0.72);
+      flex-shrink: 0;
+    }
+
+    .cal-period-bar-text {
+      font-size: 12.5px;
+      line-height: 1.4;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .cal-period-bar-right {
+      font-size: 11px;
+      color: rgba(255, 224, 236, 0.72);
+      flex-shrink: 0;
     }
 
     .cal-weekdays {
@@ -94,6 +156,38 @@
 
     .cal-cell:active {
       transform: scale(0.94);
+    }
+
+    /* 生理期格子柔粉標記（不干擾行程便條貼） */
+    .cal-cell.period-actual {
+      background: rgba(244, 151, 182, 0.14);
+      box-shadow: inset 0 0 0 1px rgba(244, 151, 182, 0.42);
+    }
+
+    .cal-cell.period-predicted:not(.today):not(.selected) {
+      border-style: dashed;
+      border-color: rgba(244, 151, 182, 0.42);
+      background: rgba(244, 151, 182, 0.055);
+    }
+
+    .cal-period-mark {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      pointer-events: none;
+    }
+
+    .cal-period-mark.actual {
+      background: #f497b6;
+      box-shadow: 0 0 6px rgba(244, 151, 182, 0.78);
+    }
+
+    .cal-period-mark.predicted {
+      background: transparent;
+      border: 1.5px solid rgba(244, 151, 182, 0.85);
     }
 
     .cal-cell-num {
@@ -166,6 +260,96 @@
       width: 4.5px;
       height: 4.5px;
       border-radius: 50%;
+    }
+
+    /* 單日生理期按鈕與提示條 */
+    .cal-period-day-btn {
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(244, 151, 182, 0.48);
+      background: rgba(244, 151, 182, 0.16);
+      color: #ffe3ec;
+      font-size: 11.5px;
+      font-family: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+    }
+
+    .cal-period-day-btn:active {
+      transform: scale(0.95);
+    }
+
+    .cal-period-day-btn.cancel {
+      border-color: rgba(255, 255, 255, 0.22);
+      background: rgba(255, 255, 255, 0.07);
+      color: rgba(255, 232, 240, 0.86);
+    }
+
+    .cal-period-day-pill {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 11px;
+      margin-bottom: 10px;
+      border-radius: 12px;
+      font-size: 12px;
+      border: 1px solid rgba(244, 151, 182, 0.34);
+      background: rgba(244, 151, 182, 0.12);
+      color: #ffdce8;
+    }
+
+    .cal-period-day-pill.predicted {
+      border-style: dashed;
+      background: rgba(244, 151, 182, 0.06);
+      color: rgba(255, 218, 232, 0.85);
+    }
+
+    .cal-period-rec-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .cal-period-rec-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 13px;
+      background: rgba(244, 151, 182, 0.08);
+      border: 1px solid rgba(244, 151, 182, 0.22);
+    }
+
+    .cal-period-stat-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .cal-period-stat-box {
+      padding: 9px 8px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.045);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      text-align: center;
+    }
+
+    .cal-period-stat-num {
+      font-size: 15px;
+      font-weight: 700;
+      color: #ffdce8;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .cal-period-stat-lbl {
+      font-size: 10.5px;
+      color: rgba(255, 255, 255, 0.56);
+      margin-top: 2px;
     }
 
     /* 單日行程列表（可愛便條貼卡片風） */
@@ -502,6 +686,7 @@
      2. 顏色選項、自訂分類與資料讀寫
      ========================= */
   const CATEGORY_STORAGE_KEY = 'cabin_phone_calendar_categories';
+  const PERIOD_STORAGE_KEY = 'cabin_phone_period_data';
 
   const COLOR_OPTIONS = [
     { id: 'rose', label: '玫瑰粉', hex: '#f08ca8' },
@@ -525,6 +710,7 @@
 
   let currentMonthYM = phone.formatMonthYM(new Date());
   let selectedDate = phone.formatDateYMD(new Date());
+  let activeContainer = null;
 
   function hexToRgba(hex, alpha) {
     const clean = String(hex || '').replace('#', '').trim();
@@ -570,6 +756,27 @@
     const parts = String(dateStr || '').split('-').map(Number);
     if (parts.length !== 3 || parts.some(Number.isNaN)) return new Date();
     return new Date(parts[0], parts[1] - 1, parts[2]);
+  }
+
+  function parseStrictYMD(ymd) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || '').trim());
+    if (!m) return null;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+
+  function diffYmdDays(fromYmd, toYmd) {
+    const a = parseStrictYMD(fromYmd);
+    const b = parseStrictYMD(toYmd);
+    if (!a || !b) return null;
+    return Math.round((b.getTime() - a.getTime()) / 86400000);
+  }
+
+  function addYmdDays(ymd, days) {
+    const d = parseStrictYMD(ymd);
+    if (!d) return '';
+    d.setDate(d.getDate() + days);
+    return phone.formatDateYMD(d);
   }
 
   function getWeekdayOfDate(dateStr) {
@@ -655,6 +862,450 @@
     if (ev.repeatScope === 'week') return '當週排程';
     if (ev.repeatScope === 'month') return '當月每週';
     return '每週固定';
+  }
+
+  /* =========================
+     2.5 生理期週期紀錄與自動預測引擎
+     ========================= */
+  function loadPeriodData() {
+    const def = { defaultCycle: 28, defaultDuration: 5, remindDays: 3, records: [] };
+    const raw = phone.loadJSON(PERIOD_STORAGE_KEY, null);
+    if (!raw || typeof raw !== 'object') return def;
+
+    const seen = new Set();
+    const records = Array.isArray(raw.records)
+      ? raw.records
+          .filter((r) => r && parseStrictYMD(r.start) && !seen.has(String(r.start)) && seen.add(String(r.start)))
+          .map((r) => {
+            const start = String(r.start);
+            const end = (r.end && parseStrictYMD(r.end) && String(r.end) >= start) ? String(r.end) : '';
+            return { start, end };
+          })
+          .sort((a, b) => a.start.localeCompare(b.start))
+      : [];
+
+    return {
+      defaultCycle: Math.max(20, Math.min(45, Number(raw.defaultCycle) || 28)),
+      defaultDuration: Math.max(2, Math.min(10, Number(raw.defaultDuration) || 5)),
+      remindDays: Math.max(1, Math.min(5, Number(raw.remindDays) || 3)),
+      records
+    };
+  }
+
+  function savePeriodData(data) {
+    const seen = new Set();
+    const clean = {
+      defaultCycle: Math.max(20, Math.min(45, Number(data?.defaultCycle) || 28)),
+      defaultDuration: Math.max(2, Math.min(10, Number(data?.defaultDuration) || 5)),
+      remindDays: Math.max(1, Math.min(5, Number(data?.remindDays) || 3)),
+      records: (Array.isArray(data?.records) ? data.records : [])
+        .filter((r) => r && parseStrictYMD(r.start) && !seen.has(String(r.start)) && seen.add(String(r.start)))
+        .map((r) => {
+          const start = String(r.start);
+          const end = (r.end && parseStrictYMD(r.end) && String(r.end) >= start) ? String(r.end) : '';
+          return { start, end };
+        })
+        .sort((a, b) => a.start.localeCompare(b.start))
+    };
+    phone.saveJSON(PERIOD_STORAGE_KEY, clean);
+    const summary = getPeriodSummary();
+    app.emit('phone:period_change', summary);
+    return clean;
+  }
+
+  function getPeriodSummary(todayStr = phone.formatDateYMD(new Date())) {
+    const data = loadPeriodData();
+    const pastRecs = data.records.filter((r) => r.start <= todayStr);
+    if (!pastRecs.length) {
+      return {
+        hasData: false,
+        phase: 'none',
+        avgCycle: data.defaultCycle,
+        avgDuration: data.defaultDuration,
+        remindDays: data.remindDays,
+        lastRecord: null,
+        nextStart: '',
+        nextEnd: '',
+        daysUntilNext: null,
+        dayOfPeriod: 0,
+        text: '尚未紀錄',
+        action: 'start',
+        actionLabel: '今天來了'
+      };
+    }
+
+    // 週期天數：頭到頭，排除漏記（>60天）或誤點（<18天），取最近 6 次平均
+    const cycleDiffs = [];
+    for (let i = 1; i < pastRecs.length; i++) {
+      const d = diffYmdDays(pastRecs[i - 1].start, pastRecs[i].start);
+      if (d !== null && d >= 18 && d <= 60) cycleDiffs.push(d);
+    }
+    const recentCycles = cycleDiffs.slice(-6);
+    const avgCycle = recentCycles.length
+      ? Math.round(recentCycles.reduce((a, b) => a + b, 0) / recentCycles.length)
+      : data.defaultCycle;
+
+    // 經期長度：含頭含尾，取最近 6 次有結束日的平均
+    const durDiffs = [];
+    pastRecs.forEach((r) => {
+      if (!r.end) return;
+      const d = diffYmdDays(r.start, r.end);
+      if (d !== null && d >= 1 && d <= 12) durDiffs.push(d + 1);
+    });
+    const recentDurs = durDiffs.slice(-6);
+    const avgDuration = recentDurs.length
+      ? Math.round(recentDurs.reduce((a, b) => a + b, 0) / recentDurs.length)
+      : data.defaultDuration;
+
+    const last = pastRecs[pastRecs.length - 1];
+    const daysSinceStart = diffYmdDays(last.start, todayStr);
+    const hasExplicitEnd = Boolean(last.end);
+    const endedToday = hasExplicitEnd && last.end === todayStr;
+    const isOngoing = daysSinceStart !== null && daysSinceStart >= 0 && (
+      hasExplicitEnd ? (todayStr <= last.end) : (daysSinceStart < avgDuration)
+    );
+
+    const nextStart = addYmdDays(last.start, avgCycle);
+    const nextEnd = addYmdDays(nextStart, avgDuration - 1);
+    const daysUntilNext = diffYmdDays(todayStr, nextStart);
+    const nextMD = formatShortMD(nextStart);
+
+    if (isOngoing) {
+      const dayNum = daysSinceStart + 1;
+      return {
+        hasData: true,
+        phase: 'active',
+        avgCycle,
+        avgDuration,
+        remindDays: data.remindDays,
+        lastRecord: last,
+        nextStart,
+        nextEnd,
+        daysUntilNext,
+        dayOfPeriod: dayNum,
+        text: endedToday ? `生理期第 ${dayNum} 天（今日結束）` : `生理期第 ${dayNum} 天`,
+        action: endedToday ? '' : (daysSinceStart === 0 ? 'cancel_today' : 'end_today'),
+        actionLabel: endedToday ? '' : (daysSinceStart === 0 ? '取消今日' : '結束了')
+      };
+    }
+
+    let phase = 'normal';
+    let text = `距下次約 ${daysUntilNext} 天（預計 ${nextMD}）`;
+    if (daysUntilNext <= data.remindDays && daysUntilNext >= 1) {
+      phase = 'upcoming';
+      text = `預計 ${daysUntilNext} 天後（${nextMD}）`;
+    } else if (daysUntilNext === 0) {
+      phase = 'due';
+      text = `預計今天來（週期約 ${avgCycle} 天）`;
+    } else if (daysUntilNext < 0 && daysUntilNext >= -14) {
+      phase = 'late';
+      text = `預計已晚 ${Math.abs(daysUntilNext)} 天（原估 ${nextMD}）`;
+    } else if (daysUntilNext < -14) {
+      phase = 'stale';
+      text = `上次為 ${formatShortMD(last.start)}，可標記本次日期`;
+    }
+
+    return {
+      hasData: true,
+      phase,
+      avgCycle,
+      avgDuration,
+      remindDays: data.remindDays,
+      lastRecord: last,
+      nextStart,
+      nextEnd,
+      daysUntilNext,
+      dayOfPeriod: 0,
+      text,
+      action: 'start',
+      actionLabel: '今天來了'
+    };
+  }
+
+  /* 建立月曆查詢表：標出所有實際生理期日與接下來 3 個週期的預測日 */
+  function buildPeriodDateMap(data, summary) {
+    const map = {};
+    const dur = summary.avgDuration || data.defaultDuration || 5;
+
+    data.records.forEach((rec) => {
+      const effEnd = rec.end && rec.end >= rec.start ? rec.end : addYmdDays(rec.start, dur - 1);
+      const span = diffYmdDays(rec.start, effEnd);
+      if (span === null || span < 0 || span > 20) return;
+      for (let i = 0; i <= span; i++) {
+        const dStr = addYmdDays(rec.start, i);
+        map[dStr] = {
+          type: 'actual',
+          dayNum: i + 1,
+          isStart: i === 0,
+          isExplicitEnd: Boolean(rec.end && dStr === rec.end),
+          record: rec
+        };
+      }
+    });
+
+    if (summary.hasData && summary.nextStart) {
+      for (let cycle = 0; cycle < 3; cycle++) {
+        const pStart = addYmdDays(summary.nextStart, cycle * summary.avgCycle);
+        for (let i = 0; i < dur; i++) {
+          const dStr = addYmdDays(pStart, i);
+          if (!map[dStr]) {
+            map[dStr] = {
+              type: 'predicted',
+              dayNum: i + 1,
+              cycleOffset: cycle
+            };
+          }
+        }
+      }
+    }
+
+    return map;
+  }
+
+  /* 判斷某一天在單日卡片上的專屬生理期按鈕行為 */
+  function getPeriodActionForDate(dateStr, data, todayStr) {
+    if (!dateStr || dateStr > todayStr) return null;
+
+    const exactStart = data.records.find((r) => r.start === dateStr);
+    if (exactStart) {
+      return {
+        type: 'remove_start',
+        label: '取消生理期',
+        isCancel: true,
+        record: exactStart
+      };
+    }
+
+    const exactEnd = data.records.find((r) => r.end && r.end === dateStr);
+    if (exactEnd) {
+      return {
+        type: 'clear_end',
+        label: '取消結束',
+        isCancel: true,
+        record: exactEnd
+      };
+    }
+
+    // 距離前一次開始日 1～12 天內，點下去預設為「標記生理期結束」
+    const prevRecs = data.records.filter((r) => r.start < dateStr);
+    const prev = prevRecs.length ? prevRecs[prevRecs.length - 1] : null;
+    if (prev) {
+      const gap = diffYmdDays(prev.start, dateStr);
+      if (gap !== null && gap >= 1 && gap <= 12) {
+        return {
+          type: 'set_end',
+          label: prev.end ? '改這天結束' : '生理期結束',
+          isCancel: false,
+          record: prev
+        };
+      }
+    }
+
+    return {
+      type: 'add_start',
+      label: '生理期開始',
+      isCancel: false,
+      record: null
+    };
+  }
+
+  function applyPeriodActionForDate(dateStr, action) {
+    if (!action) return;
+    const data = loadPeriodData();
+
+    if (action.type === 'add_start') {
+      data.records.push({ start: dateStr, end: '' });
+      savePeriodData(data);
+      app.showToast(`已標記 ${formatShortMD(dateStr)} 生理期開始`);
+    } else if (action.type === 'set_end' && action.record) {
+      const target = data.records.find((r) => r.start === action.record.start);
+      if (target) {
+        target.end = dateStr;
+        savePeriodData(data);
+        app.showToast(`已標記 ${formatShortMD(dateStr)} 生理期結束`);
+      }
+    } else if (action.type === 'clear_end' && action.record) {
+      const target = data.records.find((r) => r.start === action.record.start);
+      if (target) {
+        target.end = '';
+        savePeriodData(data);
+        app.showToast('已取消結束日標記');
+      }
+    } else if (action.type === 'remove_start' && action.record) {
+      data.records = data.records.filter((r) => r.start !== action.record.start);
+      savePeriodData(data);
+      app.showToast(`已取消 ${formatShortMD(dateStr)} 的生理期紀錄`);
+    }
+  }
+
+  /* 供 index.html 狀態卡「今天來了／結束了／取消今日」快捷鈕呼叫 */
+  function quickTogglePeriod() {
+    const today = phone.formatDateYMD(new Date());
+    const data = loadPeriodData();
+    const info = getPeriodSummary(today);
+
+    if (info.action === 'start') {
+      if (!data.records.some((r) => r.start === today)) {
+        data.records.push({ start: today, end: '' });
+      }
+      savePeriodData(data);
+      app.showToast('已紀錄今天生理期開始');
+    } else if (info.action === 'end_today' && info.lastRecord) {
+      const target = data.records.find((r) => r.start === info.lastRecord.start);
+      if (target) target.end = today;
+      savePeriodData(data);
+      app.showToast('已標記生理期結束');
+    } else if (info.action === 'cancel_today') {
+      data.records = data.records.filter((r) => r.start !== today);
+      savePeriodData(data);
+      app.showToast('已取消今日生理期紀錄');
+    }
+
+    if (activeContainer) renderCalendarApp(activeContainer);
+    return getPeriodSummary(today);
+  }
+
+  /* 生理期週期設定與紀錄管理底部面板 */
+  function openPeriodManagerSheet(container) {
+    const todayStr = phone.formatDateYMD(new Date());
+
+    const renderBody = (body) => {
+      const data = loadPeriodData();
+      const summary = getPeriodSummary(todayStr);
+      const sortedDesc = data.records.slice().reverse();
+
+      body.innerHTML = `
+        <div class="ph-card">
+          <div class="cal-period-stat-grid">
+            <div class="cal-period-stat-box">
+              <div class="cal-period-stat-num">${summary.avgCycle} 天</div>
+              <div class="cal-period-stat-lbl">平均週期</div>
+            </div>
+            <div class="cal-period-stat-box">
+              <div class="cal-period-stat-num">${summary.avgDuration} 天</div>
+              <div class="cal-period-stat-lbl">平均天數</div>
+            </div>
+            <div class="cal-period-stat-box">
+              <div class="cal-period-stat-num">${summary.nextStart ? formatShortMD(summary.nextStart) : '—'}</div>
+              <div class="cal-period-stat-lbl">下次預計</div>
+            </div>
+          </div>
+          <div class="ph-muted" style="font-size:12px; line-height:1.55;">
+            目前狀態：${phone.escapeHtml(summary.text)}。累積 2 次以上紀錄後會自動依過往平均值推算。
+          </div>
+        </div>
+
+        <div class="ph-card">
+          <div class="cal-form-label">補記或新增一次生理期</div>
+          <div class="cal-time-row" style="margin-bottom:10px;">
+            <div class="cal-time-col">
+              <label class="cal-form-label" for="calPeriodAddStart" style="font-size:11px;">開始日期</label>
+              <input class="ph-input cal-native-input" id="calPeriodAddStart" type="date" max="${todayStr}" value="${selectedDate <= todayStr ? selectedDate : todayStr}" />
+            </div>
+            <div class="cal-time-col">
+              <label class="cal-form-label" for="calPeriodAddEnd" style="font-size:11px;">結束日期（選填）</label>
+              <input class="ph-input cal-native-input" id="calPeriodAddEnd" type="date" max="${todayStr}" value="" />
+            </div>
+          </div>
+          <button class="ph-btn primary" type="button" id="calPeriodAddRecBtn" style="width:100%;">加入紀錄</button>
+        </div>
+
+        <div class="ph-card">
+          <div class="cal-form-label">預設週期與提醒設定</div>
+          <div class="cal-time-row" style="margin-bottom:10px;">
+            <div class="cal-time-col">
+              <label class="cal-form-label" for="calDefCycleInput" style="font-size:11px;">預設週期（天）</label>
+              <input class="ph-input cal-native-input" id="calDefCycleInput" type="number" min="20" max="45" value="${data.defaultCycle}" />
+            </div>
+            <div class="cal-time-col">
+              <label class="cal-form-label" for="calDefDurInput" style="font-size:11px;">預設經期（天）</label>
+              <input class="ph-input cal-native-input" id="calDefDurInput" type="number" min="2" max="10" value="${data.defaultDuration}" />
+            </div>
+          </div>
+          <div style="margin-bottom:10px;">
+            <label class="cal-form-label" for="calRemindDaysInput" style="font-size:11px;">晏聿提前幾天提醒（1～5 天）</label>
+            <input class="ph-input cal-native-input" id="calRemindDaysInput" type="number" min="1" max="5" value="${data.remindDays}" />
+          </div>
+          <button class="ph-btn soft" type="button" id="calSavePeriodCfgBtn" style="width:100%;">儲存週期設定</button>
+        </div>
+
+        <div class="ph-card">
+          <div class="cal-form-label">歷史紀錄（${sortedDesc.length}）</div>
+          ${sortedDesc.length === 0
+            ? '<div class="ph-muted" style="font-size:12px;">還沒有紀錄，可以直接在上方補記上次日期，或在月曆點日期按「生理期開始」。</div>'
+            : `<div class="cal-period-rec-list">
+                ${sortedDesc.map((rec) => {
+                  const durText = rec.end
+                    ? `共 ${(diffYmdDays(rec.start, rec.end) ?? 0) + 1} 天`
+                    : `未標結束（估 ${summary.avgDuration} 天）`;
+                  const rangeStr = rec.end ? `${rec.start} ～ ${rec.end}` : `${rec.start} 開始`;
+                  return `
+                    <div class="cal-period-rec-item">
+                      <div style="min-width:0;">
+                        <div style="font-size:13px; color:#fff0f5; font-variant-numeric:tabular-nums;">${phone.escapeHtml(rangeStr)}</div>
+                        <div class="ph-muted" style="font-size:11px; margin-top:2px;">${phone.escapeHtml(durText)}</div>
+                      </div>
+                      <button class="ph-btn danger sm" type="button" data-del-period="${rec.start}">刪除</button>
+                    </div>
+                  `;
+                }).join('')}
+              </div>`}
+        </div>
+      `;
+
+      body.querySelector('#calPeriodAddRecBtn').addEventListener('click', () => {
+        const start = body.querySelector('#calPeriodAddStart').value.trim();
+        const end = body.querySelector('#calPeriodAddEnd').value.trim();
+        if (!parseStrictYMD(start)) {
+          app.showToast('請選擇開始日期');
+          return;
+        }
+        if (start > todayStr) {
+          app.showToast('開始日期不能晚於今天');
+          return;
+        }
+        if (end && end < start) {
+          app.showToast('結束日期不能早於開始日期');
+          return;
+        }
+        const next = loadPeriodData();
+        const existing = next.records.find((r) => r.start === start);
+        if (existing) {
+          existing.end = end;
+        } else {
+          next.records.push({ start, end });
+        }
+        savePeriodData(next);
+        app.showToast('已儲存生理期紀錄');
+        renderCalendarApp(container);
+        renderBody(body);
+      });
+
+      body.querySelector('#calSavePeriodCfgBtn').addEventListener('click', () => {
+        const next = loadPeriodData();
+        next.defaultCycle = Number(body.querySelector('#calDefCycleInput').value) || 28;
+        next.defaultDuration = Number(body.querySelector('#calDefDurInput').value) || 5;
+        next.remindDays = Number(body.querySelector('#calRemindDaysInput').value) || 3;
+        savePeriodData(next);
+        app.showToast('已更新週期與提醒設定');
+        renderCalendarApp(container);
+        renderBody(body);
+      });
+
+      body.querySelectorAll('[data-del-period]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const startKey = btn.dataset.delPeriod;
+          const next = loadPeriodData();
+          next.records = next.records.filter((r) => r.start !== startKey);
+          savePeriodData(next);
+          app.showToast('已刪除該筆紀錄');
+          renderCalendarApp(container);
+          renderBody(body);
+        });
+      });
+    };
+
+    phone.openSheet('生理期紀錄與週期設定', renderBody);
   }
 
   /* =========================
@@ -1191,6 +1842,7 @@
      5. 主畫面渲染
      ========================= */
   function renderCalendarApp(container) {
+    activeContainer = container;
     const allowedMonths = phone.getAllowedMonths();
     const todayStr = phone.formatDateYMD(new Date());
     const todayYM = phone.formatMonthYM(new Date());
@@ -1216,6 +1868,10 @@
       eventsByDate[ev.date].push(ev);
     }
 
+    const periodData = loadPeriodData();
+    const periodSummary = getPeriodSummary(todayStr);
+    const periodMap = buildPeriodDateMap(periodData, periodSummary);
+
     let gridHtml = '';
     for (let i = 0; i < firstWeekday; i++) {
       gridHtml += '<div></div>';
@@ -1225,17 +1881,23 @@
       const weekday = (firstWeekday + d - 1) % 7;
       const dayEvts = sortEventsForDay(eventsByDate[dateStr] || []);
       const firstEv = dayEvts[0] || null;
+      const pMark = periodMap[dateStr] || null;
 
       const cls = [
         'cal-cell',
         weekday === 0 ? 'sun' : (weekday === 6 ? 'sat' : ''),
         dateStr === todayStr ? 'today' : '',
-        dateStr === selectedDate ? 'selected' : ''
+        dateStr === selectedDate ? 'selected' : '',
+        pMark ? (pMark.type === 'actual' ? 'period-actual' : 'period-predicted') : ''
       ].filter(Boolean).join(' ');
 
       const tintStyle = firstEv
         ? `background:${hexToRgba(firstEv.color || '#f08ca8', dateStr === selectedDate ? 0.22 : 0.11)};`
-        : (dateStr === selectedDate ? 'background:rgba(255, 255, 255, 0.11);' : '');
+        : (dateStr === selectedDate && !pMark ? 'background:rgba(255, 255, 255, 0.11);' : '');
+
+      const periodCornerHtml = pMark
+        ? `<span class="cal-period-mark ${pMark.type}" title="${pMark.type === 'actual' ? '生理期' : '預計生理期'}"></span>`
+        : '';
 
       const miniTagHtml = firstEv
         ? `<span class="cal-mini-tag" style="background:${hexToRgba(firstEv.color || '#f08ca8', 0.26)}; color:${firstEv.color || '#f08ca8'};">${phone.escapeHtml((firstEv.title || firstEv.categoryName || '').slice(0, 3))}</span>`
@@ -1247,6 +1909,7 @@
 
       gridHtml += `
         <button class="${cls}" type="button" data-cal-date="${dateStr}" style="${tintStyle}">
+          ${periodCornerHtml}
           <span class="cal-cell-num">${d}</span>
           ${miniTagHtml}
           ${extraDotsHtml}
@@ -1255,6 +1918,26 @@
     }
 
     const selectedDayEvents = sortEventsForDay(eventsByDate[selectedDate] || []);
+    const selectedPeriodMark = periodMap[selectedDate] || null;
+    const selectedPeriodAction = getPeriodActionForDate(selectedDate, periodData, todayStr);
+
+    let periodDayPillHtml = '';
+    if (selectedPeriodMark?.type === 'actual') {
+      const endSuffix = selectedPeriodMark.isExplicitEnd ? ' · 已標記結束' : '';
+      periodDayPillHtml = `
+        <div class="cal-period-day-pill">
+          <span>生理期第 ${selectedPeriodMark.dayNum} 天${endSuffix}</span>
+          <span style="font-size:11px; opacity:0.75;">實心粉點標記</span>
+        </div>
+      `;
+    } else if (selectedPeriodMark?.type === 'predicted') {
+      periodDayPillHtml = `
+        <div class="cal-period-day-pill predicted">
+          <span>預計生理期第 ${selectedPeriodMark.dayNum} 天</span>
+          <span style="font-size:11px; opacity:0.75;">依週期自動推算</span>
+        </div>
+      `;
+    }
 
     container.innerHTML = `
       <div class="ph-nav">
@@ -1276,6 +1959,14 @@
           `).join('')}
         </div>
 
+        <button class="cal-period-bar" type="button" id="calPeriodBarBtn">
+          <span class="cal-period-bar-left">
+            <span class="cal-period-bar-dot"></span>
+            <span class="cal-period-bar-text">生理期 · ${phone.escapeHtml(periodSummary.text)}</span>
+          </span>
+          <span class="cal-period-bar-right">週期設定 ›</span>
+        </button>
+
         <div class="ph-card">
           <div class="cal-header-row">
             <div class="cal-month-badge">
@@ -1294,8 +1985,19 @@
         <div class="ph-card">
           <div class="cal-header-row">
             <div class="ph-card-title" style="margin:0;">${phone.escapeHtml(formatDayHeading(selectedDate))}</div>
-            <button class="ph-btn sm soft" type="button" id="calQuickAddBtn">＋ 新增便條</button>
+            <div class="cal-day-actions">
+              ${selectedPeriodAction ? `
+                <button
+                  class="cal-period-day-btn ${selectedPeriodAction.isCancel ? 'cancel' : ''}"
+                  type="button"
+                  id="calPeriodDayBtn"
+                >${phone.escapeHtml(selectedPeriodAction.label)}</button>
+              ` : ''}
+              <button class="ph-btn sm soft" type="button" id="calQuickAddBtn">＋ 新增便條</button>
+            </div>
           </div>
+
+          ${periodDayPillHtml}
 
           ${selectedDayEvents.length === 0
             ? '<div class="cal-empty-note">這天目前空空的，可以好好休息 ✨</div>'
@@ -1336,6 +2038,7 @@
 
     container.querySelector('#calBackHome').addEventListener('click', () => phone.leaveApp());
     container.querySelector('#calNavCats').addEventListener('click', () => openCategoryManagerSheet(container, null));
+    container.querySelector('#calPeriodBarBtn').addEventListener('click', () => openPeriodManagerSheet(container));
 
     container.querySelector('#calJumpToday').addEventListener('click', () => {
       currentMonthYM = todayYM;
@@ -1345,6 +2048,14 @@
 
     container.querySelector('#calNavAdd').addEventListener('click', () => openEventEditorSheet(container, null));
     container.querySelector('#calQuickAddBtn').addEventListener('click', () => openEventEditorSheet(container, null));
+
+    const periodDayBtn = container.querySelector('#calPeriodDayBtn');
+    if (periodDayBtn && selectedPeriodAction) {
+      periodDayBtn.addEventListener('click', () => {
+        applyPeriodActionForDate(selectedDate, selectedPeriodAction);
+        renderCalendarApp(container);
+      });
+    }
 
     container.querySelector('#calMonthTabs').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-ym]');
@@ -1369,7 +2080,7 @@
   }
 
   /* =========================
-     6. 開放給 yanyu.js 讀取的行程與「睡過頭偵測」接口
+     6. 開放給 yanyu.js 與 index.html 讀取的接口
      ========================= */
   function toDateObj(val) {
     if (val instanceof Date) return Number.isNaN(val.getTime()) ? null : val;
@@ -1474,10 +2185,16 @@
   phone.getUpcomingEvents = getUpcomingEvents;
   phone.getMissedEventsWhileSleeping = getMissedEventsWhileSleeping;
   phone.formatMissedEventsHint = formatMissedEventsHint;
+  phone.getPeriodSummary = getPeriodSummary;
+  phone.getPeriodData = loadPeriodData;
+  phone.quickTogglePeriod = quickTogglePeriod;
 
   phone.registerApp('calendar', {
     render(container) {
       renderCalendarApp(container);
+    },
+    onClose() {
+      activeContainer = null;
     }
   });
 })();
