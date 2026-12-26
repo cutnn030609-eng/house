@@ -352,6 +352,74 @@
       margin-top: 2px;
     }
 
+    /* 新增面板頂部：一般行程｜生理期 切換 */
+    .cal-editor-mode-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .cal-editor-mode-btn {
+      padding: 9px 10px;
+      border-radius: 13px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.045);
+      color: rgba(255, 255, 255, 0.74);
+      font-size: 13px;
+      font-family: inherit;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+
+    .cal-editor-mode-btn.active {
+      background: var(--ph-accent-strong);
+      border-color: var(--ph-accent);
+      color: #16141a;
+      font-weight: 700;
+    }
+
+    .cal-editor-mode-btn.period.active {
+      background: rgba(244, 151, 182, 0.24);
+      border-color: #f497b6;
+      color: #ffe8f0;
+      font-weight: 700;
+    }
+
+    .cal-period-type-btn {
+      padding: 10px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.04);
+      color: rgba(255, 255, 255, 0.76);
+      font-size: 13px;
+      font-family: inherit;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .cal-period-type-btn.active {
+      background: rgba(244, 151, 182, 0.22);
+      border-color: #f497b6;
+      color: #ffe8f0;
+      font-weight: 700;
+    }
+
+    .cal-period-form-hint {
+      font-size: 12px;
+      line-height: 1.55;
+      color: #ffdce8;
+      background: rgba(244, 151, 182, 0.09);
+      border: 1px solid rgba(244, 151, 182, 0.24);
+      border-radius: 11px;
+      padding: 9px 11px;
+    }
+
     /* 單日行程列表（可愛便條貼卡片風） */
     .cal-event-list {
       display: flex;
@@ -1062,6 +1130,17 @@
     return map;
   }
 
+  function findMatchingStartForEnd(dateStr, records) {
+    const prevRecs = (Array.isArray(records) ? records : []).filter((r) => r.start < dateStr);
+    const prev = prevRecs.length ? prevRecs[prevRecs.length - 1] : null;
+    if (!prev) return null;
+    const gap = diffYmdDays(prev.start, dateStr);
+    if (gap !== null && gap >= 1 && gap <= 14) {
+      return { record: prev, days: gap + 1 };
+    }
+    return null;
+  }
+
   /* 判斷某一天在單日卡片上的專屬生理期按鈕行為 */
   function getPeriodActionForDate(dateStr, data, todayStr) {
     if (!dateStr || dateStr > todayStr) return null;
@@ -1429,11 +1508,12 @@
   }
 
   /* =========================
-     4. 新增／編輯行程底部面板（支援「只排當週／只排當月」）
+     4. 新增／編輯行程底部面板（含「一般行程｜生理期」固定切換）
      ========================= */
   function openEventEditorSheet(container, existingEvent = null) {
     const isEdit = Boolean(existingEvent);
     const isSeries = Boolean(existingEvent?.seriesId);
+    const todayStr = phone.formatDateYMD(new Date());
     const allowedMonths = phone.getAllowedMonths();
     const firstAllowed = allowedMonths[0];
     const lastAllowed = allowedMonths[allowedMonths.length - 1];
@@ -1461,123 +1541,324 @@
       : [getWeekdayOfDate(initialDate)];
     let applyToSeries = isSeries;
 
-    phone.openSheet(isEdit ? '編輯行程' : '新增行程', (body) => {
+    // 生理期表單預設值
+    let editorMode = 'event'; // 'event' | 'period'
+    const isFutureSelected = selectedDate > todayStr;
+    const periodInitDate = isFutureSelected ? todayStr : selectedDate;
+    const initPeriodAction = getPeriodActionForDate(periodInitDate, loadPeriodData(), todayStr);
+    let periodActionType = (initPeriodAction && (initPeriodAction.type === 'set_end' || initPeriodAction.type === 'clear_end')) ? 'end' : 'start';
+
+    phone.openSheet(isEdit ? '編輯行程' : '新增便條', (body) => {
       body.innerHTML = `
-        <div class="ph-card">
-          <div class="cal-label-row">
-            <span class="cal-form-label" style="margin:0;">1. 選擇分類（自動套用便條顏色）</span>
-            <button class="ph-btn sm soft" type="button" id="calOpenCatMgrBtn" style="padding:3px 9px; font-size:11px;">⚙ 管理分類</button>
+        ${!isEdit ? `
+          <div class="cal-editor-mode-row" id="calEditorModeRow">
+            <button class="cal-editor-mode-btn active" type="button" data-ed-mode="event">一般行程</button>
+            <button class="cal-editor-mode-btn period" type="button" data-ed-mode="period">
+              <span style="width:7px; height:7px; border-radius:50%; background:#f497b6; display:inline-block;"></span>
+              <span>生理期</span>
+            </button>
           </div>
-          <div class="cal-cat-grid" id="calCategoryPicker">
-            ${categories.map((c) => `
-              <button
-                class="cal-cat-chip ${c.id === pickedCategoryId ? 'active' : ''}"
-                type="button"
-                data-cat-id="${c.id}"
-                style="${c.id === pickedCategoryId ? `background:${hexToRgba(c.color, 0.24)}; border-color:${c.color};` : ''}"
-              >
-                <span class="cal-cat-dot" style="background:${c.color};"></span>
-                <span>${phone.escapeHtml(c.name)}</span>
+        ` : ''}
+
+        <div id="calEventFormSection">
+          <div class="ph-card">
+            <div class="cal-label-row">
+              <span class="cal-form-label" style="margin:0;">1. 選擇分類（自動套用便條顏色）</span>
+              <button class="ph-btn sm soft" type="button" id="calOpenCatMgrBtn" style="padding:3px 9px; font-size:11px;">⚙ 管理分類</button>
+            </div>
+            <div class="cal-cat-grid" id="calCategoryPicker">
+              ${categories.map((c) => `
+                <button
+                  class="cal-cat-chip ${c.id === pickedCategoryId ? 'active' : ''}"
+                  type="button"
+                  data-cat-id="${c.id}"
+                  style="${c.id === pickedCategoryId ? `background:${hexToRgba(c.color, 0.24)}; border-color:${c.color};` : ''}"
+                >
+                  <span class="cal-cat-dot" style="background:${c.color};"></span>
+                  <span>${phone.escapeHtml(c.name)}</span>
+                </button>
+              `).join('')}
+            </div>
+
+            <div style="margin-bottom:12px;">
+              <label class="cal-form-label" for="calInputTitle">2. 行程標題（留空會直接用分類名稱）</label>
+              <input
+                class="ph-input"
+                id="calInputTitle"
+                type="text"
+                placeholder="例如：${phone.escapeHtml(pickedCategoryName || '上課')}、或自訂細節"
+                value="${phone.escapeHtml(existingEvent?.title || '')}"
+              />
+            </div>
+
+            <div style="margin-bottom:12px;">
+              <label class="cal-form-label" for="calInputDate" id="calDateLabel">${isWeekly ? '基準／起始日期' : '日期'}</label>
+              <input
+                class="ph-input cal-native-input"
+                id="calInputDate"
+                type="date"
+                value="${phone.escapeHtml(initialDate)}"
+                min="${minDate}"
+                max="${maxDate}"
+              />
+            </div>
+
+            <div class="cal-form-label">3. 時間</div>
+            <label class="cal-switch-row" style="cursor:pointer;">
+              <span>全天行程</span>
+              <input type="checkbox" id="calAllDayCheck" ${isAllDay ? 'checked' : ''} />
+            </label>
+
+            <div class="cal-time-row" id="calTimeInputsWrap" style="display:${isAllDay ? 'none' : 'grid'}; margin-bottom:12px;">
+              <div class="cal-time-col">
+                <label class="cal-form-label" for="calInputStart" style="font-size:11px;">開始時間</label>
+                <input class="ph-input cal-native-input" id="calInputStart" type="time" value="${phone.escapeHtml(existingEvent?.time || '09:00')}" />
+              </div>
+              <div class="cal-time-col">
+                <label class="cal-form-label" for="calInputEnd" style="font-size:11px;">結束時間（選填）</label>
+                <input class="ph-input cal-native-input" id="calInputEnd" type="time" value="${phone.escapeHtml(existingEvent?.endTime || '')}" />
+              </div>
+            </div>
+
+            <div class="cal-form-label">4. 重複設定</div>
+            ${isSeries ? `
+              <label class="cal-switch-row" style="cursor:pointer;">
+                <span>同步修改這組重複行程</span>
+                <input type="checkbox" id="calApplySeriesCheck" ${applyToSeries ? 'checked' : ''} />
+              </label>
+            ` : `
+              <label class="cal-switch-row" style="cursor:pointer;">
+                <span>批次排入每週星期</span>
+                <input type="checkbox" id="calWeeklyCheck" ${isWeekly ? 'checked' : ''} />
+              </label>
+
+              <div id="calWeeklyPickerWrap" style="display:${isWeekly ? 'block' : 'none'}; margin-bottom:12px;">
+                <div class="cal-scope-row" id="calScopePicker">
+                  <button class="cal-scope-btn ${repeatScope === 'week' ? 'active' : ''}" type="button" data-scope="week">
+                    只排當週
+                  </button>
+                  <button class="cal-scope-btn ${repeatScope === 'month' ? 'active' : ''}" type="button" data-scope="month">
+                    只排當月
+                  </button>
+                </div>
+
+                <div class="cal-wk-picker" id="calWkPicker">
+                  ${WEEKDAY_LABELS.map((lb, idx) => `
+                    <button
+                      class="cal-wk-btn ${selectedWeekdays.includes(idx) ? 'active' : ''}"
+                      type="button"
+                      data-wk="${idx}"
+                    >${lb}</button>
+                  `).join('')}
+                </div>
+                <div class="cal-repeat-preview" id="calRepeatPreview"></div>
+              </div>
+            `}
+
+            <div>
+              <label class="cal-form-label" for="calInputNote">備註（選填，晏聿會看得到）</label>
+              <textarea
+                class="ph-textarea"
+                id="calInputNote"
+                rows="2"
+                placeholder="地點或想記下來的細節..."
+              >${phone.escapeHtml(existingEvent?.note || '')}</textarea>
+            </div>
+          </div>
+
+          <div class="ph-row" style="flex-wrap:wrap;">
+            ${isEdit && isSeries ? `
+              <button class="ph-btn danger sm" type="button" id="calDeleteOneBtn">只刪這天</button>
+              <button class="ph-btn danger sm" type="button" id="calDeleteSeriesBtn">刪除整組</button>
+            ` : (isEdit ? '<button class="ph-btn danger" type="button" id="calDeleteOneBtn">刪除行程</button>' : '')}
+            <button class="ph-btn primary" type="button" id="calSaveBtn" style="flex:1; padding:11px;">
+              ${isEdit ? '儲存修改' : '貼上行事曆'}
+            </button>
+          </div>
+        </div>
+
+        ${!isEdit ? `
+          <div id="calPeriodFormSection" style="display:none;">
+            <div class="ph-card">
+              <div class="cal-form-label">1. 標記類型</div>
+              <div class="cal-scope-row" id="calPeriodTypeRow" style="margin-bottom:12px;">
+                <button class="cal-period-type-btn ${periodActionType === 'start' ? 'active' : ''}" type="button" data-p-type="start">
+                  生理期開始
+                </button>
+                <button class="cal-period-type-btn ${periodActionType === 'end' ? 'active' : ''}" type="button" data-p-type="end">
+                  生理期結束
+                </button>
+              </div>
+
+              <div style="margin-bottom:12px;">
+                <label class="cal-form-label" for="calPeriodDateInput">2. 日期</label>
+                <input
+                  class="ph-input cal-native-input"
+                  id="calPeriodDateInput"
+                  type="date"
+                  value="${phone.escapeHtml(periodInitDate)}"
+                  max="${todayStr}"
+                />
+                ${isFutureSelected ? `
+                  <div class="ph-muted" style="font-size:11.5px; margin-top:6px;">
+                    妳剛才點的是還沒到的日期（${formatShortMD(selectedDate)}），這裡先帶入今天（${formatShortMD(todayStr)}），等實際來的那天再標記就行。
+                  </div>
+                ` : ''}
+              </div>
+
+              <div class="cal-period-form-hint" id="calPeriodFormHint"></div>
+            </div>
+
+            <div class="ph-row" style="flex-wrap:wrap;">
+              <button class="ph-btn soft sm" type="button" id="calPeriodOpenMgrBtn">週期設定</button>
+              <button class="ph-btn danger sm" type="button" id="calPeriodRemoveBtn" style="display:none;">取消標記</button>
+              <button class="ph-btn primary" type="button" id="calPeriodSaveBtn" style="flex:1; padding:11px;">
+                儲存生理期開始
               </button>
-            `).join('')}
-          </div>
-
-          <div style="margin-bottom:12px;">
-            <label class="cal-form-label" for="calInputTitle">2. 行程標題（留空會直接用分類名稱）</label>
-            <input
-              class="ph-input"
-              id="calInputTitle"
-              type="text"
-              placeholder="例如：${phone.escapeHtml(pickedCategoryName || '上課')}、或自訂細節"
-              value="${phone.escapeHtml(existingEvent?.title || '')}"
-            />
-          </div>
-
-          <div style="margin-bottom:12px;">
-            <label class="cal-form-label" for="calInputDate" id="calDateLabel">${isWeekly ? '基準／起始日期' : '日期'}</label>
-            <input
-              class="ph-input cal-native-input"
-              id="calInputDate"
-              type="date"
-              value="${phone.escapeHtml(initialDate)}"
-              min="${minDate}"
-              max="${maxDate}"
-            />
-          </div>
-
-          <div class="cal-form-label">3. 時間</div>
-          <label class="cal-switch-row" style="cursor:pointer;">
-            <span>全天行程</span>
-            <input type="checkbox" id="calAllDayCheck" ${isAllDay ? 'checked' : ''} />
-          </label>
-
-          <div class="cal-time-row" id="calTimeInputsWrap" style="display:${isAllDay ? 'none' : 'grid'}; margin-bottom:12px;">
-            <div class="cal-time-col">
-              <label class="cal-form-label" for="calInputStart" style="font-size:11px;">開始時間</label>
-              <input class="ph-input cal-native-input" id="calInputStart" type="time" value="${phone.escapeHtml(existingEvent?.time || '09:00')}" />
-            </div>
-            <div class="cal-time-col">
-              <label class="cal-form-label" for="calInputEnd" style="font-size:11px;">結束時間（選填）</label>
-              <input class="ph-input cal-native-input" id="calInputEnd" type="time" value="${phone.escapeHtml(existingEvent?.endTime || '')}" />
             </div>
           </div>
-
-          <div class="cal-form-label">4. 重複設定</div>
-          ${isSeries ? `
-            <label class="cal-switch-row" style="cursor:pointer;">
-              <span>同步修改這組重複行程</span>
-              <input type="checkbox" id="calApplySeriesCheck" ${applyToSeries ? 'checked' : ''} />
-            </label>
-          ` : `
-            <label class="cal-switch-row" style="cursor:pointer;">
-              <span>批次排入每週星期</span>
-              <input type="checkbox" id="calWeeklyCheck" ${isWeekly ? 'checked' : ''} />
-            </label>
-
-            <div id="calWeeklyPickerWrap" style="display:${isWeekly ? 'block' : 'none'}; margin-bottom:12px;">
-              <div class="cal-scope-row" id="calScopePicker">
-                <button class="cal-scope-btn ${repeatScope === 'week' ? 'active' : ''}" type="button" data-scope="week">
-                  只排當週
-                </button>
-                <button class="cal-scope-btn ${repeatScope === 'month' ? 'active' : ''}" type="button" data-scope="month">
-                  只排當月
-                </button>
-              </div>
-
-              <div class="cal-wk-picker" id="calWkPicker">
-                ${WEEKDAY_LABELS.map((lb, idx) => `
-                  <button
-                    class="cal-wk-btn ${selectedWeekdays.includes(idx) ? 'active' : ''}"
-                    type="button"
-                    data-wk="${idx}"
-                  >${lb}</button>
-                `).join('')}
-              </div>
-              <div class="cal-repeat-preview" id="calRepeatPreview"></div>
-            </div>
-          `}
-
-          <div>
-            <label class="cal-form-label" for="calInputNote">備註（選填，晏聿會看得到）</label>
-            <textarea
-              class="ph-textarea"
-              id="calInputNote"
-              rows="2"
-              placeholder="地點或想記下來的細節..."
-            >${phone.escapeHtml(existingEvent?.note || '')}</textarea>
-          </div>
-        </div>
-
-        <div class="ph-row" style="flex-wrap:wrap;">
-          ${isEdit && isSeries ? `
-            <button class="ph-btn danger sm" type="button" id="calDeleteOneBtn">只刪這天</button>
-            <button class="ph-btn danger sm" type="button" id="calDeleteSeriesBtn">刪除整組</button>
-          ` : (isEdit ? '<button class="ph-btn danger" type="button" id="calDeleteOneBtn">刪除行程</button>' : '')}
-          <button class="ph-btn primary" type="button" id="calSaveBtn" style="flex:1; padding:11px;">
-            ${isEdit ? '儲存修改' : '貼上行事曆'}
-          </button>
-        </div>
+        ` : ''}
       `;
+
+      // 頂部「一般行程｜生理期」切換
+      if (!isEdit) {
+        const modeRow = body.querySelector('#calEditorModeRow');
+        const eventSection = body.querySelector('#calEventFormSection');
+        const periodSection = body.querySelector('#calPeriodFormSection');
+        const periodTypeRow = body.querySelector('#calPeriodTypeRow');
+        const periodDateInput = body.querySelector('#calPeriodDateInput');
+        const periodHintEl = body.querySelector('#calPeriodFormHint');
+        const periodRemoveBtn = body.querySelector('#calPeriodRemoveBtn');
+        const periodSaveBtn = body.querySelector('#calPeriodSaveBtn');
+
+        const refreshPeriodForm = () => {
+          const dStr = periodDateInput.value.trim();
+          const pData = loadPeriodData();
+          let canSave = true;
+          let canRemove = false;
+
+          if (!parseStrictYMD(dStr)) {
+            periodHintEl.textContent = '請選擇一個日期。';
+            canSave = false;
+          } else if (dStr > todayStr) {
+            periodHintEl.textContent = `這天（${formatShortMD(dStr)}）還沒到，等實際來了或結束那天再標記，預測才會準。`;
+            canSave = false;
+          } else if (periodActionType === 'start') {
+            const exists = pData.records.find((r) => r.start === dStr);
+            if (exists) {
+              periodHintEl.textContent = `${formatShortMD(dStr)} 已經標記過生理期開始了；若想移除這筆紀錄，可點下方「取消標記」。`;
+              canRemove = true;
+            } else {
+              periodHintEl.textContent = `會將 ${formatShortMD(dStr)} 記為生理期開始，並自動以這天重新推算下一次預計時間（不會蓋掉原本的課表便條）。`;
+            }
+          } else {
+            const matched = findMatchingStartForEnd(dStr, pData.records);
+            const exactEnd = pData.records.find((r) => r.end && r.end === dStr);
+            if (exactEnd) {
+              const spanDays = (diffYmdDays(exactEnd.start, dStr) ?? 0) + 1;
+              periodHintEl.textContent = `${formatShortMD(dStr)} 已標記為 ${formatShortMD(exactEnd.start)} 那次生理期的結束日（共 ${spanDays} 天）；若要清除可點「取消標記」。`;
+              canRemove = true;
+            } else if (matched) {
+              periodHintEl.textContent = `會配對 ${formatShortMD(matched.record.start)} 開始的那次生理期，標記 ${formatShortMD(dStr)} 結束（共 ${matched.days} 天）。`;
+            } else {
+              periodHintEl.textContent = '這天前 14 天內還沒有「開始」紀錄，請先切到「生理期開始」標記開始日期。';
+              canSave = false;
+            }
+          }
+
+          periodRemoveBtn.style.display = canRemove ? 'inline-flex' : 'none';
+          periodSaveBtn.textContent = periodActionType === 'start' ? '儲存生理期開始' : '儲存生理期結束';
+          periodSaveBtn.disabled = !canSave;
+          periodSaveBtn.style.opacity = canSave ? '' : '0.45';
+        };
+
+        modeRow.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-ed-mode]');
+          if (!btn) return;
+          editorMode = btn.dataset.edMode === 'period' ? 'period' : 'event';
+          modeRow.querySelectorAll('.cal-editor-mode-btn').forEach((b) => {
+            b.classList.toggle('active', b === btn);
+          });
+          eventSection.style.display = editorMode === 'event' ? 'block' : 'none';
+          periodSection.style.display = editorMode === 'period' ? 'block' : 'none';
+          if (editorMode === 'period') refreshPeriodForm();
+        });
+
+        periodTypeRow.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-p-type]');
+          if (!btn) return;
+          periodActionType = btn.dataset.pType === 'end' ? 'end' : 'start';
+          periodTypeRow.querySelectorAll('.cal-period-type-btn').forEach((b) => {
+            b.classList.toggle('active', b === btn);
+          });
+          refreshPeriodForm();
+        });
+
+        periodDateInput.addEventListener('change', refreshPeriodForm);
+
+        body.querySelector('#calPeriodOpenMgrBtn').addEventListener('click', () => {
+          openPeriodManagerSheet(container);
+        });
+
+        periodRemoveBtn.addEventListener('click', () => {
+          const dStr = periodDateInput.value.trim();
+          const pData = loadPeriodData();
+          if (periodActionType === 'start') {
+            pData.records = pData.records.filter((r) => r.start !== dStr);
+            savePeriodData(pData);
+            app.showToast(`已取消 ${formatShortMD(dStr)} 的生理期紀錄`);
+          } else {
+            const target = pData.records.find((r) => r.end && r.end === dStr);
+            if (target) {
+              target.end = '';
+              savePeriodData(pData);
+              app.showToast('已取消結束日標記');
+            }
+          }
+          phone.closeSheet();
+          renderCalendarApp(container);
+        });
+
+        periodSaveBtn.addEventListener('click', () => {
+          const dStr = periodDateInput.value.trim();
+          if (!parseStrictYMD(dStr) || dStr > todayStr) {
+            app.showToast('請選擇今天或之前的日期');
+            return;
+          }
+          const pData = loadPeriodData();
+          if (periodActionType === 'start') {
+            if (!pData.records.some((r) => r.start === dStr)) {
+              pData.records.push({ start: dStr, end: '' });
+              savePeriodData(pData);
+              app.showToast(`已標記 ${formatShortMD(dStr)} 生理期開始`);
+            } else {
+              app.showToast(`${formatShortMD(dStr)} 已經標記過生理期開始了`);
+            }
+          } else {
+            const matched = findMatchingStartForEnd(dStr, pData.records);
+            if (!matched) {
+              app.showToast('這天前 14 天內還沒有開始紀錄，請先標記生理期開始');
+              return;
+            }
+            const target = pData.records.find((r) => r.start === matched.record.start);
+            if (target) {
+              target.end = dStr;
+              savePeriodData(pData);
+              app.showToast(`已標記 ${formatShortMD(dStr)} 生理期結束`);
+            }
+          }
+
+          selectedDate = dStr;
+          const nextYM = dStr.slice(0, 7);
+          if (allowedMonths.some((m) => m.ym === nextYM)) {
+            currentMonthYM = nextYM;
+          }
+          phone.closeSheet();
+          renderCalendarApp(container);
+        });
+
+        refreshPeriodForm();
+      }
 
       const titleInput = body.querySelector('#calInputTitle');
       const catPicker = body.querySelector('#calCategoryPicker');
@@ -1934,7 +2215,7 @@
       periodDayPillHtml = `
         <div class="cal-period-day-pill predicted">
           <span>預計生理期第 ${selectedPeriodMark.dayNum} 天</span>
-          <span style="font-size:11px; opacity:0.75;">依週期自動推算</span>
+          <span style="font-size:11px; opacity:0.75;">僅供參考 · 實際來時再標記</span>
         </div>
       `;
     }
