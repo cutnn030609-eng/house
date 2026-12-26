@@ -467,36 +467,36 @@
       });
     }
 
-    // 渲染最上方的「這次挑中 + 晏聿評價」卡片
-    if (lastPicked) {
+    // 渲染最上方的「本週耳環 + 晏聿評價」卡片（下週一自動清空等待重挑）
+    if (thisWeekPicked) {
       const slot = container.querySelector('#earPickedSlot');
-      const pickedSrc = await phone.getImageAsset(lastPicked.imageKey);
+      const pickedSrc = await phone.getImageAsset(thisWeekPicked.imageKey);
       if (renderSeq !== currentSeq) return;
 
       if (pickedSrc) {
         slot.innerHTML = `
           <div class="ear-picked-card">
-            <img src="${pickedSrc}" alt="挑中的耳環" id="earPickedImg" />
+            <img src="${pickedSrc}" alt="本週挑中的耳環" id="earPickedImg" />
             <div style="flex:1; min-width:0;">
               <div class="ear-picked-head">
-                <span class="ear-picked-tag">這次挑中這副 · 晏聿說</span>
+                <span class="ear-picked-tag">本週耳環 · 晏聿說</span>
                 <button class="ear-mini-btn" type="button" id="earRefreshComment">換一句</button>
               </div>
-              <div class="ear-comment-text" id="earYanyuComment">${phone.escapeHtml(lastPicked.comment || '')}</div>
+              <div class="ear-comment-text" id="earYanyuComment">${phone.escapeHtml(thisWeekPicked.comment || '')}</div>
             </div>
           </div>
         `;
 
         slot.querySelector('#earPickedImg')?.addEventListener('click', () => {
-          openEarringDetail(lastPicked.id, container);
+          openEarringDetail(thisWeekPicked.id, container);
         });
 
         slot.querySelector('#earRefreshComment')?.addEventListener('click', async () => {
           const commentEl = slot.querySelector('#earYanyuComment');
           if (commentEl) commentEl.textContent = '晏聿正在看這副耳環...';
-          const comment = await requestYanyuComment(lastPicked, pickedSrc);
+          const comment = await requestYanyuComment(thisWeekPicked, pickedSrc);
           const cur = getLastPicked();
-          if (cur && cur.id === lastPicked.id) {
+          if (cur && cur.id === thisWeekPicked.id) {
             cur.comment = comment;
             saveLastPicked(cur);
           }
@@ -504,6 +504,11 @@
         });
       }
     }
+```[cite: 19]
+
+---
+
+這四處貼完傳上去，今天想改的花園拱門、霽初狀態卡、生理期預測提醒跟每週耳環就全部拼齊了。重整後隨手點開耳環盒跟左上角狀態卡確認一下都正常，沒問題的話今晚就先收工吧，已經過十二點了。
 
     // 渲染未戴過與已戴過兩個照片格
     async function fillGrid(gridEl, items, isWorn) {
