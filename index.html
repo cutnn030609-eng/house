@@ -2256,7 +2256,23 @@
         if (jcLocationBadge) jcLocationBadge.textContent = locText.replace(/^小木屋\s*·\s*/, '');
         if (jcLocationVal) jcLocationVal.textContent = locText;
         if (jcMoodVal) jcMoodVal.textContent = moodText;
-        if (jcEarringVal) jcEarringVal.textContent = getTodayEarringText();
+        if (jcEarringVal) jcEarringVal.textContent = getWeeklyEarringText();
+     const periodInfo = window.CabinPhone?.getPeriodSummary?.() || null;
+     if (jcPeriodVal) {
+       jcPeriodVal.textContent = periodInfo ? periodInfo.text : '尚未紀錄';
+       jcPeriodVal.classList.toggle(
+         'jc-period-highlight',
+         Boolean(periodInfo && ['active', 'upcoming', 'due', 'late'].includes(periodInfo.phase))
+       );
+     }
+     if (jcPeriodQuickBtn) {
+       if (periodInfo && periodInfo.action) {
+         jcPeriodQuickBtn.style.display = 'inline-flex';
+         jcPeriodQuickBtn.textContent = periodInfo.actionLabel;
+       } else {
+         jcPeriodQuickBtn.style.display = 'none';
+       }
+     }
         if (jcScheduleVal) jcScheduleVal.textContent = getTodayNextScheduleText();
         if (jcNoteInput && document.activeElement !== jcNoteInput) {
           jcNoteInput.value = noteText;
