@@ -281,6 +281,13 @@
     return todayAt(Math.floor(min / 60), min % 60);
   }
 
+  function getWeekStartTs(dateObj = new Date()) {
+    const d = new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate());
+    const day = (d.getDay() + 6) % 7; // 週一=0 ... 週日=6
+    d.setDate(d.getDate() - day);
+    return d.getTime();
+  }
+
   function fmtAgo(ms) {
     const min = Math.max(0, Math.floor(ms / 60000));
     if (min < 1) return '不到 1 分鐘';
