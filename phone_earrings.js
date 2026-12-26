@@ -333,7 +333,7 @@
       <div class="ph-content">
         <div class="ph-row" style="margin-bottom:14px;">
           <button class="ph-btn primary" type="button" id="earPickBtn" style="flex:1; padding:12px;">
-            幫我挑一副耳環（未戴過 ${unworn.length}）
+            ${thisWeekPicked ? '換一副本週耳環' : '幫我挑這週的耳環'}（未戴過 ${unworn.length}）
           </button>
         </div>
 
