@@ -171,6 +171,17 @@
     }
   }
 
+  function getWeekStartTs(dateObj = new Date()) {
+    const d = new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate());
+    const day = (d.getDay() + 6) % 7; // 週一=0 ... 週日=6
+    d.setDate(d.getDate() - day);
+    return d.getTime();
+  }
+
+  function isPickedThisWeek(rec) {
+    return Boolean(rec && rec.pickedAt && rec.pickedAt >= getWeekStartTs());
+  }
+
   /* =========================
      3. 晏聿對耳環的評價（不提衣服穿搭）
      ========================= */
