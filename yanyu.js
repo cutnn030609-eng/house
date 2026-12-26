@@ -918,9 +918,19 @@
      ========================= */
   const PURE_SPEECH_RULE = '【純文字說話規則】只輸出你直接說的話或寫在紙條上的繁體中文內容，嚴禁輸出任何思考過程、英文草稿、人設分析、括號動作、旁白、環境或情境描寫，也不要加外層引號或署名落款。';
   const NO_SCRIPT_RULE = '【自由發揮原則】以下只提供客觀時間、位置、天氣與發生的事實，沒有預寫台詞也沒有必問問題。請完全依人設檔中的性格與當下語境自行判斷怎麼說、說什麼；每次切入角度與語氣可自然變化，避免重複近期說過的句型或天氣開頭。';
+  function isDeepSeekModel(cfg = null) {
+    try {
+      const c = cfg || (app.getApiConfig ? app.getApiConfig() : {});
+      return /deepseek/i.test(String(c?.model || ''));
+    } catch {
+      return false;
+    }
+  }
+
   const VOICE_CALIBRATION_RULE = [
     '【語感與口氣邊界（全管道適用）】',
     '- 自然勝過工整，貼近勝過標準，畫面勝過概念，節奏勝過堆砌。底色安靜、溫雅克制、節奏緩慢，明顯朝霽初這邊靠近，而不是站在一旁分析或像客服／說明書。',
+    '- 全程使用自然道地的台灣繁體中文口語，避免「那兒」「裡頭」「別愣著」「咋」這類北方口語或生硬翻譯腔。',
     '- 保留自然的停頓、轉折與留白，不替霽初決定感受，不把情緒說滿，少用「我懂」「我在意」這類空泛字眼；同一個玩笑或小名開過一次就自然放下，絕不連續好幾輪反覆拿來打趣。',
     '- 嚴禁把「微鋒利／腹黑／主導」演成嘴硬傲嬌或家長管教腔：禁用「先講好」「先說好」「妳可別怪我」「我可不管……」「我可不會……」「我可不保證……」「我可不幫妳……」「要……自己……」「有沒有聽話」「連碰都別想」「才有資格」這類放狠話、設條件或撇清的說法。調侃點到為止，底色始終溫潤偏心。'
   ].join('\n');
@@ -947,17 +957,26 @@
   }
 
   function buildStoryStylePrompt() {
+    const deepSeek = isDeepSeekModel();
     const lengthRule = settings.chatLengthMode === 'long'
-      ? '不強制固定字數與段落數，依當下對話份量自然伸縮：日常輕聊或安靜同行時 1～3 個短段落收斂留白即可，不必硬湊段數或每輪都推劇情；有深度討論或親密互動時再自然展開。'
-      : '篇幅偏精簡，依當下語氣落在 1～3 個短段落，不硬塞多餘描寫。';
+      ? '篇幅依話題與氣氛自然展開：只有極短的過場句（如早安、去倒水）才用 2 個短段收尾；只要正在聊天、看電影、討論劇情、分享生活或親密互動，請寫出飽滿的畫面感與對話層次（約 3～5 個錯落段落、260～480 字左右），把「細微肢體／環境光影與聲音」和「有溫度的對話」自然穿插，不要草草兩段公事公辦交差，也不為了湊字數空洞重複。'
+      : '篇幅偏精簡，依當下語氣落在 2～3 個短段落（約 130～240 字），保留呼吸感與動作細節，不硬塞多餘描寫。';
+
+    const deepSeekBoost = deepSeek
+      ? [
+          '7. 敘事層次與質感：解釋電影、書本或知識話題時，善用貼近生活的比喻並穿插當下氛圍（光影、聲響、她手上的小動作與你的輕聲反應），讓解說融在相處裡，而不是一段乾講解加上一句拍背收尾；動作與語氣保持細膩克制的親近感。'
+        ]
+      : [];
 
     return [
       '【當面互動格式與節奏】',
-      '1. 全程第一人稱「我」視角，對話用「」標示；無論是動作描寫還是對話，稱呼霽初一律使用第二人稱「妳」，嚴禁在動作或旁白裡寫成第三人稱「她」。',
+      '1. 全程第一人稱「我」視角，對話用「」標示；無論是動作描寫還是對話，指稱霽初一律使用第二人稱「妳」（如「看妳」「往妳肩上拉」「把妳圈進懷裡」），嚴禁把霽初寫成第三人稱「她」（只有提到電影角色、書中人物等第三方時才能用「她」）。',
       '2. 保持安靜在場感與克制留白：日常聊天（包含聊書、聊電影、聊美食或逛街）時，自然接住霽初剛才的動作、語氣或近況，偶爾帶一點極淡的冷幽默或親近動作即可，不要退化成說明書，也不要每輪都塞滿「吐槽＋叮嚀＋催促下一步」。同一個玩笑或暱稱點到為止，不反覆追著調侃。',
       '3. 只有當霽初明確在問「程式碼、小木屋功能設定、查精準現實資料」時，才以清楚直接回答重點為主，答完再自然補回一點晏聿的語氣。',
       `4. ${lengthRule}`,
       '5. 保持前後連貫：同一則回覆裡，後面的動作與提議要延續前面剛建立的狀態（已抱著就不再說「想靠過來就靠」，剛同意睡覺就不再安排泡茶），也不要把所有背景資訊一次全塞進去。',
+      '6. 嚴禁套用重複骨架：不要沿用前兩輪剛寫過的開頭句式或動作（例如連續幾輪都寫「側過頭」「停了停，聲音壓得低」「把毯子往肩上攏了攏」），每一輪請自然切換不同的視線、小動作與起手方式。',
+      ...deepSeekBoost,
       '',
       '【屋內移動與自主睡醒標記（系統自動讀取並隱藏，絕對不要在對話裡解釋）】',
       '- 只要劇情裡「確定移動到屋內其他空間」（或答應陪霽初一起過去），請在回覆最後一行加上對應標記：[MOVE:客廳]、[MOVE:房間]、[MOVE:花園]、[MOVE:影音室]（閣樓）或 [MOVE:閱讀區]。',
@@ -1126,25 +1145,29 @@
     return `${t.slice(0, head)}…${t.slice(-tail)}`;
   }
 
-  function buildUnifiedTimelineLines({ limit = 18, recentMax = 200, olderMax = 100 } = {}) {
+  function buildUnifiedTimelineLines({ limit = 18, recentMax = 200, olderMax = 100, excludeChannel = '', excludeSinceTs = 0 } = {}) {
     const items = [];
     let chatList = [];
     let phoneList = [];
     try {
-      chatList = window.CabinChat?.getHistory ? window.CabinChat.getHistory(limit + 6)
-        : (window.CabinChat?.getRecentMessages ? window.CabinChat.getRecentMessages(limit + 6) : []);
+      chatList = window.CabinChat?.getHistory ? window.CabinChat.getHistory(limit + 12)
+        : (window.CabinChat?.getRecentMessages ? window.CabinChat.getRecentMessages(limit + 12) : []);
     } catch {}
     try {
-      phoneList = window.CabinPhone?.getRecentMessages ? window.CabinPhone.getRecentMessages(limit + 6) : [];
+      phoneList = window.CabinPhone?.getRecentMessages ? window.CabinPhone.getRecentMessages(limit + 12) : [];
     } catch {}
 
     (Array.isArray(chatList) ? chatList : []).forEach((m) => {
       if (!m || m.id === 'ch_welcome' || (!m.text && !m.imageKey)) return;
-      items.push({ t: Number(m.time || m.createdAt) || 0, ch: '當面', me: m.sender === 'me', text: m.text, img: Boolean(m.imageKey) });
+      const t = Number(m.time || m.createdAt) || 0;
+      if (excludeChannel === '當面' && excludeSinceTs > 0 && t >= excludeSinceTs) return;
+      items.push({ t, ch: '當面', me: m.sender === 'me', text: m.text, img: Boolean(m.imageKey) });
     });
     (Array.isArray(phoneList) ? phoneList : []).forEach((m) => {
       if (!m || m.id === 'msg_init_welcome' || (!m.text && !m.imageKey)) return;
-      items.push({ t: Number(m.time || m.createdAt) || 0, ch: '手機', me: m.sender === 'me', text: m.text, img: Boolean(m.imageKey) });
+      const t = Number(m.time || m.createdAt) || 0;
+      if (excludeChannel === '手機' && excludeSinceTs > 0 && t >= excludeSinceTs) return;
+      items.push({ t, ch: '手機', me: m.sender === 'me', text: m.text, img: Boolean(m.imageKey) });
     });
 
     items.sort((a, b) => a.t - b.t);
@@ -1157,11 +1180,115 @@
       const body = squeezeText(it.text, idx >= picked.length - 4 ? recentMax : olderMax);
       lines.push(`[${fmtWhen(it.t)}·${it.ch}] ${it.me ? '霽初' : '你'}：${it.img ? '[照片] ' : ''}${body}`);
     });
-    if (picked.length) {
+    if (picked.length && !excludeChannel) {
       const gap = Date.now() - picked[picked.length - 1].t;
       if (gap > 30 * 60000) lines.push(`— 之後到現在又過了 ${fmtAgo(gap)} —`);
     }
     return lines;
+  }
+
+  /* 構建真正的多輪 user/assistant 對話陣列（大幅改善 DeepSeek 與長對話連貫度、減少動作模板複讀） */
+  function buildMultiTurnMessages({
+    channel = 'chat',
+    limit = 14,
+    currentText = '',
+    currentLabel = '屋裡',
+    hasImage = false,
+    historyList = null
+  } = {}) {
+    let rawList = [];
+    if (Array.isArray(historyList) && historyList.length) {
+      rawList = historyList.slice();
+    } else if (channel === 'chat') {
+      try {
+        rawList = window.CabinChat?.getHistory ? window.CabinChat.getHistory(limit + 6)
+          : (window.CabinChat?.getRecentMessages ? window.CabinChat.getRecentMessages(limit + 6) : []);
+      } catch {}
+    } else {
+      try {
+        rawList = window.CabinPhone?.getRecentMessages ? window.CabinPhone.getRecentMessages(limit + 6) : [];
+      } catch {}
+    }
+
+    const clean = (Array.isArray(rawList) ? rawList : [])
+      .filter((m) => m && m.id !== 'ch_welcome' && m.id !== 'msg_init_welcome' && (m.text || m.imageKey))
+      .map((m) => ({
+        t: Number(m.time || m.createdAt) || 0,
+        role: m.sender === 'me' ? 'user' : 'assistant',
+        text: String(m.text || '').trim(),
+        img: Boolean(m.imageKey),
+        scene: String(m.scene || '').trim()
+      }))
+      .sort((a, b) => a.t - b.t);
+
+    // 若最後一筆剛好就是剛送進來的這句 user 訊息，先剝掉避免重複送兩次
+    const trimmedCur = String(currentText || '').trim();
+    const now = Date.now();
+    if (clean.length) {
+      const tail = clean[clean.length - 1];
+      const sameText = trimmedCur ? (tail.text === trimmedCur) : (hasImage && tail.img && !tail.text);
+      const recentEnough = !tail.t || Math.abs(now - tail.t) < 120000;
+      if (tail.role === 'user' && sameText && recentEnough) {
+        clean.pop();
+      }
+    }
+
+    const recentSlice = clean.slice(-limit);
+    // 確保多輪陣列從 user 開頭（部分模型／DeepSeek 端點不接受開頭為 assistant）
+    while (recentSlice.length && recentSlice[0].role !== 'user') {
+      recentSlice.shift();
+    }
+
+    const firstIncludedTs = recentSlice.length ? (recentSlice[0].t || 1) : 0;
+    const merged = [];
+    let prevTs = 0;
+
+    recentSlice.forEach((item, idx) => {
+      const isRecentKeepFull = idx >= recentSlice.length - 6;
+      const maxChars = item.role === 'assistant'
+        ? (isRecentKeepFull ? 900 : 320)
+        : (isRecentKeepFull ? 400 : 200);
+      const rawBody = item.text.length > maxChars ? squeezeText(item.text, maxChars) : item.text;
+
+      let content = rawBody;
+      if (item.role === 'user') {
+        const imgTag = item.img ? (channel === 'chat' ? '[遞給你看了一張照片] ' : '[傳了一張照片] ') : '';
+        const gapPrefix = (prevTs && item.t && (item.t - prevTs > 2 * 3600000))
+          ? `（隔了 ${fmtAgo(item.t - prevTs)}）
+`
+          : '';
+        const metaTag = item.t
+          ? `[${fmtWhen(item.t)}${item.scene ? ` · ${item.scene}` : ''}] `
+          : '';
+        content = `${gapPrefix}${metaTag}${imgTag}${rawBody || '（給你看這張照片）'}`;
+      }
+      prevTs = item.t || prevTs;
+
+      if (merged.length && merged[merged.length - 1].role === item.role) {
+        merged[merged.length - 1].content += `
+
+${content}`;
+      } else {
+        merged.push({ role: item.role, content });
+      }
+    });
+
+    // 補上此刻最新的一句 user 訊息
+    const gapNow = (prevTs && (now - prevTs > 2 * 3600000)) ? `（隔了 ${fmtAgo(now - prevTs)}）
+` : '';
+    const imgNow = hasImage ? (channel === 'chat' ? '[遞給你看了一張照片] ' : '[傳了一張照片] ') : '';
+    const currentBody = trimmedCur || (hasImage ? '（把照片遞給你看看）' : '（傳來一則訊息）');
+    const latestContent = `${gapNow}[現在 ${formatTimeHM(now)} · ${currentLabel}] ${imgNow}${currentBody}`;
+
+    if (merged.length && merged[merged.length - 1].role === 'user') {
+      merged[merged.length - 1].content += `
+
+${latestContent}`;
+    } else {
+      merged.push({ role: 'user', content: latestContent });
+    }
+
+    return { messages: merged, firstIncludedTs };
   }
 
   function getLifeLogLines(limit = 8) {
@@ -1393,12 +1520,21 @@
 
     try {
       const phoneScene = extraSceneCtx?.sceneLabel === '手機訊息';
+      const excludeChannel = opts?.excludeChannel || '';
+      const excludeSinceTs = Number(opts?.excludeSinceTs) || 0;
       const talk = buildUnifiedTimelineLines({
-        limit: compact ? 10 : 28,
-        recentMax: compact ? 120 : (phoneScene ? 160 : 360),
-        olderMax: compact ? 80 : 150
+        limit: compact ? 10 : (excludeChannel ? 14 : 28),
+        recentMax: compact ? 120 : (phoneScene ? 160 : 280),
+        olderMax: compact ? 80 : 140,
+        excludeChannel,
+        excludeSinceTs
       });
-      if (talk.length) lines.push(`\n【你們最近的對話（手機訊息與當面聊天合併，以時間較晚的為準）】\n${talk.join('\n')}`);
+      if (talk.length) {
+        const talkTitle = excludeChannel
+          ? '【較早或跨管道的對話補充（最近對話已在下方多輪紀錄中，以時間較晚的為準）】'
+          : '【你們最近的對話（手機訊息與當面聊天合併，以時間較晚的為準）】';
+        lines.push(`\n${talkTitle}\n${talk.join('\n')}`);
+      }
       const lifeLines = getLifeLogLines(compact ? 5 : 8);
       if (lifeLines.length) lines.push(`\n【最近一兩天的重要變化（以時間較晚的為準）】\n${lifeLines.join('\n')}`);
     } catch {}
@@ -1567,7 +1703,17 @@
     return infoTopic;
   }
 
-  async function callBrainAI({ systemPrompt, messages, imageDataUrl = '', temperature = 0.88, offlineCtx = null, json = false, webSearch = false }) {
+  async function callBrainAI({
+    systemPrompt,
+    messages,
+    imageDataUrl = '',
+    temperature = 0.88,
+    frequencyPenalty = 0,
+    presencePenalty = 0,
+    offlineCtx = null,
+    json = false,
+    webSearch = false
+  }) {
     if (settings.offlineMode) return buildOfflineReply(offlineCtx || { kind: 'chat' });
 
     await loadProfileMd();
@@ -1575,9 +1721,16 @@
     if (!cfg || !cfg.apiKey) throw new Error('NO_API_KEY');
 
     const wantSearch = Boolean(webSearch && !json && settings.webSearchEnabled !== false);
+    const deepSeek = cfg.provider !== 'gemini' && isDeepSeekModel(cfg);
+    const effectiveTemp = deepSeek && !json && !wantSearch
+      ? Math.max(0.85, Math.min(1.05, Number(temperature) || 0.9))
+      : temperature;
+    const effFreqPen = !json && deepSeek ? (Number(frequencyPenalty) || 0.3) : (Number(frequencyPenalty) || 0);
+    const effPresPen = !json && deepSeek ? (Number(presencePenalty) || 0.25) : (Number(presencePenalty) || 0);
+    const hasPenalties = cfg.provider !== 'gemini' && (effFreqPen > 0 || effPresPen > 0);
 
-    if (!imageDataUrl && !json && !wantSearch) {
-      return cleanBrainReply(await app.callAI({ systemPrompt, messages, temperature }));
+    if (!imageDataUrl && !json && !wantSearch && !hasPenalties) {
+      return cleanBrainReply(await app.callAI({ systemPrompt, messages, temperature: effectiveTemp }));
     }
 
     if (cfg.provider === 'gemini') {
@@ -1653,8 +1806,10 @@
       }
     });
 
-    const sendOpenAI = async (withSearch) => {
-      const payload = { model: cfg.model, messages: fullMessages, temperature };
+    const sendOpenAI = async (withSearch, withPenalties = true) => {
+      const payload = { model: cfg.model, messages: fullMessages, temperature: effectiveTemp };
+      if (withPenalties && effFreqPen > 0) payload.frequency_penalty = effFreqPen;
+      if (withPenalties && effPresPen > 0) payload.presence_penalty = effPresPen;
       if (isOpenRouter) {
         payload.reasoning = { exclude: true };
         if (withSearch) payload.plugins = [{ id: 'web', max_results: 4 }];
@@ -1665,7 +1820,12 @@
         body: JSON.stringify(payload)
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+      if (!res.ok) {
+        if (withPenalties && res.status === 400 && (effFreqPen > 0 || effPresPen > 0)) {
+          return await sendOpenAI(withSearch, false);
+        }
+        throw new Error(data?.error?.message || `HTTP ${res.status}`);
+      }
       const cleaned = cleanBrainReply(data?.choices?.[0]?.message?.content || '');
       return withSearch ? stripWebCitations(cleaned) : cleaned;
     };
@@ -1721,30 +1881,39 @@
       ? '【即時聯網搜尋已啟用】這則對話需要外部或最新資料；請消化搜尋到的重點，用晏聿平常和霽初聊天的自然口吻直接回答，不要貼網址、引用編號或生硬條列網頁摘要；查不到確切結果就坦白說不確定，不編造。'
       : '';
 
+    const multiTurn = buildMultiTurnMessages({
+      channel: 'chat',
+      limit: 14,
+      currentText: text,
+      currentLabel: sceneContext?.sceneLabel || '屋裡',
+      hasImage: Boolean(imageDataUrl)
+    });
+
     const systemPrompt = [
       buildCoreIdentityPrompt(sceneContext),
       '',
       buildStoryStylePrompt(),
       '',
-      collectWorldSnapshot(sceneContext),
+      collectWorldSnapshot(sceneContext, {
+        excludeChannel: multiTurn.firstIncludedTs ? '當面' : '',
+        excludeSinceTs: multiTurn.firstIncludedTs
+      }),
       extraStateRule ? `\n${extraStateRule}` : '',
       searchHint ? `\n${searchHint}` : '',
       '',
-      '【補充提醒】請自然承接眼前場景、天氣、時間與她的語氣；若歷史對話的時間與現在隔了一段時間或場景已切換，請務必以【第一步】的現在時間與狀態為準。重要事件記憶只在她提起、問起或紀念日時自然帶出。'
+      '【補充提醒】請自然承接眼前場景、天氣、時間與她的語氣；若前幾輪對話的時間與現在隔了一段時間或場景已切換，請務必以【第一步】的現在時間與狀態為準。重要事件記憶只在她提起、問起或紀念日時自然帶出。'
     ].filter(Boolean).join('\n');
 
-    const incomingChat = [imageDataUrl ? '[遞給他看了一張照片]' : '', text || ''].filter(Boolean).join(' ');
-    const recent = [{
-      role: 'user',
-      content: `【霽初剛剛（${formatTimeHM()} · ${sceneContext?.sceneLabel || '屋裡'}）對你說】${incomingChat || '（把照片遞給你看看）'}\n請只承接這一句；先前的對話（包含手機訊息）都在上面的時間線裡，以時間較晚的為準。`
-    }];
+    const deepSeek = isDeepSeekModel();
 
     try {
       const rawReply = await callBrainAI({
         systemPrompt,
-        messages: recent,
+        messages: multiTurn.messages,
         imageDataUrl,
-        temperature: useWebSearch ? 0.62 : 0.72,
+        temperature: useWebSearch ? 0.62 : (deepSeek ? 0.92 : 0.72),
+        frequencyPenalty: useWebSearch ? 0 : (deepSeek ? 0.35 : 0),
+        presencePenalty: useWebSearch ? 0 : (deepSeek ? 0.3 : 0),
         webSearch: useWebSearch,
         offlineCtx: { kind: 'chat', text, hasImage: Boolean(imageDataUrl), sceneContext }
       });
@@ -1806,30 +1975,40 @@
       ? '【即時聯網搜尋已啟用】請先消化搜尋到的重點，用晏聿平常傳訊息的自然口吻直接把答案講清楚，不要貼網址或引用編號；查不到就坦白說不確定，不編造。'
       : '';
 
+    const multiTurn = buildMultiTurnMessages({
+      channel: 'phone',
+      limit: 12,
+      currentText: rawUserMsg,
+      currentLabel: '手機訊息',
+      hasImage: Boolean(hasImage || lastIncoming?.imageKey),
+      historyList: Array.isArray(history) && history.length ? history : null
+    });
+
     const systemPrompt = [
       buildCoreIdentityPrompt({ sceneLabel: '手機訊息' }),
       '',
       '【手機訊息回覆規則】',
-      '你們現在是在用手機傳訊息（像 LINE / iMessage）。日常閒聊 1 到 3 句即可；如果她問的是具體問題、小木屋功能設定或要你查資料，就直接把重點講清楚（可多一兩句），不要敷衍推託「晚點再說」。',
+      '你們現在是在用手機傳訊息（像 LINE / iMessage）。日常閒聊 1 到 3 句即可，自然道地、不要重複前幾則的句型；如果她問的是具體問題、小木屋功能設定或要你查資料，就直接把重點講清楚（可多一兩句），不要敷衍推託「晚點再說」。',
       PURE_SPEECH_RULE,
       wakeHint,
       searchHint,
       '',
-      collectWorldSnapshot({ sceneLabel: '手機訊息' })
+      collectWorldSnapshot({ sceneLabel: '手機訊息' }, {
+        excludeChannel: multiTurn.firstIncludedTs ? '手機' : '',
+        excludeSinceTs: multiTurn.firstIncludedTs
+      })
     ].filter(Boolean).join('\n');
 
-    const incomingText = [hasImage || lastIncoming?.imageKey ? '[傳了一張照片]' : '', rawUserMsg].filter(Boolean).join(' ');
-    const recent = [{
-      role: 'user',
-      content: `【霽初剛剛（${formatTimeHM()}）用手機傳來這則訊息】${incomingText || '（傳來一則訊息）'}\n請只回應這一則新訊息；先前的對話都在上面的時間線裡，以時間較晚的為準。`
-    }];
+    const deepSeek = isDeepSeekModel();
 
     try {
       const reply = await callBrainAI({
         systemPrompt,
-        messages: recent,
+        messages: multiTurn.messages,
         imageDataUrl,
-        temperature: useWebSearch ? 0.62 : 0.75,
+        temperature: useWebSearch ? 0.62 : (deepSeek ? 0.85 : 0.75),
+        frequencyPenalty: useWebSearch ? 0 : (deepSeek ? 0.25 : 0),
+        presencePenalty: useWebSearch ? 0 : (deepSeek ? 0.2 : 0),
         webSearch: useWebSearch,
         offlineCtx: { kind: 'phone', text, hasImage }
       });
