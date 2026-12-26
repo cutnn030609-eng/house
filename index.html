@@ -2385,6 +2385,13 @@
         showToast(nextUntil ? '已告訴晏聿今晚想晚點睡' : '已關閉晚睡設定');
       });
 
+      jcPeriodQuickBtn?.addEventListener('click', () => {
+     if (typeof window.CabinPhone?.quickTogglePeriod === 'function') {
+       window.CabinPhone.quickTogglePeriod();
+       renderPresenceUI(false);
+     }
+   });
+
       btnOpenOutsideFromJichu.addEventListener('click', () => {
         closeModal('jichuModal');
         openModule('outside', { mode: presenceState.jichu.mode });
