@@ -1389,7 +1389,7 @@
 
   <div class="scroll-hint" id="scrollHint">← 左右滑動看看屋內 →</div>
 
-  <!-- 霽初狀態與出門選擇彈窗 -->
+    <!-- 霽初即時狀態卡彈窗 -->
   <div class="modal-backdrop system-modal" id="jichuModal">
     <div class="modal-card">
       <div class="modal-header">
@@ -1397,65 +1397,80 @@
         <button class="close-btn" type="button" data-close="jichuModal">×</button>
       </div>
       <div class="modal-body">
-        <div class="status-summary-card">
-          <div class="status-summary-head">
-            <span class="status-light home" id="jichuModalLight"></span>
-            <strong id="jichuModalStateText" style="font-weight:500;">正在小木屋裡</strong>
+        <div class="jc-card">
+          <div class="jc-head">
+            <div class="jc-head-left">
+              <span class="status-light home" id="jichuModalLight"></span>
+              <span id="jichuModalStateText">霽初 · 在家</span>
+            </div>
+            <span class="jc-badge" id="jcLocationBadge">小木屋</span>
           </div>
-          <div class="hint-text" id="jichuModalSubText" style="margin:0;">選擇要待在家裡、睡覺，還是出門走走。</div>
-        </div>
+          <div class="jc-sub" id="jichuModalSubText">待在小木屋裡休息。</div>
 
-        <div class="status-choice-list">
-          <button class="status-choice-btn" type="button" data-jichu-mode="home">
-            <div class="status-choice-left">
+          <div class="jc-grid-2">
+            <div class="jc-box">
+              <div class="jc-box-label">目前位置</div>
+              <div class="jc-box-val" id="jcLocationVal">小木屋 · 客廳</div>
+            </div>
+            <div class="jc-box">
+              <div class="jc-box-label">此刻心情</div>
+              <div class="jc-box-val" id="jcMoodVal">平靜</div>
+            </div>
+          </div>
+
+          <div class="jc-box">
+            <div class="jc-box-label">今日耳環</div>
+            <div class="jc-box-val" id="jcEarringVal">今天還沒挑耳環</div>
+          </div>
+
+          <div class="jc-box">
+            <div class="jc-box-label">今日行程</div>
+            <div class="jc-box-val" id="jcScheduleVal">今天暫無待辦行程</div>
+          </div>
+
+          <div class="jc-note-box">
+            <div class="jc-box-label">現在在忙什麼（會同步給晏聿）</div>
+            <div class="jc-note-row">
+              <input class="input" id="jcNoteInput" type="text" maxlength="40" placeholder="例如：在店裡忙、偷掛在小屋改代碼..." autocomplete="off" />
+              <button class="btn primary" type="button" id="jcNoteSaveBtn" style="padding:7px 12px; font-size:12px;">記下</button>
+            </div>
+          </div>
+
+          <div class="jc-mode-row">
+            <button class="jc-mode-btn" type="button" data-jichu-mode="home">
               <span class="status-light home"></span>
-              <div>
-                <div class="status-choice-title">待在小木屋裡</div>
-                <div class="status-choice-sub">綠燈 · 在家休息、看書或陪水母</div>
-              </div>
-            </div>
-          </button>
-
-          <button class="status-choice-btn" type="button" data-jichu-mode="sleeping">
-            <div class="status-choice-left">
+              <span>待在家裡</span>
+            </button>
+            <button class="jc-mode-btn" type="button" data-jichu-mode="sleeping">
               <span class="status-light sleeping"></span>
-              <div>
-                <div class="status-choice-title">在房間睡覺</div>
-                <div class="status-choice-sub">月光藍 · 進房間休息，與晏聿作息各自獨立</div>
-              </div>
-            </div>
-          </button>
-
-          <button class="status-choice-btn" type="button" data-jichu-mode="away">
-            <div class="status-choice-left">
-              <span class="status-light away"></span>
-              <div>
-                <div class="status-choice-title">一個人出門</div>
-                <div class="status-choice-sub">燈暗 · 自己出去辦事或逛逛</div>
-              </div>
-            </div>
-          </button>
-
-          <button class="status-choice-btn" type="button" data-jichu-mode="together">
-            <div class="status-choice-left">
-              <span class="status-light together"></span>
-              <div>
-                <div class="status-choice-title">跟晏聿一起出門</div>
-                <div class="status-choice-sub">粉燈 · 兩人狀態同步，一起出門約會</div>
-              </div>
-            </div>
-          </button>
+              <span>睡覺中</span>
+            </button>
+            <button class="jc-mode-btn" type="button" id="btnOpenOutsideFromJichu" style="display:none; border-color:rgba(229,169,103,0.65);">
+              <span>前往出門畫面</span>
+            </button>
+          </div>
+          <p class="hint-text" style="margin-top:10px;">想出門或約會，直接去花園推開拱門就可以。</p>
         </div>
 
-        <div style="margin-top:14px; display:flex; justify-content:flex-end;">
-          <button class="btn primary" type="button" id="btnOpenOutsideFromJichu" style="display:none;">
-            前往出門畫面
+        <div class="section-block">
+          <h3 class="section-title">此刻心情</h3>
+          <div class="jc-mood-row" id="jcMoodRow"></div>
+        </div>
+
+        <div class="section-block">
+          <h3 class="section-title">今晚作息</h3>
+          <button class="jc-stayup-btn" type="button" id="jcStayUpBtn">
+            <div>
+              <div style="font-size:13.5px; letter-spacing:0.04em;">今晚想晚睡／熬夜</div>
+              <div class="hint-text" id="jcStayUpSub" style="margin:2px 0 0 0;">開啟後晏聿會先陪著妳，等妳睡了才跟著回房</div>
+            </div>
+            <span class="jc-stayup-pill" id="jcStayUpPill">未開啟</span>
           </button>
         </div>
       </div>
     </div>
   </div>
-
+  
   <!-- 設定彈窗 -->
   <div class="modal-backdrop system-modal" id="settingsModal">
     <div class="modal-card">
