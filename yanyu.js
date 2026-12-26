@@ -2903,6 +2903,32 @@
     const catMap = getCalendarCategoryMap();
     const [startLo, startHi] = CONFIG.calendar.startBeforeMin;
 
+    try {
+      const pInfo = window.CabinPhone?.getPeriodSummary?.();
+      if (
+        pInfo?.hasData &&
+        pInfo.nextStart &&
+        jMode !== 'sleeping' &&
+        brainState.lastPeriodRemindedCycle !== pInfo.nextStart &&
+        (pInfo.phase === 'upcoming' || pInfo.phase === 'due')
+      ) {
+        const days = Number(pInfo.daysUntilNext);
+        const md = pInfo.nextStart.slice(5).replace('-', '/');
+        const whenDesc = days <= 0
+          ? '預計就是今天左右'
+          : `預計再 ${days} 天左右（大約 ${md}）`;
+        queueMoment({
+          type: 'period_upcoming',
+          channel: 'auto',
+          chance: 1,
+          key: `period_pre_${pInfo.nextStart}`,
+          cycleKey: pInfo.nextStart,
+          situation: `你看了眼行事曆上的週期紀錄，算起來霽初的生理期${whenDesc}快來了。自然溫和地提醒她一聲（讓她心裡有個底或出門記得帶東西），語氣貼近日常、不要說教也不要像健康衛教機器人。`,
+          logNote: `算了算日子，她的生理期${whenDesc}快到了，提一聲讓她留意。`
+        });
+      }
+    } catch {}
+
     getTodayScheduleEvents(todayStr).forEach((ev) => {
       const start = parseHMToMinutes(ev.time);
       const end = parseHMToMinutes(ev.endTime);
