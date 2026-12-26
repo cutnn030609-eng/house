@@ -1279,9 +1279,15 @@
     }
 
     const moodPart = (brainState.moodSource === 'ai' && brainState.mood) ? `，今日狀態基調：${brainState.mood}` : '';
+    const jMood = String(presence.jichu?.mood || '').trim();
+    const jNote = String(presence.jichu?.note || '').trim();
+    const jExtra = [
+      jMood ? `此刻心情：${jMood}` : '',
+      jNote ? `目前近況備忘：${jNote}` : ''
+    ].filter(Boolean).join('，');
     lines.push(
       `你的位置與狀態：${presence.yanyu?.location || '小木屋 · 客廳'}（狀態：${yMode}，剛才在做：${presence.yanyu?.activity || '待在屋裡'}${moodPart}）。`,
-      `霽初的位置與狀態：${presence.jichu?.location || '小木屋 · 客廳'}（狀態：${jMode}）。`
+      `霽初的位置與狀態：${presence.jichu?.location || '小木屋 · 客廳'}（狀態：${jMode}${jExtra ? `，${jExtra}` : ''}）。`
     );
 
     if (extraSceneCtx?.sceneLabel) {
