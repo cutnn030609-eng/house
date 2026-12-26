@@ -2296,6 +2296,62 @@
     app.openModule('phone');
   });
 
+    // 花園門口：出門二選一彈窗（左：約會／右：自己出門）
+  document.getElementById('gardenGoOutModal')?.remove();
+  const goOutModal = document.createElement('div');
+  goOutModal.id = 'gardenGoOutModal';
+  goOutModal.className = 'gd-modal-backdrop';
+  goOutModal.innerHTML = `
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title">要出門嗎？</h2>
+        <button class="close-btn" type="button" id="gdCloseGoOut">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="gd-mode-tabs" style="margin-bottom:0;">
+          <button class="gd-mode-tab" type="button" id="gdChooseDate"
+            style="padding:18px 12px; gap:6px; border-color:rgba(244, 151, 182, 0.36); background:rgba(244, 151, 182, 0.08);">
+            <span class="status-light together"></span>
+            <span class="gd-mode-tab-title">約會</span>
+            <span class="gd-mode-tab-sub">跟晏聿一起出門</span>
+          </button>
+          <button class="gd-mode-tab" type="button" id="gdChooseSolo"
+            style="padding:18px 12px; gap:6px;">
+            <span class="status-light away"></span>
+            <span class="gd-mode-tab-title">自己出門</span>
+            <span class="gd-mode-tab-sub">獨自去辦事或逛逛</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(goOutModal);
+
+  const closeGoOutModal = () => {
+    goOutModal.classList.remove('open');
+    syncGardenWeatherLoop();
+  };
+
+  document.getElementById('gdBtnGoOut').addEventListener('click', () => {
+    goOutModal.classList.add('open');
+    syncGardenWeatherLoop();
+  });
+
+  goOutModal.querySelector('#gdCloseGoOut').addEventListener('click', closeGoOutModal);
+  goOutModal.addEventListener('click', (e) => {
+    if (e.target === goOutModal) closeGoOutModal();
+  });
+
+  goOutModal.querySelector('#gdChooseDate').addEventListener('click', () => {
+    closeGoOutModal();
+    app.setJichuPresence('together', true);
+  });
+
+  goOutModal.querySelector('#gdChooseSolo').addEventListener('click', () => {
+    closeGoOutModal();
+    app.setJichuPresence('away', true);
+  });
+
   gdLanternBtn.addEventListener('click', () => {
     const env = app.getEnvState ? app.getEnvState() : {};
     const currentlyLit = isLanternLit(env);
