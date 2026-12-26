@@ -487,6 +487,7 @@
         thoughtLog: [],
         openings: [],
         lastExpenseChangeAt: 0,
+        lastPeriodRemindedCycle: '',
         triggeredToday: {},
         timeline: []
       },
