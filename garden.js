@@ -1690,6 +1690,7 @@
     closeChairScreenOnly();
     closeChairPrompt();
     closeSettingsModal();
+    document.getElementById('gardenGoOutModal')?.classList.remove('open');
     isGardenOpen = false;
     gardenOverlay.classList.remove('open');
     syncGardenWeatherLoop();
