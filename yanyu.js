@@ -1365,8 +1365,20 @@
         }
       }
       const lastEar = loadJSON('cabin_phone_earring_last', null);
-      if (lastEar?.pickedAt && (Date.now() - lastEar.pickedAt) < 86400000 && lastEar.name) {
-        focusLines.push(`今天挑的耳環：「${lastEar.name}」。`);
+      if (lastEar?.pickedAt && lastEar.pickedAt >= getWeekStartTs() && lastEar.name) {
+        focusLines.push(`這週挑的耳環：「${lastEar.name}」。`);
+      }
+      const period = window.CabinPhone?.getPeriodSummary?.();
+      if (period?.hasData) {
+        if (period.phase === 'active') {
+          focusLines.push(`生理期狀態：目前是生理期第 ${period.dayOfPeriod} 天（這幾天體力偏低或情緒較敏感時，語氣自然放軟照應她的節奏，不要變成制式提醒多喝熱水的養生機器人）。`);
+        } else if (period.phase === 'upcoming' && period.daysUntilNext >= 1) {
+          focusLines.push(`生理期預測：預計再 ${period.daysUntilNext} 天（${period.nextStart.slice(5).replace('-', '/')}）左右會來。`);
+        } else if (period.phase === 'due') {
+          focusLines.push('生理期預測：預計就是今天左右會來。');
+        } else if (period.phase === 'late' && period.daysUntilNext >= -7) {
+          focusLines.push(`生理期預測：原估 ${period.nextStart.slice(5).replace('-', '/')} 左右來，目前已晚約 ${Math.abs(period.daysUntilNext)} 天。`);
+        }
       }
     } catch {}
 
