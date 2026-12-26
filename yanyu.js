@@ -3089,6 +3089,9 @@
     if (ok) {
       brainState.pendingMoments = (brainState.pendingMoments || []).filter((m) => m.id !== target.id);
       if (target.key) markTriggeredToday(target.key);
+      if (target.type === 'period_upcoming' && target.cycleKey) {
+        brainState.lastPeriodRemindedCycle = target.cycleKey;
+      }
       saveBrainState();
       return true;
     }
