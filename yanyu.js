@@ -4016,6 +4016,28 @@
     }
   });
 
+app.on('jichu:stayup_change', ({ stayUpUntil } = {}) => {
+    const ts = Number(stayUpUntil) || 0;
+    brainState.stayUpUntil = ts;
+    if (ts > Date.now()) {
+      logLife('霽初在狀態欄打開了「今晚想晚睡／熬夜」，希望你先陪著她');
+      pushTimeline('得知霽初今晚想晚點睡，會先陪著她', '留意');
+    } else {
+      saveBrainState();
+    }
+  });
+
+  app.on('phone:period_change', (info) => {
+    if (!info || !info.hasData) return;
+    const today = formatDateYMD();
+    if (info.phase === 'active' && info.dayOfPeriod === 1 && info.lastRecord?.start === today && info.lastRecord?.end !== today) {
+      recordRecentFact('霽初剛剛標記今天生理期來了', { life: true });
+      pushTimeline('留意到霽初標記了生理期開始', '留意');
+    } else if (info.lastRecord?.end === today) {
+      recordRecentFact('霽初剛剛標記生理期結束了', { life: true });
+    }
+  });
+
   app.on('phone:calendar_change', () => {
     invalidateCalendarCatCache();
     recordRecentFact('霽初剛更新了行事曆');
