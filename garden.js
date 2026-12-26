@@ -1181,6 +1181,13 @@
           <span class="gd-label">手機</span>
         </button>
 
+             <!-- 花園門口：出門熱區 -->
+     <button class="gd-hotspot" type="button" id="gdBtnGoOut"
+       style="left: 61%; top: 38%; width: 19%; height: 17%;" aria-label="出門">
+       <span class="gd-dot"></span>
+       <span class="gd-label">出門</span>
+     </button>
+
         <!-- 右下角桌上提燈暖光開關 -->
         <button class="gd-lantern-btn" type="button" id="gdLanternBtn" aria-label="開關花園提燈與串燈">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
