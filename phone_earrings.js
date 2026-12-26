@@ -260,6 +260,11 @@
         if (!target) return;
         target.name = body.querySelector('#earNoteInput').value.trim();
         saveEarrings(nextList);
+        const last = getLastPicked();
+        if (last && last.id === itemId) {
+          last.name = target.name;
+          saveLastPicked(last);
+        }
         app.showToast('備註已儲存');
         phone.closeSheet();
         renderEarringsApp(container);
