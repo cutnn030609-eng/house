@@ -972,8 +972,8 @@
       const start = parseHMToMinutes(ev.time);
       const end = parseHMToMinutes(ev.endTime);
       if (start === null) return true; // 全天行程視為今天有安排
-      if (end !== null && nowMin >= start - 90 && nowMin <= end) return true;
-      return nowMin >= start - 90 && nowMin <= start + 90;
+            if (end !== null && nowMin >= start - 120 && nowMin <= end) return true;
+      return nowMin >= start - 120 && nowMin <= start + 90;
     });
   }
 
