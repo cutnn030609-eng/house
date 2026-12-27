@@ -274,14 +274,11 @@
     return (picked.length ? picked.join('\n\n') : FALLBACK_STYLE).trim();
   }
 
-  function injectPostHistoryStyle(messages, styleText) {
+  function injectPostHistoryNote(messages, noteContent) {
     const list = Array.isArray(messages) ? messages.map((m) => ({ ...m })) : [];
-    const clean = String(styleText || '').trim();
+    const clean = String(noteContent || '').trim();
     if (!clean) return list;
-    const note = {
-      role: 'system',
-      content: `【敘事風格與相處重心（酒館 Depth 1 尾註，請緊貼以下節奏、口氣與分寸回應接下來這句話）】\n${clean}`
-    };
+    const note = { role: 'system', content: clean };
     let lastUserIdx = -1;
     for (let i = list.length - 1; i >= 0; i--) {
       if (list[i]?.role === 'user') {
@@ -295,6 +292,15 @@
       list.push(note);
     }
     return list;
+  }
+
+  function injectPostHistoryStyle(messages, styleText) {
+    const clean = String(styleText || '').trim();
+    if (!clean) return Array.isArray(messages) ? messages.map((m) => ({ ...m })) : [];
+    return injectPostHistoryNote(
+      messages,
+      `【敘事風格與相處重心（酒館 Depth 1 尾註，請緊貼以下節奏、口氣與分寸回應接下來這句話）】\n${clean}`
+    );
   }
 
   function getCompactPersona() {
@@ -1833,20 +1839,61 @@
 
     const endpoint = `${(cfg.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '')}/chat/completions`;
     const isOpenRouter = /openrouter\.ai/i.test(endpoint);
-    const buildOpenAIMessages = (allowMidSystem = true) => {
-      const midSystems = [];
+    const isClaudeOnOR = isOpenRouter && /claude|anthropic/i.test(String(cfg.model || ''));
+
+    const buildOpenAIMessages = (allowMidSystem = true, useCacheControl = isClaudeOnOR) => {
       const rawList = Array.isArray(messages) ? messages : [];
-      const filtered = allowMidSystem
-        ? rawList
-        : rawList.filter((m) => {
-            if (m && m.role === 'system') {
-              if (m.content) midSystems.push(String(m.content));
-              return false;
-            }
-            return true;
-          });
+      const midSystems = [];
+      let filtered = rawList;
+
+      if (useCacheControl && isClaudeOnOR && hasMidSystem) {
+        // Claude on OpenRouter：固定 system 留最前面打快取標記，將動態尾註併進最後一則 user 訊息前方，避免動態內容被提回頂端打破快取
+        filtered = [];
+        const dynamicNotes = [];
+        rawList.forEach((m) => {
+          if (!m) return;
+          if (m.role === 'system') {
+            if (m.content) dynamicNotes.push(String(m.content));
+          } else {
+            filtered.push({ ...m });
+          }
+        });
+        if (dynamicNotes.length && filtered.length) {
+          const lastIdx = filtered.length - 1;
+          if (filtered[lastIdx].role === 'user') {
+            filtered[lastIdx].content = `${dynamicNotes.join('\n\n')}\n\n---\n${String(filtered[lastIdx].content || '')}`;
+          } else {
+            midSystems.push(...dynamicNotes);
+          }
+        }
+      } else if (!allowMidSystem) {
+        filtered = rawList.filter((m) => {
+          if (m && m.role === 'system') {
+            if (m.content) midSystems.push(String(m.content));
+            return false;
+          }
+          return true;
+        });
+      }
+
       const topSystem = [systemPrompt, ...midSystems].filter(Boolean).join('\n\n');
-      const result = [{ role: 'system', content: topSystem }];
+      const result = [
+        useCacheControl && isClaudeOnOR && topSystem
+          ? { role: 'system', content: [{ type: 'text', text: topSystem, cache_control: { type: 'ephemeral' } }] }
+          : { role: 'system', content: topSystem }
+      ];
+
+      // Claude 多輪歷史最後一則 assistant 也打上快取斷點，讓先前對話一併命中快取
+      let cacheHistIdx = -1;
+      if (useCacheControl && isClaudeOnOR && filtered.length >= 3) {
+        for (let i = filtered.length - 2; i >= 0; i--) {
+          if (filtered[i]?.role === 'assistant') {
+            cacheHistIdx = i;
+            break;
+          }
+        }
+      }
+
       filtered.forEach((m, idx) => {
         const isLastUser = idx === filtered.length - 1 && m.role === 'user';
         if (isLastUser && imageDataUrl) {
@@ -1857,6 +1904,11 @@
               { type: 'image_url', image_url: { url: imageDataUrl } }
             ]
           });
+        } else if (idx === cacheHistIdx) {
+          result.push({
+            role: m.role,
+            content: [{ type: 'text', text: String(m.content || ''), cache_control: { type: 'ephemeral' } }]
+          });
         } else {
           result.push({ role: m.role, content: String(m.content || '') });
         }
@@ -1864,8 +1916,12 @@
       return result;
     };
 
-    const sendOpenAI = async (withSearch, withPenalties = true, allowMidSystem = true) => {
-      const payload = { model: cfg.model, messages: buildOpenAIMessages(allowMidSystem), temperature: effectiveTemp };
+    const sendOpenAI = async (withSearch, withPenalties = true, allowMidSystem = true, useCacheControl = isClaudeOnOR) => {
+      const payload = {
+        model: cfg.model,
+        messages: buildOpenAIMessages(allowMidSystem, useCacheControl),
+        temperature: effectiveTemp
+      };
       if (withPenalties && effFreqPen > 0) payload.frequency_penalty = effFreqPen;
       if (withPenalties && effPresPen > 0) payload.presence_penalty = effPresPen;
       if (isOpenRouter) {
@@ -1879,11 +1935,14 @@
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (useCacheControl && res.status === 400) {
+          return await sendOpenAI(withSearch, withPenalties, allowMidSystem, false);
+        }
         if (allowMidSystem && hasMidSystem && res.status === 400) {
-          return await sendOpenAI(withSearch, withPenalties, false);
+          return await sendOpenAI(withSearch, withPenalties, false, useCacheControl);
         }
         if (withPenalties && res.status === 400 && (effFreqPen > 0 || effPresPen > 0)) {
-          return await sendOpenAI(withSearch, false, allowMidSystem);
+          return await sendOpenAI(withSearch, false, allowMidSystem, useCacheControl);
         }
         throw new Error(data?.error?.message || `HTTP ${res.status}`);
       }
@@ -1950,23 +2009,30 @@
       hasImage: Boolean(imageDataUrl)
     });
 
+    // 固定不變的人設、空間規則與系統標記放最前面（利於 Prompt Caching 穩定命中）
     const systemPrompt = [
       buildCoreIdentityPrompt(sceneContext),
       '',
       buildStoryStylePrompt(),
       '',
+      '【補充提醒】請自然承接眼前場景、天氣、時間與她的語氣；若前幾輪對話的時間與現在隔了一段時間或場景已切換，請務必以最新【即時狀態快照】裡【第一步】的現在時間與狀態為準。重要事件記憶只在她提起、問起或紀念日時自然帶出。'
+    ].filter(Boolean).join('\n');
+
+    // 每分鐘會變動的即時狀態快照與酒館 Depth 1 文風尾註，統一插在最新一句對話正前方
+    const chatStyle = getStyleForChannel('chat');
+    const dynamicTail = [
+      '【以下為此刻即時狀態快照（以這裡的時間、天氣與位置為準）】',
       collectWorldSnapshot(sceneContext, {
         excludeChannel: multiTurn.firstIncludedTs ? '當面' : '',
         excludeSinceTs: multiTurn.firstIncludedTs
       }),
       extraStateRule ? `\n${extraStateRule}` : '',
       searchHint ? `\n${searchHint}` : '',
-      '',
-      '【補充提醒】請自然承接眼前場景、天氣、時間與她的語氣；若前幾輪對話的時間與現在隔了一段時間或場景已切換，請務必以【第一步】的現在時間與狀態為準。重要事件記憶只在她提起、問起或紀念日時自然帶出。'
+      chatStyle ? `\n【敘事風格與相處重心（酒館 Depth 1 尾註，請緊貼以下節奏、口氣與分寸回應接下來這句話）】\n${chatStyle}` : ''
     ].filter(Boolean).join('\n');
 
     const deepSeek = isDeepSeekModel();
-    const styledMessages = injectPostHistoryStyle(multiTurn.messages, getStyleForChannel('chat'));
+    const styledMessages = injectPostHistoryNote(multiTurn.messages, dynamicTail);
 
     try {
       const rawReply = await callBrainAI({
@@ -2046,6 +2112,7 @@
       historyList: Array.isArray(history) && history.length ? history : null
     });
 
+    // 固定人設與手機回覆規則放最前面，動態快照移至最新一句前以維持快取命中
     const phoneStyle = getStyleForChannel('phone');
     const systemPrompt = [
       buildCoreIdentityPrompt({ sceneLabel: '手機訊息' }),
@@ -2053,22 +2120,26 @@
       '',
       '【手機訊息回覆規則】',
       '你們現在是在用手機傳訊息（像 LINE / iMessage）。日常閒聊 1 到 3 句即可，自然道地、不要重複前幾則的句型；如果她問的是具體問題、小木屋功能設定或要你查資料，就直接把重點講清楚（可多一兩句），不要敷衍推託「晚點再說」。',
-      PURE_SPEECH_RULE,
-      wakeHint,
-      searchHint,
-      '',
+      PURE_SPEECH_RULE
+    ].filter(Boolean).join('\n');
+
+    const dynamicTail = [
+      '【以下為此刻即時狀態快照（以這裡的時間、天氣與位置為準）】',
       collectWorldSnapshot({ sceneLabel: '手機訊息' }, {
         excludeChannel: multiTurn.firstIncludedTs ? '手機' : '',
         excludeSinceTs: multiTurn.firstIncludedTs
-      })
+      }),
+      wakeHint ? `\n${wakeHint}` : '',
+      searchHint ? `\n${searchHint}` : ''
     ].filter(Boolean).join('\n');
 
     const deepSeek = isDeepSeekModel();
+    const phoneMessages = injectPostHistoryNote(multiTurn.messages, dynamicTail);
 
     try {
       const reply = await callBrainAI({
         systemPrompt,
-        messages: multiTurn.messages,
+        messages: phoneMessages,
         imageDataUrl,
         temperature: useWebSearch ? 0.62 : (deepSeek ? 0.85 : 0.75),
         frequencyPenalty: useWebSearch ? 0 : (deepSeek ? 0.25 : 0),
