@@ -224,8 +224,15 @@
     '外貌設定僅供身分認知，嚴禁在日常劇情與對話中反覆描寫瞳色、髮色、眼鏡或耳飾。'
   ].join('\n');
 
+  const FALLBACK_STYLE = [
+    '第一人稱「我」視角，對話使用「」標示，稱呼霽初一律使用「妳」，使用台灣日常繁體中文口語。',
+    '自然勝過工整，畫面與對話交錯分段，不說教、不放狠話、不用家長管教腔，也不代替霽初說話或決定感受。'
+  ].join('\n');
+
   let cachedProfileMd = '';
   let profileLoadPromise = null;
+  let cachedStyleMd = '';
+  let styleLoadPromise = null;
 
   function loadProfileMd() {
     if (profileLoadPromise) return profileLoadPromise;
@@ -237,6 +244,57 @@
       })
       .catch(() => '');
     return profileLoadPromise;
+  }
+
+  function loadStyleMd() {
+    if (styleLoadPromise) return styleLoadPromise;
+    styleLoadPromise = fetch(`./yanyu_style.md?v=${Date.now()}`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.text() : ''))
+      .then((text) => {
+        if (text && text.trim()) cachedStyleMd = text.trim();
+        return cachedStyleMd;
+      })
+      .catch(() => '');
+    return styleLoadPromise;
+  }
+
+  function loadPersonaDocs() {
+    return Promise.all([loadProfileMd(), loadStyleMd()]);
+  }
+
+  function getStyleForChannel(channel = 'chat') {
+    const full = String(cachedStyleMd || FALLBACK_STYLE).trim();
+    if (!full) return '';
+    if (channel === 'chat') return full;
+    // 手機訊息、書桌紙條等簡短管道只擷取「底層相處重心、依媒介調整節奏、敘事自我校正」區塊，避免誤套當面長篇格式
+    const blocks = full.split(/\n(?=## )/);
+    const picked = blocks.filter((blk) =>
+      /^##\s*(?:[一三四]、|.*(?:底層相處重心|依媒介|自我校正))/.test(blk.trim())
+    );
+    return (picked.length ? picked.join('\n\n') : FALLBACK_STYLE).trim();
+  }
+
+  function injectPostHistoryStyle(messages, styleText) {
+    const list = Array.isArray(messages) ? messages.map((m) => ({ ...m })) : [];
+    const clean = String(styleText || '').trim();
+    if (!clean) return list;
+    const note = {
+      role: 'system',
+      content: `【敘事風格與相處重心（酒館 Depth 1 尾註，請緊貼以下節奏、口氣與分寸回應接下來這句話）】\n${clean}`
+    };
+    let lastUserIdx = -1;
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (list[i]?.role === 'user') {
+        lastUserIdx = i;
+        break;
+      }
+    }
+    if (lastUserIdx >= 0) {
+      list.splice(lastUserIdx, 0, note);
+    } else {
+      list.push(note);
+    }
+    return list;
   }
 
   function getCompactPersona() {
@@ -927,14 +985,6 @@
     }
   }
 
-  const VOICE_CALIBRATION_RULE = [
-    '【語感與口氣邊界（全管道適用）】',
-    '- 自然勝過工整，貼近勝過標準，畫面勝過概念，節奏勝過堆砌。底色安靜、溫雅克制、節奏緩慢，明顯朝霽初這邊靠近，而不是站在一旁分析或像客服／說明書。',
-    '- 全程使用台灣日常繁體中文口語（例如習慣說「那邊」「裡面」「發呆」），不帶北方口音、兒化音或生硬翻譯腔。',
-    '- 語氣留有轉折與呼吸感，停頓直接用「……」與斷句呈現，不用旁白交代音量高低或刻意停頓；不替霽初決定感受，不把情緒說滿，少用「我懂」「我在意」這類空泛字眼；同一個玩笑或小名開過一次就自然放下，絕不連續好幾輪反覆拿來打趣。',
-    '- 嚴禁把「微鋒利／腹黑／主導」演成嘴硬傲嬌或家長管教腔：禁用「先講好」「先說好」「妳可別怪我」「我可不管……」「我可不會……」「我可不保證……」「我可不幫妳……」「要……自己……」「有沒有聽話」「連碰都別想」「才有資格」這類放狠話、設條件或撇清的說法。調侃點到為止，底色始終溫潤偏心。'
-  ].join('\n');
-
   function buildCoreIdentityPrompt(sceneContext = null) {
     const baseProfile = (cachedProfileMd || FALLBACK_PROFILE).replace(/\{\{HAIRSTYLE\}\}/g, getEffectiveHairstyle());
     const insideCabin = isInsideCabinSpace(sceneContext);
@@ -953,34 +1003,16 @@
     const layoutPrompt = insideCabin && window.CabinMap?.buildHouseLayoutPrompt
       ? window.CabinMap.buildHouseLayoutPrompt(sceneContext?.sceneKey || sceneContext?.sceneLabel || '')
       : '';
-    return [baseProfile, VOICE_CALIBRATION_RULE, spaceRule, layoutPrompt].filter(Boolean).join('\n\n');
+    return [baseProfile, spaceRule, layoutPrompt].filter(Boolean).join('\n\n');
   }
 
   function buildStoryStylePrompt() {
-    const deepSeek = isDeepSeekModel();
-    const lengthRule = settings.chatLengthMode === 'long'
-      ? (deepSeek
-          ? '篇幅與段落：只有極短過場句（如早安、去倒水）才用 2～3 個短段收尾；只要正在聊天、看電影、討論劇情、分享生活或親密互動，請寫出飽滿的畫面感與情緒層次，盡量維持在 550～800 字左右、分成 5～7 個錯落短段（每段約 50～95 字），絕不兩段草草帶過。'
-          : '篇幅與段落：極短過場句 2～3 個短段收尾即可；正在聊天、看電影、討論話題或親密互動時，篇幅自然展開至 450～750 字左右、分成 4～6 個錯落短段（每段約 50～95 字）。')
-      : '篇幅偏精簡，動作與對話交錯落在 2～3 個短段落（約 180～300 字），保留呼吸感與畫面細節。';
-
-    const deepSeekBoost = deepSeek
-      ? [
-          '8. 敘事質感：聊電影、書本或知識話題時，善用貼近生活的比喻，並讓當下的光影、聲響、妳手邊的小細節與我心裡的真實反應交錯推進，讓解說自然融在相處裡，不寫成一段乾講解加上一句安撫收尾。'
-        ]
-      : [];
+    const shortOverride = settings.chatLengthMode === 'long'
+      ? ''
+      : '【目前篇幅模式：精簡】這輪回覆先收短為 2～3 個畫面與對話交錯的短段，保留自然細節即可。\n';
 
     return [
-      '【當面互動格式與描寫風格】',
-      '1. 第一人稱「我」視角：對話用「」標示；無論是動作描寫、內心獨白還是對話，指稱霽初一律使用第二人稱「妳」，嚴禁把霽初寫成第三人稱「她」（只有提到電影角色、書中人物等第三方時才能用「她」）。',
-      '2. 畫面感、氛圍與內心獨白穿插：文字需具備豐富的畫面感、空間氛圍（光影、聲響、溫度、細節）與情感張力；將「環境／肢體動作與細微內心獨白」和「單獨的『對話』」交錯分段，讓情緒共鳴自然流動，不寫成冷冰冰的解說、敷衍應付或大道理，也避免浮誇戲劇化與油膩網文套句。',
-      '3. 標點與節奏感：善用「……」「」與長短句交替營造說話的停頓和呼吸感，段落清晰留白，減少過多零碎的逗號與頓號；情緒輕重直接靠字句呈現，不必在旁白裡反覆交代音量高低或刻意停頓。',
-      '4. 動作與起手每輪換新：隨當下情境自然切換不同的視線、手邊細節與切入角度，不沿用前兩輪已經寫過的動作或句型；同一個玩笑或暱稱點到為止，不反覆追著調侃。',
-      '5. 只有當霽初明確在問「程式碼、小木屋功能設定、查精準現實資料」時，才以清楚直接回答重點為主，答完再自然補回一點晏聿的語氣。',
-      `6. ${lengthRule}`,
-      '7. 保持前後連貫：同一則回覆裡，後面的動作與提議要延續前面剛建立的狀態（已抱著就不再說「想靠過來就靠」，剛同意睡覺就不再安排泡茶），只寫「我」的反應與視線所及，不代替霽初說話、做動作或替她決定感受。',
-      ...deepSeekBoost,
-      '',
+      shortOverride,
       '【屋內移動與自主睡醒標記（系統自動讀取並隱藏，絕對不要在對話裡解釋）】',
       '- 只要劇情裡「確定移動到屋內其他空間」（或答應陪霽初一起過去），請在回覆最後一行加上對應標記：[MOVE:客廳]、[MOVE:房間]、[MOVE:花園]、[MOVE:影音室]（閣樓）或 [MOVE:閱讀區]。',
       '- 若只是口頭提議、詢問或人還沒動身，嚴禁提前加上 [MOVE:...]。',
@@ -989,7 +1021,7 @@
       '- 只有當劇情裡「已經互道晚安、兩人一起或你確實躺下準備入睡」時，才在回覆最後一行同時加上：[MOVE:房間] 與 [STATE:SLEEP]；若還在等她回答，絕對不要提前加上 [STATE:SLEEP]。',
       '- 若你原本在睡覺、被霽初叫醒且你決定起床陪她，請在回覆最後一行加上：[STATE:WAKE]',
       '- 除上述 [MOVE:...] 與 [STATE:...] 之外，嚴禁自行創造或輸出任何中括號標記（如 [對話結束]、[完]）。'
-    ].join('\n');
+    ].filter(Boolean).join('\n');
   }
 
   function parseAndApplyDirectives(rawReply, { userText = '', sceneContext = null } = {}) {
@@ -1713,7 +1745,7 @@
   }) {
     if (settings.offlineMode) return buildOfflineReply(offlineCtx || { kind: 'chat' });
 
-    await loadProfileMd();
+    await loadPersonaDocs();
     const cfg = app.getApiConfig ? app.getApiConfig() : {};
     if (!cfg || !cfg.apiKey) throw new Error('NO_API_KEY');
 
@@ -1725,8 +1757,9 @@
     const effFreqPen = !json && deepSeek ? (Number(frequencyPenalty) || 0.3) : (Number(frequencyPenalty) || 0);
     const effPresPen = !json && deepSeek ? (Number(presencePenalty) || 0.25) : (Number(presencePenalty) || 0);
     const hasPenalties = cfg.provider !== 'gemini' && (effFreqPen > 0 || effPresPen > 0);
+    const hasMidSystem = Array.isArray(messages) && messages.some((m) => m && m.role === 'system');
 
-    if (!imageDataUrl && !json && !wantSearch && !hasPenalties) {
+    if (!imageDataUrl && !json && !wantSearch && !hasPenalties && !hasMidSystem) {
       return cleanBrainReply(await app.callAI({ systemPrompt, messages, temperature: effectiveTemp }));
     }
 
@@ -1735,8 +1768,21 @@
       const mimeType = match ? match[1] : 'image/jpeg';
       const base64Data = match ? match[2] : '';
 
-      const contents = messages.map((m, idx) => {
-        const isLastUser = idx === messages.length - 1 && m.role === 'user';
+      // Gemini 不接受對話陣列中途出現 system 角色，自動將 Depth 1 尾註併回 system_instruction
+      const midSystems = [];
+      const chatMsgs = [];
+      (Array.isArray(messages) ? messages : []).forEach((m) => {
+        if (!m) return;
+        if (m.role === 'system') {
+          if (m.content) midSystems.push(String(m.content));
+        } else {
+          chatMsgs.push(m);
+        }
+      });
+      const geminiSystemPrompt = [systemPrompt, ...midSystems].filter(Boolean).join('\n\n');
+
+      const contents = chatMsgs.map((m, idx) => {
+        const isLastUser = idx === chatMsgs.length - 1 && m.role === 'user';
         const parts = [];
         if (isLastUser && base64Data) parts.push({ inline_data: { mime_type: mimeType, data: base64Data } });
         if (m.content) parts.push({ text: String(m.content) });
@@ -1749,7 +1795,7 @@
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
       const sendGemini = async (withSearch) => {
         const body = {
-          system_instruction: { parts: [{ text: systemPrompt }] },
+          system_instruction: { parts: [{ text: geminiSystemPrompt }] },
           contents,
           generationConfig
         };
@@ -1787,24 +1833,39 @@
 
     const endpoint = `${(cfg.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '')}/chat/completions`;
     const isOpenRouter = /openrouter\.ai/i.test(endpoint);
-    const fullMessages = [{ role: 'system', content: systemPrompt }];
-    messages.forEach((m, idx) => {
-      const isLastUser = idx === messages.length - 1 && m.role === 'user';
-      if (isLastUser && imageDataUrl) {
-        fullMessages.push({
-          role: 'user',
-          content: [
-            { type: 'text', text: String(m.content || '（給你看這張照片）') },
-            { type: 'image_url', image_url: { url: imageDataUrl } }
-          ]
-        });
-      } else {
-        fullMessages.push({ role: m.role, content: String(m.content || '') });
-      }
-    });
+    const buildOpenAIMessages = (allowMidSystem = true) => {
+      const midSystems = [];
+      const rawList = Array.isArray(messages) ? messages : [];
+      const filtered = allowMidSystem
+        ? rawList
+        : rawList.filter((m) => {
+            if (m && m.role === 'system') {
+              if (m.content) midSystems.push(String(m.content));
+              return false;
+            }
+            return true;
+          });
+      const topSystem = [systemPrompt, ...midSystems].filter(Boolean).join('\n\n');
+      const result = [{ role: 'system', content: topSystem }];
+      filtered.forEach((m, idx) => {
+        const isLastUser = idx === filtered.length - 1 && m.role === 'user';
+        if (isLastUser && imageDataUrl) {
+          result.push({
+            role: 'user',
+            content: [
+              { type: 'text', text: String(m.content || '（給你看這張照片）') },
+              { type: 'image_url', image_url: { url: imageDataUrl } }
+            ]
+          });
+        } else {
+          result.push({ role: m.role, content: String(m.content || '') });
+        }
+      });
+      return result;
+    };
 
-    const sendOpenAI = async (withSearch, withPenalties = true) => {
-      const payload = { model: cfg.model, messages: fullMessages, temperature: effectiveTemp };
+    const sendOpenAI = async (withSearch, withPenalties = true, allowMidSystem = true) => {
+      const payload = { model: cfg.model, messages: buildOpenAIMessages(allowMidSystem), temperature: effectiveTemp };
       if (withPenalties && effFreqPen > 0) payload.frequency_penalty = effFreqPen;
       if (withPenalties && effPresPen > 0) payload.presence_penalty = effPresPen;
       if (isOpenRouter) {
@@ -1818,8 +1879,11 @@
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (allowMidSystem && hasMidSystem && res.status === 400) {
+          return await sendOpenAI(withSearch, withPenalties, false);
+        }
         if (withPenalties && res.status === 400 && (effFreqPen > 0 || effPresPen > 0)) {
-          return await sendOpenAI(withSearch, false);
+          return await sendOpenAI(withSearch, false, allowMidSystem);
         }
         throw new Error(data?.error?.message || `HTTP ${res.status}`);
       }
@@ -1847,7 +1911,7 @@
     else touchInPersonChat();
 
     noteUserIntent(text);
-    if (!settings.offlineMode) await loadProfileMd();
+    if (!settings.offlineMode) await loadPersonaDocs();
 
     const p = getP();
     const yMode = p.yanyu?.mode || 'home';
@@ -1902,11 +1966,12 @@
     ].filter(Boolean).join('\n');
 
     const deepSeek = isDeepSeekModel();
+    const styledMessages = injectPostHistoryStyle(multiTurn.messages, getStyleForChannel('chat'));
 
     try {
       const rawReply = await callBrainAI({
         systemPrompt,
-        messages: multiTurn.messages,
+        messages: styledMessages,
         imageDataUrl,
         temperature: useWebSearch ? 0.62 : (deepSeek ? 0.92 : 0.72),
         frequencyPenalty: useWebSearch ? 0 : (deepSeek ? 0.35 : 0),
@@ -1932,7 +1997,7 @@
   async function replyToPhoneMessage({ text = '', hasImage = false, history = [] } = {}) {
     touchUserInteraction();
     noteUserIntent(text);
-    if (!settings.offlineMode) await loadProfileMd();
+    if (!settings.offlineMode) await loadPersonaDocs();
 
     const isSleeping = (getP().yanyu?.mode || 'home') === 'sleeping';
     let wokeUpByMsg = false;
@@ -1981,8 +2046,10 @@
       historyList: Array.isArray(history) && history.length ? history : null
     });
 
+    const phoneStyle = getStyleForChannel('phone');
     const systemPrompt = [
       buildCoreIdentityPrompt({ sceneLabel: '手機訊息' }),
+      phoneStyle ? `\n${phoneStyle}` : '',
       '',
       '【手機訊息回覆規則】',
       '你們現在是在用手機傳訊息（像 LINE / iMessage）。日常閒聊 1 到 3 句即可，自然道地、不要重複前幾則的句型；如果她問的是具體問題、小木屋功能設定或要你查資料，就直接把重點講清楚（可多一兩句），不要敷衍推託「晚點再說」。',
@@ -2914,17 +2981,20 @@
 
   async function composeToJichu(channel, { situation = '', thought = '', replyTo = '' } = {}) {
     if (!canUseOnlineAI()) return '';
+    await loadPersonaDocs();
     const sceneCtx = channel === 'chat'
       ? (window.CabinChat?.getSceneContext ? window.CabinChat.getSceneContext() : { sceneLabel: '客廳' })
       : { sceneLabel: channel === 'phone' ? '手機訊息' : '書桌紙條' };
+    const compactStyle = getStyleForChannel(channel === 'chat' ? 'compact' : channel);
 
     const systemPrompt = [
       buildCoreIdentityPrompt(sceneCtx),
+      compactStyle ? `\n${compactStyle}` : '',
       '',
       channelRules(channel),
       '',
       collectWorldSnapshot(sceneCtx)
-    ].join('\n');
+    ].filter(Boolean).join('\n');
 
     const buildUser = (variety) => [
       situation ? `【此刻客觀現況】${situation}` : '',
@@ -4322,7 +4392,8 @@ app.on('jichu:stayup_change', ({ stayUpUntil } = {}) => {
     rerollDailyPlanWithAI: () => ensureDailyPlan({ force: true }),
     reloadProfile: () => {
       profileLoadPromise = null;
-      return loadProfileMd();
+      styleLoadPromise = null;
+      return loadPersonaDocs();
     },
     getWorldSnapshot: collectWorldSnapshot,
     isInPersonTogether,
@@ -4346,6 +4417,9 @@ app.on('jichu:stayup_change', ({ stayUpUntil } = {}) => {
     getSettings: () => settings,
     saveBrainState,
     loadProfileMd,
+    loadStyleMd,
+    loadPersonaDocs,
+    getStyleForChannel,
     getCompactPersona,
     buildCoreIdentityPrompt,
     callBrainAI,
@@ -4388,7 +4462,7 @@ app.on('jichu:stayup_change', ({ stayUpUntil } = {}) => {
     });
   }
 
-  if (!settings.offlineMode) loadProfileMd();
+  if (!settings.offlineMode) loadPersonaDocs();
 
   try {
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
