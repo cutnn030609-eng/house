@@ -3024,12 +3024,13 @@
     saveBrainState();
   }
 
-  function channelRules(channel) {
+   function channelRules(channel) {
     if (channel === 'chat') {
       return [
-        '【當面開口規則】',
-        '你們此刻在同一個空間裡，是你自己自然地對霽初開口。第一人稱「我」，動作與「」對話穿插，不硬湊字數，1～3 個短段落自然有在場感即可，留空間讓她回應。',
-        '開頭請直接切入當下的畫面或說話，不要套用固定感官起手式，不要反覆描寫外貌特徵。',
+        '【當面主動開口規則】',
+        '你們此刻在同一個空間裡，是你自己自然地對霽初開口。全程使用台灣日常繁體中文口語，嚴禁簡體字與北方口語。',
+        '排版比照敘事風格檔的小說分段節奏（環境／動作獨立成段、「對話」獨立成段，不把動作塞進引號前後黏在一起）；因是主動開場，維持 2～4 個錯落短段自然有在場感即可，留空間讓她接話。',
+        '聚焦當下這件事；若是她剛從現實世界回到小木屋，請以她現實地區天氣為準，不要把小屋窗景的飄雪誤寫成她剛在外面淋到雪。',
         NO_SCRIPT_RULE,
         '嚴禁加上 [MOVE] 或 [STATE] 之類的標記。'
       ].join('\n');
@@ -3037,14 +3038,14 @@
     if (channel === 'phone') {
       return [
         '【手機訊息規則】',
-        '你現在要主動傳一則手機訊息給霽初（1～3 句，簡短自然，不說教）。不要重複前幾則訊息已經提過的天氣描寫或相同開頭。',
+        '你現在要主動傳一則手機訊息給霽初（1～3 句，簡短自然，不說教），全程使用台灣日常繁體中文口語，嚴禁簡體字。不要重複前幾則訊息已經提過的天氣描寫或相同開頭。',
         NO_SCRIPT_RULE,
         PURE_SPEECH_RULE
       ].join('\n');
     }
     return [
       '【書桌手寫小紙條規則】',
-      '寫一張放在書桌上給霽初看的手寫便條紙（約 25～65 字），像隨手留下的字。每張只自然講 1～2 個當下最想說的重點，保留溫度與餘韻，不要把燈、茶、作息逐條列成注意事項清單。若是回覆她的紙條，自然承接她寫的內容。',
+      '寫一張放在書桌上給霽初看的手寫便條紙（約 25～65 字），全程使用台灣日常繁體中文口語，嚴禁簡體字。每張只自然講 1～2 個當下最想說的重點，保留溫度與餘韻，不要把燈、茶、作息逐條列成注意事項清單。若是回覆她的紙條，自然承接她寫的內容。',
       NO_SCRIPT_RULE,
       PURE_SPEECH_RULE
     ].join('\n');
@@ -3056,37 +3057,48 @@
     const sceneCtx = channel === 'chat'
       ? (window.CabinChat?.getSceneContext ? window.CabinChat.getSceneContext() : { sceneLabel: '客廳' })
       : { sceneLabel: channel === 'phone' ? '手機訊息' : '書桌紙條' };
-    const compactStyle = getStyleForChannel(channel === 'chat' ? 'compact' : channel);
+    const styleText = getStyleForChannel(channel === 'chat' ? 'chat' : channel);
 
+    // 固定人設與管道規則放最前面（利於 Prompt Caching 命中）
     const systemPrompt = [
       buildCoreIdentityPrompt(sceneCtx),
-      compactStyle ? `\n${compactStyle}` : '',
       '',
-      channelRules(channel),
-      '',
-      collectWorldSnapshot(sceneCtx)
+      channelRules(channel)
+    ].filter(Boolean).join('\n');
+
+    // 動態狀態快照與文風尾註放最後一則訊息前（主動當面開口吃完整 yanyu_style.md，不再漏繁體與小說分段）
+    const dynamicTail = [
+      '【以下為此刻即時狀態快照（以這裡的時間、天氣與位置為準）】',
+      collectWorldSnapshot(sceneCtx),
+      styleText ? `\n【敘事風格與相處重心（酒館 Depth 1 尾註，請緊貼以下繁體中文口語、節奏與分寸寫出內容）】\n${styleText}` : ''
     ].filter(Boolean).join('\n');
 
     const buildUser = (variety) => [
       situation ? `【此刻客觀現況】${situation}` : '',
       thought ? `【你剛剛心裡閃過的念頭】${thought}` : '',
       replyTo ? `【她留下的紙條內容】${replyTo}` : '',
-      '請完全依你的性格與當下語境自然寫出內容，口氣沉穩有體溫，不用套用固定問候語，也不要刻意裝冷硬或放狠話。',
+      '請完全依你的性格與當下語境，用台灣日常繁體中文自然寫出內容，口氣沉穩有體溫，不用套用固定問候語，也不要刻意裝冷硬或放狠話。',
       variety ? '（你剛才寫的開頭或句型與近期重複了，請換一個全新的切入角度與說法。）' : ''
     ].filter(Boolean).join('\n');
+
+    const deepSeek = isDeepSeekModel();
 
     try {
       let text = await callBrainAI({
         systemPrompt,
-        messages: [{ role: 'user', content: buildUser(false) }],
+        messages: injectPostHistoryNote([{ role: 'user', content: buildUser(false) }], dynamicTail),
         temperature: 0.92,
+        frequencyPenalty: deepSeek ? (channel === 'chat' ? 0.35 : 0.25) : 0,
+        presencePenalty: deepSeek ? (channel === 'chat' ? 0.3 : 0.2) : 0,
         offlineCtx: { kind: 'none' }
       });
       if (text && isRepeatedOpening(text)) {
         const again = await callBrainAI({
           systemPrompt,
-          messages: [{ role: 'user', content: buildUser(true) }],
+          messages: injectPostHistoryNote([{ role: 'user', content: buildUser(true) }], dynamicTail),
           temperature: 1.0,
+          frequencyPenalty: deepSeek ? (channel === 'chat' ? 0.35 : 0.25) : 0,
+          presencePenalty: deepSeek ? (channel === 'chat' ? 0.3 : 0.2) : 0,
           offlineCtx: { kind: 'none' }
         });
         if (again) text = again;
