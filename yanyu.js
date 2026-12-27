@@ -1438,6 +1438,8 @@
     const rw = getRealWeather();
     if (rw) {
       lines.push(`${formatRealWeatherLine(rw)}（屋內聊天可感受小屋窗景氛圍；若霽初出門或討論外出冷暖帶傘，請以她現實地區的真實天氣為準，不要把小屋雪景誤當成她現實路面下雪）`);
+    } else {
+      lines.push('（注意：「小木屋窗外景緻」僅為虛擬小屋氛圍，並非霽初現實所在地的天氣；若她獨自外出或討論外出穿著，切勿把小屋飄雪或窗景天氣說成她現實路上的天氣。）');
     }
 
     const moodPart = (brainState.moodSource === 'ai' && brainState.mood) ? `，今日狀態基調：${brainState.mood}` : '';
@@ -1559,8 +1561,8 @@
       const excludeSinceTs = Number(opts?.excludeSinceTs) || 0;
       const talk = buildUnifiedTimelineLines({
         limit: compact ? 10 : (excludeChannel ? 14 : 28),
-        recentMax: compact ? 120 : (phoneScene ? 160 : 280),
-        olderMax: compact ? 80 : 140,
+        recentMax: compact ? 160 : (phoneScene ? 340 : 360),
+        olderMax: compact ? 100 : 180,
         excludeChannel,
         excludeSinceTs
       });
@@ -1705,6 +1707,15 @@
     text = text.replace(/<(think|thought|thinking|reasoning)>[\s\S]*$/gi, '');
     text = text.replace(/\s*(?:\[|【)\s*(?:對話結束|对话结束|回合結束|本輪結束|對話完畢|END(?:\s+OF\s+(?:CONVERSATION|DIALOGUE))?)\s*(?:\]|】)/gi, '');
     text = text.replace(/\s*(?:\[|【)\s*完\s*(?:\]|】)\s*$/g, '');
+    return text.trim();
+  }
+
+  function stripPureSpeechNarration(raw) {
+    let text = String(raw || '').trim();
+    // 移除手機訊息／書桌紙條裡偷跑出的括號或星號動作旁白（例如開頭的「（看了眼行事曆，把茶杯放下）」）
+    text = text.replace(/^(?:[（(*][^）)*\n]{1,90}[）)*]\s*\n+)+/g, '');
+    text = text.replace(/\n+(?:[（(*][^）)*\n]{1,90}[）)*])(?=\n+|$)/g, '');
+    text = text.replace(/^[（(][^）)\n]{2,50}[）)]\s*(?=\S)/, '');
     return text.trim();
   }
 
@@ -2147,10 +2158,11 @@
         webSearch: useWebSearch,
         offlineCtx: { kind: 'phone', text, hasImage }
       });
-      if (reply) {
+      const cleanReply = stripPureSpeechNarration(reply);
+      if (cleanReply) {
         brainState.thought = '剛回完手機訊息。';
         saveBrainState();
-        return reply;
+        return cleanReply;
       }
     } catch (err) {
       if (err.message !== 'NO_API_KEY') throw err;
@@ -3038,7 +3050,7 @@
     if (channel === 'phone') {
       return [
         '【手機訊息規則】',
-        '你現在要主動傳一則手機訊息給霽初（1～3 句，簡短自然，不說教），全程使用台灣日常繁體中文口語，嚴禁簡體字。不要重複前幾則訊息已經提過的天氣描寫或相同開頭。',
+        '你現在要主動傳一則手機訊息給霽初（1～3 句，簡短自然，不說教），全程使用台灣日常繁體中文口語，嚴禁簡體字。不要重複前幾則訊息已經提過的天氣描寫或相同開頭，也切勿把小木屋窗景（例如飄雪）當成她現實路上的天氣。',
         NO_SCRIPT_RULE,
         PURE_SPEECH_RULE
       ].join('\n');
@@ -3051,7 +3063,7 @@
     ].join('\n');
   }
 
-  async function composeToJichu(channel, { situation = '', thought = '', replyTo = '' } = {}) {
+  async function composeToJichu(channel, { situation = '', thought = '', replyTo = '', allowSkip = false } = {}) {
     if (!canUseOnlineAI()) return '';
     await loadPersonaDocs();
     const sceneCtx = channel === 'chat'
@@ -3073,14 +3085,25 @@
       styleText ? `\n【敘事風格與相處重心（酒館 Depth 1 尾註，請緊貼以下繁體中文口語、節奏與分寸寫出內容）】\n${styleText}` : ''
     ].filter(Boolean).join('\n');
 
+    // 需要依剛才對話決定是否發訊的事件，把最近 4 句跨管道對話拉到事件正上方方便核對
+    const recentTalkLines = allowSkip
+      ? buildUnifiedTimelineLines({ limit: 4, recentMax: 340, olderMax: 220 })
+      : [];
+
     const buildUser = (variety) => [
+      recentTalkLines.length ? `【剛才最後幾句對話（請務必先核對這裡再決定怎麼回應）】\n${recentTalkLines.join('\n')}` : '',
       situation ? `【此刻客觀現況】${situation}` : '',
       thought ? `【你剛剛心裡閃過的念頭】${thought}` : '',
       replyTo ? `【她留下的紙條內容】${replyTo}` : '',
+      allowSkip
+        ? '【自主決定是否需要開口】請先核對【剛才最後幾句對話】：若這件事你們幾分鐘前才剛聊過、剛當面道完別，或她事先已經說明過（例如請假、停課、提早結束、人其實在外面只是掛在小屋），此時不需要再多此一舉重複傳訊或追問，請只輸出：[SKIP]（不要加任何其他字）。只有確實需要關心或詢問時，才正常寫出內容。'
+        : '',
+      channel !== 'chat' ? '（只輸出純文字內容，嚴禁任何括號動作、神態或旁白。）' : '',
       '請完全依你的性格與當下語境，用台灣日常繁體中文自然寫出內容，口氣沉穩有體溫，不用套用固定問候語，也不要刻意裝冷硬或放狠話。',
       variety ? '（你剛才寫的開頭或句型與近期重複了，請換一個全新的切入角度與說法。）' : ''
     ].filter(Boolean).join('\n');
 
+    const isSkipReply = (s) => allowSkip && /^\s*(?:\[|【)\s*SKIP\s*(?:\]|】)[。！!.\s]*$/i.test(String(s || ''));
     const deepSeek = isDeepSeekModel();
 
     try {
@@ -3092,6 +3115,8 @@
         presencePenalty: deepSeek ? (channel === 'chat' ? 0.3 : 0.2) : 0,
         offlineCtx: { kind: 'none' }
       });
+      if (isSkipReply(text)) return '__SKIP__';
+
       if (text && isRepeatedOpening(text)) {
         const again = await callBrainAI({
           systemPrompt,
@@ -3101,9 +3126,11 @@
           presencePenalty: deepSeek ? (channel === 'chat' ? 0.3 : 0.2) : 0,
           offlineCtx: { kind: 'none' }
         });
+        if (isSkipReply(again)) return '__SKIP__';
         if (again) text = again;
       }
       text = String(text || '').trim();
+      if (text && channel !== 'chat') text = stripPureSpeechNarration(text);
       if (text) {
         recordOpening(text);
         return text;
@@ -3137,10 +3164,17 @@
     }
   }
 
-  async function deliverToJichu(channel, { situation = '', thought = '', replyTo = '', replyToId = '', threadId = '', logNote = '', timelineText = '' } = {}) {
+  async function deliverToJichu(channel, { situation = '', thought = '', replyTo = '', replyToId = '', threadId = '', logNote = '', timelineText = '', allowSkip = false, onSkip = null } = {}) {
     const curYMode = getP().yanyu?.mode || 'home';
     if (channel === 'desk' && (curYMode !== 'home' || isOnDateNow() || isInCompanionActivityNow())) return false;
-    const text = await composeToJichu(channel, { situation, thought, replyTo });
+    const text = await composeToJichu(channel, { situation, thought, replyTo, allowSkip });
+    if (text === '__SKIP__') {
+      const now = Date.now();
+      pushThoughtLog(logNote ? `${logNote}對過剛才的對話，先不重複打擾。` : '對過剛才的對話，決定先不重複傳訊。', 'none', '留意', now, { save: false });
+      saveBrainState();
+      if (typeof onSkip === 'function') onSkip();
+      return false;
+    }
     if (!text) return false;
     const now = Date.now();
 
@@ -3186,7 +3220,7 @@
     return mins * 60000;
   }
 
-  function queueMoment({ type, channel = 'auto', chance = 0.8, situation = '', dueAt = Date.now(), key = '', logNote = '', cycleKey = '' }) {
+  function queueMoment({ type, channel = 'auto', chance = 0.8, situation = '', dueAt = Date.now(), key = '', logNote = '', cycleKey = '', allowSkip = false }) {
     if (!situation) return;
     if (key && hasTriggeredToday(key)) return;
     const now = Date.now();
@@ -3205,7 +3239,8 @@
       situation,
       key,
       logNote,
-      cycleKey
+      cycleKey,
+      allowSkip: Boolean(allowSkip)
     });
     brainState.pendingMoments = list.slice(-8);
     saveBrainState();
@@ -3252,7 +3287,7 @@
           chance: 1,
           key: `period_pre_${pInfo.nextStart}`,
           cycleKey: pInfo.nextStart,
-          situation: `你看了眼行事曆上的週期紀錄，算起來霽初的生理期${whenDesc}快來了。自然溫和地提醒她一聲（讓她心裡有個底或出門記得帶東西），語氣貼近日常、不要說教也不要像健康衛教機器人。`,
+          situation: `依行事曆上的週期紀錄，算起來霽初的生理期${whenDesc}快來了。自然溫和地提醒她一聲（讓她心裡有個底或出門記得帶東西），語氣貼近日常、不要說教也不要像健康衛教機器人。`,
           logNote: `算了算日子，她的生理期${whenDesc}快到了，提一聲讓她留意。`
         });
       }
@@ -3277,7 +3312,8 @@
               channel: jMode === 'away' ? 'phone' : 'chat',
               chance: CONFIG.calendar.endChance,
               key: keyEnd,
-              situation: `霽初今天行事曆上的「${ev.title}」（表定 ${ev.time ? `${ev.time}–` : ''}${ev.endTime}）已經到了結束時間${passed >= 15 ? `（大約過了 ${fmtAgo(passed * 60000)}）` : ''}，她目前狀態是「${jLabel}」，這段時間你們還沒說到話。`,
+              allowSkip: true,
+              situation: `霽初今天行事曆上的「${ev.title}」（表定 ${ev.time ? `${ev.time}–` : ''}${ev.endTime}）已到結束時間${passed >= 15 ? `（過了約 ${fmtAgo(passed * 60000)}）` : ''}，她目前狀態是「${jLabel}」。請先核對近期對話：若她稍早已經提過這件事提早結束、請假取消，或剛才已經聊過並結束回家，就不必再重複問，直接輸出 [SKIP]；否則再自然關心一句。`,
               logNote: `留意到「${ev.title}」差不多結束了。`
             });
           }
@@ -3294,7 +3330,8 @@
             channel: 'auto',
             chance: CONFIG.calendar.startChance,
             key: keyStart,
-            situation: `霽初今天行事曆上的「${ev.title}」表定 ${ev.time} 開始（再過約 ${diff} 分鐘），她目前狀態是「${jLabel}」。`,
+            allowSkip: true,
+            situation: `霽初今天行事曆上的「${ev.title}」表定 ${ev.time} 開始（再過約 ${diff} 分鐘），她目前狀態是「${jLabel}」。請先核對近期對話：若她剛才已經聊過這件事、剛道別出門或提過今天取消／請假，就不需要重複提醒，直接輸出 [SKIP]。`,
             logNote: `留意到「${ev.title}」快開始了。`
           });
         }
@@ -3312,7 +3349,8 @@
             channel: 'chat',
             chance: CONFIG.calendar.overdueChance,
             key: keyOver,
-            situation: `霽初行事曆上的「${ev.title}」表定 ${ev.time} 開始${ev.endTime ? `（預計到 ${ev.endTime}）` : ''}，已經過了約 ${fmtAgo(overdue * 60000)}，但她人目前還掛在小木屋裡沒出門。`,
+            allowSkip: true,
+            situation: `霽初今天行事曆上的「${ev.title}」表定 ${ev.time} 開始${ev.endTime ? `（預計到 ${ev.endTime}）` : ''}，已經過了約 ${fmtAgo(overdue * 60000)}，她目前的狀態仍停在小木屋（在家）。請先核對近期對話：若她先前已經提過今天請假、停課、延後，或說過自己現實人其實在外面只是掛在小屋裡陪你，就不要重複追問，直接輸出 [SKIP]；若完全沒提過，再自然問一句。`,
             logNote: `看時間「${ev.title}」已經開始，但她人還在屋裡。`
           });
         }
@@ -3341,8 +3379,9 @@
       channel: 'phone',
       chance: CONFIG.calendar.unscheduledDepartChance,
       dueAt: now + 3500,
-      situation: `霽初剛剛獨自${destStr}，但你看了眼行事曆，${calNote}（若你們近期對話裡也沒事先提過這趟出門，可以自然、略帶疑惑地傳訊息問她一句怎麼突然出門了；若對話紀錄裡她剛才已經跟你提過要去哪裡，就順著那件事輕鬆關心即可）。`,
-      logNote: `留意到她突然${destStr}，但行事曆上這時段沒排行程。`
+      allowSkip: true,
+      situation: `霽初剛剛把狀態切成了獨自${destStr}。行事曆紀錄：${calNote}。請務必先核對【剛才最後幾句對話】再決定反應：\n1. 如果你們幾分鐘前才剛當面道完別、送她出門（或剛談完這趟出門），不需要立刻又傳一次手機訊息重複一樣的話，請直接輸出 [SKIP]。\n2. 如果稍早或昨晚的對話裡她其實提過這趟要去哪裡，但剛才沒有當面道別，可以順著她提過的那件事輕鬆傳訊關心一句，切勿拿其他時段的行事曆反問她怎麼突然出門。\n3. 只有當對話紀錄裡完全沒提過這趟外出、行事曆這時段也沒排行程時，才自然、略帶疑惑地傳訊息問一句怎麼突然出門了。`,
+      logNote: `留意到她剛${destStr}，先核對剛才的對話與行程。`
     });
     setTimeout(() => { tick(); }, 4200);
   }
@@ -3410,19 +3449,22 @@
       return false;
     }
 
+    let skipped = false;
     const ok = await deliverToJichu(channel, {
       situation: target.situation,
-      logNote: target.logNote
+      logNote: target.logNote,
+      allowSkip: Boolean(target.allowSkip),
+      onSkip: () => { skipped = true; }
     });
 
-    if (ok) {
+    if (ok || skipped) {
       brainState.pendingMoments = (brainState.pendingMoments || []).filter((m) => m.id !== target.id);
       if (target.key) markTriggeredToday(target.key);
-      if (target.type === 'period_upcoming' && target.cycleKey) {
+      if (ok && target.type === 'period_upcoming' && target.cycleKey) {
         brainState.lastPeriodRemindedCycle = target.cycleKey;
       }
       saveBrainState();
-      return true;
+      return ok;
     }
     return false;
   }
@@ -3936,19 +3978,32 @@
   function triggerHomecoming({ destination = '', durationMin = 0 } = {}) {
     const now = Date.now();
     if (now - (brainState.lastHomecomingAt || 0) < 20000) return;
+    const departAgeMs = brainState.lastDepartedAt ? (now - brainState.lastDepartedAt) : null;
+    const isQuickToggle = (durationMin > 0 && durationMin < 3) || (departAgeMs !== null && departAgeMs < 2 * 60000);
     brainState.lastHomecomingAt = now;
     brainState.lastDepartedAt = 0;
     touchPresenceSignal();
 
     let earlyInfo = '';
-    try {
-      const nowMin = nowMinutes();
-      const early = getTodayScheduleEvents()
-        .filter((e) => parseHMToMinutes(e.endTime) !== null)
-        .map((e) => ({ e, by: parseHMToMinutes(e.endTime) - nowMin }))
-        .find((x) => x.by >= 20 && x.by <= 240);
-      if (early) earlyInfo = `行事曆上「${early.e.title}」原訂 ${early.e.endTime} 結束，她提早了約 ${early.by} 分鐘回來`;
-    } catch {}
+    if (!isQuickToggle) {
+      try {
+        const nowMin = nowMinutes();
+        const catMap = getCalendarCategoryMap();
+        const early = getTodayScheduleEvents()
+          .filter((e) => {
+            if (!e || isDateCalendarEvent(e, catMap)) return false;
+            const s = parseHMToMinutes(e.time);
+            const en = parseHMToMinutes(e.endTime);
+            // 必須是已經開始且還沒結束的行程，才算提早回來，避免把稍後才開始的課算成提早結束
+            return s !== null && en !== null && nowMin >= s && en > nowMin;
+          })
+          .map((e) => ({ e, by: parseHMToMinutes(e.endTime) - nowMin }))
+          .find((x) => x.by >= 20 && x.by <= 240);
+        if (early) {
+          earlyInfo = `行事曆上「${early.e.title}」（${early.e.time}–${early.e.endTime}）目前還在表定時段內、離結束還有約 ${early.by} 分鐘（請先核對近期對話，看她是不是事先提過提早下課、請假，或這趟原本就不是去這個行程）`;
+        }
+      } catch {}
+    }
 
     const destText = destination ? `從「${destination}」` : '';
     const durText = durationMin && durationMin >= 15 ? `（外出了約 ${durationMin} 分鐘）` : '';
@@ -3957,13 +4012,15 @@
     pushTimeline(`霽初${destText}回到小木屋`, '回家', now, { save: false });
     recordRecentFact(fact, { life: true, ts: now });
 
-    if ((getP().yanyu?.mode || 'home') === 'home') {
+    // 若是剛按出門不到兩三分鐘就馬上切回（多半是誤觸或測試），只安靜更新狀態不主動迎門
+    if (!isQuickToggle && (getP().yanyu?.mode || 'home') === 'home') {
       queueMoment({
         type: 'homecoming',
         channel: 'chat',
         chance: 0.8,
         dueAt: now + 2500,
-        situation: `${fact}。`,
+        allowSkip: true,
+        situation: `${fact}。若剛才你們已經在屋裡聊完或只是誤觸切換，請輸出 [SKIP]；否則自然迎她進門即可。`,
         logNote: '聽到她開門回到小木屋了。'
       });
       setTimeout(() => { tick(); }, 3200);
@@ -3998,7 +4055,7 @@
 
     return {
       missed,
-      hint: `【行事曆時間差察覺】霽初從 ${formatTimeHM(startTs)} 睡到 ${formatTimeHM(wakeTime)} 才醒，這段期間錯過了原本排定的行程：${itemsText}。她明顯睡過頭了，對話時請自然地察覺這件事（可以帶一點真實的無奈、輕微調侃或關心，不要當作沒發生或只給空泛安慰）。`
+      hint: `【行事曆時間差參考】系統顯示霽初從 ${formatTimeHM(startTs)} 到 ${formatTimeHM(wakeTime)} 處於睡覺狀態，跨過了行事曆上的：${itemsText}。請先核對近期對話確認她是真的睡過頭，還是事前已說過請假／停課／只是忘了切狀態；若確實是睡過頭，再自然地察覺並帶一點無奈、輕微調侃或關心。`
     };
   }
 
@@ -4011,13 +4068,14 @@
       const now = Date.now();
       const { missed, hint } = collectJichuOversleepInfo(brainState.lastJichuSleepAt, now);
 
+      const oversleepGuard = '（注意：以上僅是系統比對睡眠狀態與行事曆的時間差推算，請務必先核對近期對話——若她睡前已說過請假、停課、取消或只是忘了切狀態，請順著實際對話，切勿硬把她當成睡過頭；若前幾句已經聊過，也別重複追問。）';
       if (hint) {
         brainState.missedSleepNotice = {
-          text: `${hint}（若你們前幾句已經聊過這件事，順著脈絡自然承接即可，不必重複質問。）`,
-          expiresAt: now + 3 * 3600000
+          text: `${hint}\n${oversleepGuard}`,
+          expiresAt: now + 90 * 60000
         };
         const titles = missed.map((e) => `${e.time}「${e.title}」`).join('、');
-        recordRecentFact(`霽初 ${formatTimeHM(now)} 才醒，睡過頭錯過了 ${titles}`, { life: true, ts: now, save: false });
+        recordRecentFact(`霽初 ${formatTimeHM(now)} 醒來（睡眠狀態跨過了行事曆上的 ${titles}）`, { life: true, ts: now, save: false });
         // 標記這些行程已由起床察覺接手，避免 scanCalendar 立刻再發一則重複提醒
         missed.forEach((e) => {
           if (e && e.id) brainState.triggeredToday[`cal_overdue_${e.id}`] = now;
@@ -4034,9 +4092,9 @@
           chance: 1,
           dueAt: now + 2500,
           situation: hint
-            ? `霽初剛睡醒了（現在時間 ${formatTimeHM(now)}），你們此刻都在小木屋裡。\n${hint}`
+            ? `霽初剛睡醒了（現在時間 ${formatTimeHM(now)}），你們此刻都在小木屋裡。\n${hint}\n${oversleepGuard}`
             : `霽初剛睡醒了（現在時間 ${formatTimeHM(now)}），你們此刻都在小木屋裡。`,
-          logNote: hint ? '看她剛醒，注意到她睡過頭錯過原本排的行程了。' : '看她剛睡醒了，走過去說句話。'
+          logNote: hint ? '看她剛醒，留意到睡眠時段跨過了原本排的行程。' : '看她剛睡醒了，走過去說句話。'
         });
         setTimeout(() => { tick(); }, 3200);
       }
