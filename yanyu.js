@@ -1228,12 +1228,6 @@
 
     const p = getP();
     const yMode = p.yanyu?.mode || 'home';
-    const yLoc = p.yanyu?.location || '';
-    const insideCabin = isInsideCabinSpace(sceneContext);
-    const map = window.CabinMap;
-
-    const p = getP();
-    const yMode = p.yanyu?.mode || 'home';
     const jMode = p.jichu?.mode || 'home';
     const yLoc = p.yanyu?.location || '';
     const insideCabin = isInsideCabinSpace(sceneContext);
