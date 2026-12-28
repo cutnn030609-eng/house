@@ -2204,6 +2204,9 @@
     ].filter(Boolean).join('\n');
 
     const chatStyle = getStyleForChannel('chat');
+    const lockMoveHint = isSceneNavLocked(sceneContext)
+      ? '【目前處於互動／睡覺介面中】此刻不要輸出任何 [MOVE:...]，留在目前畫面陪伴即可。'
+      : '';
     const dynamicTail = [
       '【以下為此刻即時狀態快照（以這裡的時間、天氣與位置為準）】',
       collectWorldSnapshot(sceneContext, {
@@ -2213,6 +2216,7 @@
         excludeSinceTs: multiTurn.firstIncludedTs
       }),
       extraStateRule ? `\n${extraStateRule}` : '',
+      lockMoveHint ? `\n${lockMoveHint}` : '',
       searchHint ? `\n${searchHint}` : '',
       chatStyle ? `\n【敘事風格與相處重心（酒館 Depth 1 尾註，請緊貼以下節奏、口氣與分寸回應接下來這句話）】\n${chatStyle}` : ''
     ].filter(Boolean).join('\n');
