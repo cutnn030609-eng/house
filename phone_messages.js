@@ -74,10 +74,27 @@
       min-height: 0;
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
       padding: 14px 12px 18px;
       display: flex;
       flex-direction: column;
       gap: 10px;
+    }
+
+    .msg-load-more {
+      align-self: center;
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.08);
+      color: rgba(255, 255, 255, 0.82);
+      font-size: 12px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+
+    .msg-load-more:active {
+      transform: scale(0.96);
     }
 
     .msg-date-divider {
@@ -218,10 +235,19 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 8px;
+      flex-wrap: wrap;
+      gap: 8px 10px;
       padding: 10px 12px;
       background: rgba(26, 22, 32, 0.96);
       border-top: 1px solid var(--ph-accent);
+    }
+
+    .msg-select-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+      margin-left: auto;
     }
 
     .msg-event-card {
@@ -266,6 +292,7 @@
     }
   ];
 
+  const VISIBLE_STEP = 50; // 每次預設／分段載入的訊息則數，避免長列表卡頓或顯存不足
   let activeContainer = null;
   let renderSeq = 0;
 
@@ -275,7 +302,8 @@
     rangeEnd: null,
     sending: false,
     summarizing: false,
-    pendingImageDataUrl: ''
+    pendingImageDataUrl: '',
+    visibleLimit: VISIBLE_STEP
   };
 
   function getMessages() {
@@ -379,7 +407,7 @@
             </div>
             <textarea class="ph-textarea" id="ieNewText" rows="2" placeholder="輸入想讓晏聿一直記住的事情..."></textarea>
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:8px;">
-              <span class="ph-muted" style="font-size:11px;">匯入檔案時會自動依每行拆成一筆記憶</span>
+              <span class="ph-muted" style="font-size:11px;">匯入檔案時會自動依標題或段落拆成事件記憶</span>
               <button class="ph-btn primary sm" type="button" id="ieAddBtn">新增進記憶</button>
             </div>
           </div>
@@ -568,6 +596,33 @@
     openImportantEventsEditor();
   }
 
+  async function deleteSelectedMessages() {
+    const { min, max, count } = getSelectedBounds();
+    const list = getMessages();
+    if (min < 0 || max < min || max >= list.length || count <= 0) return;
+
+    const ok = window.confirm(`確定要刪除 #${min + 1} ～ #${max + 1}（共 ${count} 則）訊息嗎？刪除後無法復原。`);
+    if (!ok) return;
+
+    const removed = list.splice(min, count);
+    saveMessages(list);
+
+    for (const item of removed) {
+      if (item && item.imageKey) {
+        await phone.deleteImageAsset(item.imageKey);
+      }
+    }
+
+    ui.selectMode = false;
+    ui.rangeStart = null;
+    ui.rangeEnd = null;
+    app.showToast(`已刪除 ${removed.length} 則訊息`);
+
+    if (activeContainer) {
+      await renderMessagesApp(activeContainer, false);
+    }
+  }
+
   /* =========================
      5. 呼叫晏聿回覆手機訊息（優先交給 yanyu.js）
      ========================= */
@@ -575,18 +630,15 @@
     const history = getMessages().slice(-14);
     const presence = app.getPresence ? app.getPresence() : { jichu: { mode: 'home' }, yanyu: { mode: 'home' } };
 
+    // 只要已接上 yanyu.js 就直接交給大腦處理，報錯往上拋出提示，不偷走無設定備援 API
     if (window.CabinYanyu && typeof window.CabinYanyu.replyToPhoneMessage === 'function') {
-      try {
-        const reply = await window.CabinYanyu.replyToPhoneMessage({
-          text: userText,
-          hasImage,
-          history,
-          presence
-        });
-                return reply ? String(reply).trim() : '';
-      } catch (err) {
-        console.warn('CabinYanyu.replyToPhoneMessage 失敗：', err);
-      }
+      const reply = await window.CabinYanyu.replyToPhoneMessage({
+        text: userText,
+        hasImage,
+        history,
+        presence
+      });
+      return reply ? String(reply).trim() : '';
     }
 
     const cfg = app.getApiConfig ? app.getApiConfig() : {};
@@ -628,13 +680,12 @@
   }
 
   /* =========================
-     7. 主畫面渲染
+     7. 局部更新工具（避免跳回最上面與洗掉草稿）
      ========================= */
-  async function renderMessagesApp(container, scrollToBottom = true) {
-    activeContainer = container;
-    const currentSeq = ++renderSeq;
-    const list = getMessages();
-    const presence = app.getPresence ? app.getPresence() : { jichu: { mode: 'home', location: '小木屋' }, yanyu: { mode: 'home', location: '小木屋' } };
+  function getPresenceStatus() {
+    const presence = app.getPresence
+      ? app.getPresence()
+      : { jichu: { mode: 'home', location: '小木屋' }, yanyu: { mode: 'home', location: '小木屋' } };
     const yMode = presence.yanyu?.mode || 'home';
     const jMode = presence.jichu?.mode || 'home';
 
@@ -648,14 +699,82 @@
     } else {
       statusText = `霽初：${presence.jichu?.location || '外出中'} ｜ 晏聿：${presence.yanyu?.location || '小木屋'}`;
     }
+    return { yMode, statusText };
+  }
 
+  function refreshPresenceUI() {
+    if (!phone.isOpen() || phone.getActiveApp() !== 'messages' || !activeContainer) return;
+    const { yMode, statusText } = getPresenceStatus();
+    const dotEl = activeContainer.querySelector('#msgStatusDot');
+    const txtEl = activeContainer.querySelector('#msgPresenceText');
+    if (dotEl) dotEl.className = `msg-status-dot ${yMode}`;
+    if (txtEl) txtEl.textContent = statusText;
+  }
+
+  function syncSelectionUI() {
+    if (!activeContainer) return;
     const bounds = getSelectedBounds();
+    const listEl = activeContainer.querySelector('#msgListEl');
+    if (listEl) {
+      listEl.querySelectorAll('.msg-row[data-msg-idx]').forEach((el) => {
+        const idx = Number(el.dataset.msgIdx);
+        const selected = ui.selectMode && bounds.min >= 0 && idx >= bounds.min && idx <= bounds.max;
+        el.classList.toggle('selected', selected);
+      });
+    }
+
+    const infoEl = activeContainer.querySelector('#msgSelectInfo');
+    if (infoEl) {
+      infoEl.textContent = bounds.count > 0
+        ? `已選 #${bounds.min + 1} ～ #${bounds.max + 1}（共 ${bounds.count} 則）`
+        : '先點起始那則，再點結束那則';
+    }
+
+    const saveBtn = activeContainer.querySelector('#msgConfirmSaveBtn');
+    if (saveBtn) {
+      saveBtn.disabled = bounds.count === 0 || ui.summarizing;
+      saveBtn.textContent = ui.summarizing ? '整理中...' : '存進記憶';
+    }
+
+    const delBtn = activeContainer.querySelector('#msgDeleteRangeBtn');
+    if (delBtn) {
+      delBtn.disabled = bounds.count === 0 || ui.summarizing;
+      delBtn.textContent = bounds.count > 0 ? `刪除 (${bounds.count})` : '刪除';
+    }
+  }
+
+  /* =========================
+     8. 主畫面渲染（支援分段載入、草稿與捲動位置保留）
+     ========================= */
+  async function renderMessagesApp(container, arg = true) {
+    const opts = typeof arg === 'object' && arg !== null
+      ? arg
+      : { scrollToBottom: Boolean(arg) };
+    const scrollToBottom = Boolean(opts.scrollToBottom);
+    const keepBottomOffset = Boolean(opts.keepBottomOffset);
+
+    activeContainer = container;
+    const currentSeq = ++renderSeq;
+    const list = getMessages();
+    const { yMode, statusText } = getPresenceStatus();
+    const bounds = getSelectedBounds();
+    const startIdx = Math.max(0, list.length - ui.visibleLimit);
+
+    // 重繪前記住原本的捲動位置與輸入草稿
+    const prevList = container.querySelector('#msgListEl');
+    const savedScrollTop = prevList ? prevList.scrollTop : null;
+    const savedDistFromBottom = prevList ? (prevList.scrollHeight - prevList.scrollTop) : null;
+    const wasNearBottom = prevList
+      ? (prevList.scrollHeight - prevList.scrollTop - prevList.clientHeight) < 80
+      : false;
+    const prevInput = container.querySelector('#msgTextInput');
+    const savedDraft = prevInput ? prevInput.value : '';
 
     container.innerHTML = `
       <div class="ph-nav">
         <button class="ph-nav-btn" type="button" id="msgBackHome">‹ 主畫面</button>
         <div class="msg-nav-title-wrap">
-          <span class="msg-status-dot ${yMode}"></span>
+          <span class="msg-status-dot ${yMode}" id="msgStatusDot"></span>
           <div class="ph-nav-title">晏聿</div>
         </div>
         <div class="ph-nav-right">
@@ -666,7 +785,7 @@
 
       <div class="msg-root">
         <div class="msg-presence-bar">
-          <span>${phone.escapeHtml(statusText)}</span>
+          <span id="msgPresenceText">${phone.escapeHtml(statusText)}</span>
           ${ui.selectMode ? '<span style="color:var(--ph-accent);">點頭尾兩則全選</span>' : ''}
         </div>
 
@@ -674,14 +793,19 @@
 
         ${ui.selectMode ? `
           <div class="msg-select-bar">
-            <div style="font-size:12px;">
+            <div id="msgSelectInfo" style="font-size:12px;">
               ${bounds.count > 0
                 ? `已選 #${bounds.min + 1} ～ #${bounds.max + 1}（共 ${bounds.count} 則）`
                 : '先點起始那則，再點結束那則'}
             </div>
-            <button class="ph-btn primary sm" type="button" id="msgConfirmSaveBtn" ${bounds.count === 0 || ui.summarizing ? 'disabled' : ''}>
-              ${ui.summarizing ? '整理中...' : '整理並存進記憶'}
-            </button>
+            <div class="msg-select-actions">
+              <button class="ph-btn sm danger" type="button" id="msgDeleteRangeBtn" ${bounds.count === 0 || ui.summarizing ? 'disabled' : ''}>
+                ${bounds.count > 0 ? `刪除 (${bounds.count})` : '刪除'}
+              </button>
+              <button class="ph-btn primary sm" type="button" id="msgConfirmSaveBtn" ${bounds.count === 0 || ui.summarizing ? 'disabled' : ''}>
+                ${ui.summarizing ? '整理中...' : '存進記憶'}
+              </button>
+            </div>
           </div>
         ` : `
           ${ui.pendingImageDataUrl ? `
@@ -716,9 +840,22 @@
     });
 
     const listEl = container.querySelector('#msgListEl');
+
+    if (startIdx > 0) {
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'msg-load-more';
+      moreBtn.textContent = `載入更早的訊息（還有 ${startIdx} 則）`;
+      moreBtn.addEventListener('click', () => {
+        ui.visibleLimit += VISIBLE_STEP;
+        renderMessagesApp(container, { scrollToBottom: false, keepBottomOffset: true });
+      });
+      listEl.appendChild(moreBtn);
+    }
+
     let lastDateStr = '';
 
-    for (let i = 0; i < list.length; i++) {
+    for (let i = startIdx; i < list.length; i++) {
       const m = list[i];
       const dStr = phone.formatDateYMD(new Date(m.time || Date.now()));
       if (dStr !== lastDateStr) {
@@ -731,6 +868,7 @@
 
       const isSelected = ui.selectMode && bounds.min >= 0 && i >= bounds.min && i <= bounds.max;
       const row = document.createElement('div');
+      row.dataset.msgIdx = String(i);
       row.className = [
         'msg-row',
         m.sender === 'me' ? 'me' : 'yanyu',
@@ -745,7 +883,7 @@
       }
 
       row.innerHTML = `
-        ${imgSrc ? `<img class="msg-img" src="${imgSrc}" alt="圖片訊息" />` : ''}
+        ${imgSrc ? `<img class="msg-img" src="${imgSrc}" alt="圖片訊息" loading="lazy" decoding="async" />` : ''}
         ${m.text ? `<div class="msg-bubble">${phone.escapeHtml(m.text)}</div>` : ''}
         <div class="msg-meta">
           <span>#${i + 1} · ${phone.formatTimeHM(m.time || Date.now())}</span>
@@ -755,6 +893,7 @@
 
       if (ui.selectMode) {
         row.addEventListener('click', () => {
+          if (ui.summarizing) return;
           if (ui.rangeStart === null) {
             ui.rangeStart = i;
             ui.rangeEnd = i;
@@ -764,7 +903,7 @@
             ui.rangeStart = i;
             ui.rangeEnd = i;
           }
-          renderMessagesApp(container, false);
+          syncSelectionUI();
         });
       } else if (imgSrc) {
         row.querySelector('.msg-img')?.addEventListener('click', () => openImagePreview(imgSrc));
@@ -780,22 +919,35 @@
       listEl.appendChild(typingEl);
     }
 
-    if (scrollToBottom) {
-      requestAnimationFrame(() => {
+    const restoreScroll = () => {
+      if (keepBottomOffset && savedDistFromBottom !== null) {
+        listEl.scrollTop = Math.max(0, listEl.scrollHeight - savedDistFromBottom);
+      } else if (scrollToBottom || (wasNearBottom && savedScrollTop !== null)) {
         listEl.scrollTop = listEl.scrollHeight;
-      });
-    }
+      } else if (savedScrollTop !== null) {
+        listEl.scrollTop = savedScrollTop;
+      }
+    };
+    restoreScroll();
+    requestAnimationFrame(restoreScroll);
 
     if (ui.selectMode) {
       container.querySelector('#msgConfirmSaveBtn')?.addEventListener('click', async () => {
-        if (bounds.count === 0 || ui.summarizing) return;
+        const curBounds = getSelectedBounds();
+        if (curBounds.count === 0 || ui.summarizing) return;
         ui.summarizing = true;
-        renderMessagesApp(container, false);
+        syncSelectionUI();
         try {
           await summarizeSelectedMessages();
         } finally {
           ui.summarizing = false;
+          if (ui.selectMode) syncSelectionUI();
         }
+      });
+
+      container.querySelector('#msgDeleteRangeBtn')?.addEventListener('click', async () => {
+        if (ui.summarizing) return;
+        await deleteSelectedMessages();
       });
       return;
     }
@@ -836,6 +988,10 @@
     });
 
     const textInput = container.querySelector('#msgTextInput');
+    if (savedDraft && !ui.sending) {
+      textInput.value = savedDraft;
+    }
+
     const handleSend = async () => {
       if (ui.sending) return;
       const text = textInput.value.trim();
@@ -862,19 +1018,23 @@
       saveMessages(nextList);
       app.emit('phone:message_sent', myMsg);
 
+      textInput.value = '';
       ui.sending = true;
       await renderMessagesApp(container, true);
 
+      let renderedByReceive = false;
       try {
         const replyText = await requestYanyuReply(text, Boolean(imageKey));
+        ui.sending = false;
         if (replyText) {
+          renderedByReceive = phone.isOpen() && phone.getActiveApp() === 'messages' && Boolean(activeContainer);
           receiveYanyuMessage({ text: replyText, markUnread: true });
         }
       } catch (err) {
         app.showToast(`回覆失敗：${err.message}`);
       } finally {
         ui.sending = false;
-        if (phone.isOpen() && phone.getActiveApp() === 'messages' && activeContainer) {
+        if (phone.isOpen() && phone.getActiveApp() === 'messages' && activeContainer && !renderedByReceive) {
           renderMessagesApp(activeContainer, true);
         }
       }
@@ -890,7 +1050,7 @@
   }
 
   /* =========================
-     8. 接收晏聿主動傳訊（同步所有場景手機紅點）
+     9. 接收晏聿主動傳訊（同步所有場景手機紅點）
      ========================= */
   function receiveYanyuMessage({ text = '', imageKey = '', markUnread = true } = {}) {
     if (!text && !imageKey) return null;
@@ -910,7 +1070,7 @@
     const viewingNow = phone.isOpen() && phone.getActiveApp() === 'messages';
     if (viewingNow && activeContainer) {
       phone.setUnreadCount(0);
-      renderMessagesApp(activeContainer, true);
+      renderMessagesApp(activeContainer, !ui.selectMode);
     } else if (markUnread) {
       phone.setUnreadCount(phone.getUnreadCount() + 1);
       app.showToast('手機收到晏聿的新訊息');
@@ -919,7 +1079,7 @@
   }
 
   /* =========================
-     9. 註冊進手機外殼與共用接口
+     10. 註冊進手機外殼與共用接口
      ========================= */
   phone.receiveYanyuMessage = receiveYanyuMessage;
   phone.getRecentMessages = (limit = 6) => getMessages().slice(-limit);
@@ -929,14 +1089,11 @@
     openImportantEventsEditor();
   };
 
-  app.on('presence:change', () => {
-    if (phone.isOpen() && phone.getActiveApp() === 'messages' && activeContainer) {
-      renderMessagesApp(activeContainer, false);
-    }
-  });
+  app.on('presence:change', refreshPresenceUI);
 
   phone.registerApp('messages', {
     render(container) {
+      ui.visibleLimit = VISIBLE_STEP;
       phone.setUnreadCount(0);
       renderMessagesApp(container, true);
     },
