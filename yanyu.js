@@ -839,6 +839,23 @@
     return isReadingTogetherNow() || isGardenCompanionNow() || isAtticCompanionNow();
   }
 
+  // 互動介面（玩遊戲／看片／看書／花園小睡）或房間睡覺介面中，鎖定自動切場景
+  function isSceneNavLocked(sceneContext = null) {
+    if (window.CabinMap?.isInLockedActivity?.()) return true;
+    const jMode = getP().jichu?.mode || 'home';
+    const actText = String(sceneContext?.activity || '');
+    return Boolean(
+      jMode === 'sleeping' ||
+      window.CabinBedroom?.isSleeping?.() ||
+      activeCompanion ||
+      window.CabinAttic?.isActive?.() ||
+      window.CabinReading?.isActive?.() ||
+      window.CabinGarden?.isReading?.() ||
+      window.CabinGarden?.isNapping?.() ||
+      /打遊戲|玩遊戲|看電影|追劇|看劇|看動漫|看影片|看書|讀書|小睡|睡覺中/.test(actText)
+    );
+  }
+
   function getActiveCompanionDesc() {
     if (isReadingTogetherNow()) {
       const act = window.CabinReading?.getActivity?.() || activeCompanion?.activity || '看書';
@@ -1127,7 +1144,8 @@
       shortOverride,
       '【屋內移動與自主睡醒標記（系統自動讀取並隱藏，絕對不要在對話裡解釋）】',
       '- 只要劇情裡「確定移動到屋內其他空間」（或答應陪霽初一起過去），請在回覆最後一行加上對應標記：[MOVE:客廳]、[MOVE:房間]、[MOVE:花園]、[MOVE:影音室]（閣樓）或 [MOVE:閱讀區]。',
-      '- 若只是口頭提議、詢問或人還沒動身，嚴禁提前加上 [MOVE:...]。',
+      '- 若只是口頭提議、詢問，或約定「看完再…／打完再…／等一下再…／晚點再…」（人還留在原地做眼前的事、還沒動身），嚴禁提前加上 [MOVE:...]。',
+      '- 若目前正處於互動介面（閣樓打遊戲／看影片、閱讀區看書、花園讀書／小睡）或房間睡覺介面中，嚴禁輸出任何 [MOVE:...]，等霽初結束該介面後才需要移動。',
       '- 若霽初是準備「出門去現實世界（上班、上課、去店裡、外出）」或在玄關／門口道別，絕對不要加上 [MOVE:花園] 或任何 [MOVE:...]（[MOVE:花園] 只在兩人真的要去花園涼亭、吊椅休息或吹風時才用）。',
       '- 若只有霽初先睡、你還醒著在房間裡陪她看書或守著她，就只加 [MOVE:房間]，絕對不要加 [STATE:SLEEP]（你的睡眠仍由你自己的作息決定）。',
       '- 只有當劇情裡「已經互道晚安、兩人一起或你確實躺下準備入睡」時，才在回覆最後一行同時加上：[MOVE:房間] 與 [STATE:SLEEP]；若還在等她回答，絕對不要提前加上 [STATE:SLEEP]。',
@@ -1214,23 +1232,49 @@
     const insideCabin = isInsideCabinSpace(sceneContext);
     const map = window.CabinMap;
 
+    const p = getP();
+    const yMode = p.yanyu?.mode || 'home';
+    const jMode = p.jichu?.mode || 'home';
+    const yLoc = p.yanyu?.location || '';
+    const insideCabin = isInsideCabinSpace(sceneContext);
+    const map = window.CabinMap;
+
     const curSpaceId = map
       ? map.resolveSpaceId(sceneContext?.sceneKey || sceneContext?.sceneLabel || map.getCurrentJichuPosition().spaceId)
       : (String(sceneContext?.sceneLabel || '').includes('房間') ? 'bedroom' : 'living');
 
-    const moveIntent = insideCabin && map?.detectMoveIntent
+    const navLocked = isSceneNavLocked(sceneContext);
+    const isBedroomSleeping = jMode === 'sleeping' || Boolean(window.CabinBedroom?.isSleeping?.());
+    const isCompanionLocked = navLocked && !isBedroomSleeping;
+
+    // 互動介面（打遊戲／看片／看書／花園小睡）或房間睡覺介面中，不執行任何自動移動與跳轉
+    if (navLocked) {
+      moveTarget = '';
+      if (isCompanionLocked && stateTarget === 'SLEEP') {
+        stateTarget = '';
+      }
+    }
+
+    const userDeferredMove = /(?:(?:完|結束|一下|一會兒|一會|點點)(?:了|後|之後)?(?:再|才)|(?:晚點|晚一點|晚些|等一下|等一會|等會|待會|等等|過一下|過一會|稍後|明天|改天|下次)(?:兒)?(?:再|才)?)(?:去|上|回|進|睡|躺)|(?:再|才)(?:去|上|回|進)(?:房間|臥室|睡覺|睡|躺|客廳|花園|涼亭|閣樓|樓上|二樓|影音室|閱讀區)/.test(String(userText || ''));
+    const declinedMove = /(?:先不去|先別去|改天再|晚點再|明天再|等一下再|等會再|待會再|今天先不)|(?:看完|打完|玩完|弄完|做完|讀完|洗完|吃完|忙完)[^。！？!?]{0,28}(?:再去|再回|再上|再進|再睡|跟我回|回房|去睡|下樓|上樓)/.test(text);
+    const replyStartsMovingNow = /(?:現在就|這就帶妳|抱起妳|打橫抱起|起身牽|拉著妳往|牽著妳回|牽著妳走|走吧)/.test(text);
+
+    // 一般場景下，若雙方是約定「做完眼前這件事再過去」，也擋掉模型提早塞的 [MOVE:...]
+    if (moveTarget && (declinedMove || (userDeferredMove && !replyStartsMovingNow))) {
+      moveTarget = '';
+    }
+
+    const moveIntent = insideCabin && !navLocked && map?.detectMoveIntent
       ? map.detectMoveIntent(userText, curSpaceId)
       : null;
-
-    const declinedMove = /(?:先不去|先別去|改天再|晚點再|明天再|等一下再|待會再|今天先不)/.test(text);
 
     let targetSpaceId = moveTarget
       ? (map ? map.resolveSpaceId(moveTarget) : (moveTarget === '房間' ? 'bedroom' : 'living'))
       : '';
-    let shouldNavigateScene = Boolean(moveTarget);
+    let shouldNavigateScene = Boolean(moveTarget) && !navLocked;
 
     if (insideCabin && yMode === 'home' && !targetSpaceId && stateTarget !== 'SLEEP') {
-      if (moveIntent && !declinedMove) {
+      if (moveIntent && !declinedMove && !userDeferredMove && !navLocked) {
         targetSpaceId = moveIntent.spaceId;
         shouldNavigateScene = true;
       } else if (curSpaceId !== 'living' && curSpaceId !== 'outside') {
@@ -1248,7 +1292,7 @@
       } else {
         app.setYanyuPresence({ mode: 'sleeping', location: '小木屋 · 房間', activity: '在房間裡躺下來休息睡覺了。' });
       }
-      if (insideCabin && curSpaceId !== 'bedroom') {
+      if (insideCabin && !navLocked && curSpaceId !== 'bedroom') {
         if (map?.navigateToSpace) {
           setTimeout(() => map.navigateToSpace('bedroom', { closePhone: false, silent: true }), 900);
         } else {
@@ -1257,7 +1301,6 @@
       }
       return { text, inner: innerRes.parsed };
     }
-
     if (stateTarget === 'WAKE') {
       const wakeSpace = targetSpaceId || 'bedroom';
       const wakeLoc = map ? map.getLocationText(wakeSpace) : '小木屋 · 房間';
@@ -1867,7 +1910,7 @@
 
     for (const rule of OFFLINE_RULES) {
       if (!rule.re.test(t)) continue;
-      if (rule.cat === 'goodnight' && kind === 'chat' && isInsideCabinSpace(sceneContext)) {
+      if (rule.cat === 'goodnight' && kind === 'chat' && isInsideCabinSpace(sceneContext) && !isSceneNavLocked(sceneContext)) {
         return `${offlinePick('goodnight_cabin', ['好，我們回房間吧。晚安。', '走吧，我陪你回房間。'])}\n\n[MOVE:房間]`;
       }
       return offlinePick(`${rule.cat}_${kind}`, kind === 'phone' ? rule.phone : rule.chat);
