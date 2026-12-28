@@ -1235,10 +1235,7 @@
     getCurrentYanyuPosition,
     buildHouseLayoutPrompt,
     detectMoveIntent,
-    buildHouseLayoutPrompt,
-    detectMoveIntent,
     isInLockedActivity,
-    navigateToSpace,
     navigateToSpace,
     refreshUI: updatePinsAndFooter
   };
