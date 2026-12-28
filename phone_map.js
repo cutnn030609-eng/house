@@ -310,16 +310,42 @@
     ].join('\n');
   }
 
+  // 判斷目前是否處於互動介面（閣樓打遊戲／看片、看書、花園讀書／小睡）或房間睡覺介面
+  function isInLockedActivity() {
+    const p = getPresenceSafe();
+    const jMode = p.jichu?.mode || 'home';
+    return Boolean(
+      jMode === 'sleeping' ||
+      window.CabinBedroom?.isSleeping?.() ||
+      window.CabinAttic?.isActive?.() ||
+      window.CabinReading?.isActive?.() ||
+      window.CabinGarden?.isReading?.() ||
+      window.CabinGarden?.isNapping?.()
+    );
+  }
+
   // 偵測使用者對話中的「帶我一起去某個空間」關鍵字
   function detectMoveIntent(userText, currentSpaceId = '') {
+    if (isInLockedActivity()) return null;
+
     const t = String(userText || '').trim();
     if (!t) return null;
 
-    // 排除否定、延後或純詢問過去行為
-    if (/(?:別|不要|不想|先不|還不想|晚點再|等一下再|等會再|待會再|明天再|下次再)(?:去|上|回|進|玩|看|睡|讀)/.test(t)) {
+    // 排除否定、延後（做完再過去）、假設、過去式，或只是叫對方自己先去
+    if (/(?:別|不要|不想|先不|還不想|還沒(?:有)?要|不是要|才不要|不用|不必)(?:去|上|回|進|玩|看|睡|躺|讀)/.test(t)) {
       return null;
     }
-    if (/(?:剛才|剛剛|之前|昨天|平常)(?:是不是)?在/.test(t) && !/(?:去|上|回|進|陪我|一起)/.test(t)) {
+    if (
+      /(?:晚點|晚一點|晚些|等一下|等一會|等會|待會|等等|過一下|過一會|稍後|之後|明天|下次|改天)(?:兒)?(?:再|才)?(?:去|上|回|進|玩|看|睡|躺|讀)/.test(t) ||
+      /(?:完|結束|好|一下|一會兒|一會|點點)(?:了|後|之後)?(?:再|才)(?:去|上|回|進|玩|看|睡|躺|讀)/.test(t) ||
+      /(?:再|才)(?:去|上|回|進)(?:房間|臥室|睡覺|睡|躺|客廳|花園|涼亭|閣樓|樓上|二樓|影音室|閱讀區)/.test(t)
+    ) {
+      return null;
+    }
+    if (/(?:你先|你自己|你要不要先)(?:去|回|進|上)(?:睡|躺|房間|臥室|客廳|花園|閣樓)/.test(t) && !/(?:陪我|一起|我們|帶我)/.test(t)) {
+      return null;
+    }
+    if (/(?:剛才|剛剛|之前|以前|昨天|昨晚|上次|平常)(?:是不是)?(?:在|去|回|進|上)/.test(t) && !/(?:現在|走吧|這就|陪我|一起)/.test(t)) {
       return null;
     }
 
@@ -1209,6 +1235,10 @@
     getCurrentYanyuPosition,
     buildHouseLayoutPrompt,
     detectMoveIntent,
+    buildHouseLayoutPrompt,
+    detectMoveIntent,
+    isInLockedActivity,
+    navigateToSpace,
     navigateToSpace,
     refreshUI: updatePinsAndFooter
   };
