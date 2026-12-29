@@ -826,8 +826,10 @@
         : { sceneLabel: channel === 'phone' ? '手機訊息' : '書桌紙條' };
       const styleText = getStyleForChannel(channel === 'chat' ? 'chat' : channel);
 
+            // 手機訊息與書桌紙條把精簡風格放進 systemPrompt 前段，讓管道規則壓在後面；只有當面聊天才把完整小說風格放 Depth 1 尾註
       const systemPrompt = [
         buildCoreIdentityPrompt(sceneCtx),
+        channel !== 'chat' && styleText ? `\n${styleText}` : '',
         '',
         channelRules(channel)
       ].filter(Boolean).join('\n');
@@ -835,7 +837,7 @@
       const dynamicTail = [
         '【以下為此刻即時狀態快照（以這裡的時間、天氣與位置為準）】',
         collectWorldSnapshot(sceneCtx, { focusMode: channel === 'chat' ? 'chat' : 'phone' }),
-        styleText ? `\n【敘事風格與相處重心（酒館 Depth 1 尾註，請緊貼以下繁體中文口語、節奏與分寸寫出內容）】\n${styleText}` : ''
+        channel === 'chat' && styleText ? `\n【敘事風格與相處重心（酒館 Depth 1 尾註，請緊貼以下繁體中文口語、節奏與分寸寫出內容）】\n${styleText}` : ''
       ].filter(Boolean).join('\n');
 
       const recentTalkLines = allowSkip
@@ -850,7 +852,9 @@
         allowSkip
           ? '【自主決定是否需要開口】請先核對【剛才最後幾句對話】：若這件事你們幾分鐘前才剛聊過、剛當面道完別，或她事先已經說明過（例如請假、停課、提早結束、人其實在外面只是掛在小屋），此時不需要再多此一舉重複傳訊或追問，請只輸出：[SKIP]（不要加任何其他字）。只有確實需要關心或詢問時，才正常寫出內容。'
           : '',
-        channel !== 'chat' ? '（只輸出純文字內容，嚴禁任何括號動作、神態或旁白。）' : '',
+        channel === 'phone'
+          ? '（手機傳訊格式鎖定：只輸出單一段、1～3 句直接對「妳」說的訊息文字；嚴禁分段、嚴禁寫日記式時間開場、嚴禁用第三人稱稱呼「霽初」，也嚴禁任何有括號或無括號的動作旁白。）'
+          : (channel === 'desk' ? '（只輸出手寫便條紙純文字內容，嚴禁任何動作、神態或旁白。）' : ''),
         '請完全依你的性格與當下語境，用台灣日常繁體中文自然寫出內容，口氣沉穩有體溫，不用套用固定問候語，也不要刻意裝冷硬或放狠話。',
         variety ? '（你剛才寫的開頭或句型與近期重複了，請換一個全新的切入角度與說法。）' : ''
       ].filter(Boolean).join('\n');
