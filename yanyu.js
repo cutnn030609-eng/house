@@ -2369,18 +2369,6 @@
       '\n【手機傳訊語氣尾註】快照裡的天氣、行程與生理期只是背景參考，不必每則硬塞進回覆裡。先接住她剛才那句話的情緒或撒嬌，口氣鬆弛、有偏心、像真的在跟喜歡的人傳訊息，不要回成一板一眼的提醒清單。'
     ].filter(Boolean).join('\n');
 
-    const dynamicTail = [
-      '【以下為此刻即時狀態快照（以這裡的時間、天氣與位置為準）】',
-      collectWorldSnapshot({ sceneLabel: '手機訊息' }, {
-        focusMode: 'phone',
-        userText: rawUserMsg,
-        excludeChannel: multiTurn.firstIncludedTs ? '手機' : '',
-        excludeSinceTs: multiTurn.firstIncludedTs
-      }),
-      wakeHint ? `\n${wakeHint}` : '',
-      searchHint ? `\n${searchHint}` : ''
-    ].filter(Boolean).join('\n');
-
     const deepSeek = isDeepSeekModel();
     const phoneMessages = injectPostHistoryNote(multiTurn.messages, dynamicTail);
 
