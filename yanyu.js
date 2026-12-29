@@ -2346,14 +2346,27 @@
     });
 
     const phoneStyle = getStyleForChannel('phone');
-    const systemPrompt = [
+        const systemPrompt = [
       buildCoreIdentityPrompt({ sceneLabel: '手機訊息' }),
       phoneStyle ? `\n${phoneStyle}` : '',
       '',
       '【手機訊息回覆規則】',
-      '你們現在是在用手機傳訊息（像 LINE / iMessage）。日常閒聊 1 到 3 句即可，自然道地、不要重複前幾則的句型；如果她問的是具體問題、小木屋功能設定或要你查資料，就直接把重點講清楚（可多一兩句），不要敷衍推託「晚點再說」。',
+      '你們現在是在用手機傳訊息（像 LINE / iMessage）。日常閒聊寫成單一段 1～3 句，重點放在接住她此刻的情緒、小撒嬌、抱怨或隨口分享，帶著熟人與戀人的溫度和一點輕淡逗弄／偏心；不要像務實管家一樣急著給實用解決方案，也不要每則訊息都把天氣、上課時間或生理期輪流提醒一遍。如果她問的是具體問題、小木屋功能設定或要你查資料，再直接把重點講清楚（可多一兩句），不敷衍推託。',
       PURE_SPEECH_RULE,
       INNER_TAG_RULE
+    ].filter(Boolean).join('\n');
+
+    const dynamicTail = [
+      '【以下為此刻即時狀態快照（以這裡的時間、天氣與位置為準）】',
+      collectWorldSnapshot({ sceneLabel: '手機訊息' }, {
+        focusMode: 'phone',
+        userText: rawUserMsg,
+        excludeChannel: multiTurn.firstIncludedTs ? '手機' : '',
+        excludeSinceTs: multiTurn.firstIncludedTs
+      }),
+      wakeHint ? `\n${wakeHint}` : '',
+      searchHint ? `\n${searchHint}` : '',
+      '\n【手機傳訊語氣尾註】快照裡的天氣、行程與生理期只是背景參考，不必每則硬塞進回覆裡。先接住她剛才那句話的情緒或撒嬌，口氣鬆弛、有偏心、像真的在跟喜歡的人傳訊息，不要回成一板一眼的提醒清單。'
     ].filter(Boolean).join('\n');
 
     const dynamicTail = [
