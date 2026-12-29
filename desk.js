@@ -141,7 +141,7 @@
   }
 
   /* =========================
-     3. 初始資料與讀寫
+     3. 初始資料、成串整理與收藏小盒狀態同步
      ========================= */
   function createStarterNotes() {
     const now = Date.now();
@@ -153,6 +153,7 @@
         paper: 'cream',
         tilt: -1.4,
         saved: false,
+        boxedAt: 0,
         unread: true,
         time: now - 1800000
       }
@@ -198,14 +199,6 @@
     ];
   }
 
-  function getNotes() {
-    const raw = loadJSON(KEYS.notes, null);
-    if (Array.isArray(raw)) return raw;
-    const starter = createStarterNotes();
-    saveJSON(KEYS.notes, starter);
-    return starter;
-  }
-
   function saveNotes(list) {
     saveJSON(KEYS.notes, list);
   }
@@ -249,9 +242,52 @@
       .map(([threadId, list]) => {
         const sorted = list.slice().sort((a, b) => (a.time || 0) - (b.time || 0));
         const latestTime = sorted.reduce((mx, x) => Math.max(mx, x.time || 0), 0);
-        return { threadId, notes: sorted, latestTime };
+        const boxedAt = sorted.reduce((mx, x) => Math.max(mx, Number(x.boxedAt) || 0), 0);
+        const saved = sorted.some((x) => Boolean(x.saved));
+        return { threadId, notes: sorted, latestTime, boxedAt, saved };
       })
       .sort((a, b) => b.latestTime - a.latestTime);
+  }
+
+  // 確保同一串往來紙條的收藏狀態一致（有一張在收藏小盒，整串就一起收在小盒裡）
+  function normalizeSavedThreads(list) {
+    if (!Array.isArray(list) || !list.length) return false;
+    const groups = buildThreadGroups(list);
+    let changed = false;
+    groups.forEach((group) => {
+      if (!group.saved) return;
+      const boxTs = group.boxedAt || group.latestTime || Date.now();
+      group.notes.forEach((n) => {
+        if (!n.saved) {
+          n.saved = true;
+          changed = true;
+        }
+        if (!n.boxedAt) {
+          n.boxedAt = boxTs;
+          changed = true;
+        }
+      });
+    });
+    return changed;
+  }
+
+  function getNotes() {
+    const raw = loadJSON(KEYS.notes, null);
+    if (Array.isArray(raw)) {
+      if (normalizeSavedThreads(raw)) saveNotes(raw);
+      return raw;
+    }
+    const starter = createStarterNotes();
+    saveNotes(starter);
+    return starter;
+  }
+
+  function getDeskNotes() {
+    return getNotes().filter((n) => !n.saved);
+  }
+
+  function getBoxedNotes() {
+    return getNotes().filter((n) => Boolean(n.saved));
   }
 
   function getThreadNotes(noteId) {
@@ -354,8 +390,10 @@
      ========================= */
   let unreadCount = Number(localStorage.getItem(KEYS.unread) || 0) || 0;
   let isDeskOpen = false;
+  let isBoxOpen = false;
   let activeFilter = 'all';
   let renderSeq = 0;
+  let boxRenderSeq = 0;
 
   function syncDeskBadge() {
     const deskBtns = document.querySelectorAll('[data-module="desk"]');
@@ -380,7 +418,7 @@
   }
 
   /* =========================
-     5. 注入書桌與實體便條紙專屬 CSS
+     5. 注入書桌、實體便條紙與收藏小盒專屬 CSS
      ========================= */
   const oldStyle = document.getElementById('desk-module-styles');
   if (oldStyle) oldStyle.remove();
@@ -434,6 +472,32 @@
     }
 
     .dk-overlay.open {
+      display: flex;
+    }
+
+    /* 紙條收藏小盒開蓋畫面：z-index 38（介於書桌 36 與放大閱讀彈窗 40 之間） */
+    .dk-box-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 38;
+      display: none;
+      flex-direction: column;
+      background:
+        radial-gradient(ellipse at 50% 0%, rgba(236, 178, 114, 0.16) 0%, transparent 56%),
+        repeating-linear-gradient(
+          0deg,
+          rgba(255, 232, 204, 0.014) 0px,
+          rgba(255, 232, 204, 0.014) 2px,
+          transparent 2px,
+          transparent 14px
+        ),
+        linear-gradient(180deg, #271a13 0%, #1b120d 55%, #130c09 100%);
+      color: #f6ece0;
+      font-family: "Noto Serif TC", "PingFang TC", "Hiragino Sans CNS", "Microsoft JhengHei", sans-serif;
+      overflow: hidden;
+    }
+
+    .dk-box-overlay.open {
       display: flex;
     }
 
@@ -648,6 +712,126 @@
     }
 
     /* =========================
+       紙條收藏小盒入口（木盒＋黃銅鎖扣質感）
+       ========================= */
+    .dk-box-entry {
+      width: 100%;
+      margin-bottom: 14px;
+      padding: 12px 14px;
+      border-radius: 15px;
+      border: 1px solid rgba(229, 169, 103, 0.34);
+      background:
+        linear-gradient(180deg, rgba(255, 224, 182, 0.08) 0%, transparent 42%),
+        linear-gradient(135deg, rgba(64, 42, 27, 0.92) 0%, rgba(36, 23, 15, 0.95) 100%);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 234, 200, 0.14),
+        0 8px 20px rgba(0, 0, 0, 0.32);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      cursor: pointer;
+      text-align: left;
+      color: #f8efe4;
+      font-family: inherit;
+      transition: transform 0.16s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .dk-box-entry:hover {
+      border-color: rgba(229, 169, 103, 0.65);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 234, 200, 0.18),
+        0 10px 24px rgba(0, 0, 0, 0.42);
+    }
+
+    .dk-box-entry:active {
+      transform: scale(0.99);
+    }
+
+    .dk-box-icon {
+      position: relative;
+      width: 44px;
+      height: 36px;
+      border-radius: 7px;
+      flex-shrink: 0;
+      background: linear-gradient(180deg, #8b5a36 0%, #633d23 40%, #4d2e1a 100%);
+      border: 1px solid rgba(242, 200, 146, 0.42);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 232, 198, 0.25),
+        0 4px 10px rgba(0, 0, 0, 0.42);
+    }
+
+    /* 盒蓋縫線 */
+    .dk-box-icon::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 12px;
+      height: 1.5px;
+      background: rgba(28, 16, 9, 0.68);
+      box-shadow: 0 1px 0 rgba(255, 224, 182, 0.18);
+    }
+
+    /* 黃銅小扣環 */
+    .dk-box-icon::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 9px;
+      transform: translateX(-50%);
+      width: 11px;
+      height: 8px;
+      border-radius: 3px;
+      background: linear-gradient(180deg, #f3d296 0%, #c7934c 100%);
+      border: 1px solid rgba(68, 42, 16, 0.65);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+    }
+
+    .dk-box-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .dk-box-title {
+      font-size: 13.5px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      color: #fae6cc;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .dk-box-sub {
+      font-size: 11.5px;
+      color: rgba(240, 222, 200, 0.72);
+      margin-top: 3px;
+      line-height: 1.45;
+    }
+
+    .dk-box-open-pill {
+      flex-shrink: 0;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(229, 169, 103, 0.18);
+      border: 1px solid rgba(229, 169, 103, 0.42);
+      color: #ffe3bc;
+      font-size: 11.5px;
+      letter-spacing: 0.04em;
+    }
+
+    .dk-box-banner {
+      border-radius: 16px;
+      padding: 13px 14px;
+      background: rgba(42, 28, 19, 0.62);
+      border: 1px solid rgba(229, 169, 103, 0.22);
+      font-size: 12px;
+      line-height: 1.65;
+      color: rgba(244, 230, 214, 0.82);
+    }
+
+    /* =========================
        實體感小紙條區（紙膠帶＋紙張紋理＋微傾斜＋陰影）
        ========================= */
     .dk-filter-row {
@@ -825,6 +1009,16 @@
       box-shadow: 0 2px 6px rgba(217, 107, 84, 0.45);
     }
 
+    .dk-inline-new-tag {
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: #d96b54;
+      color: #fff;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+    }
+
     .dk-sticky-note.is-reply {
       margin-top: 6px;
       margin-left: 16px;
@@ -964,23 +1158,6 @@
       word-break: break-word;
     }
 
-    .dk-zoom-thread {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      max-height: 58dvh;
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
-      padding: 10px 2px 6px;
-      margin-bottom: 14px;
-    }
-
-    .dk-zoom-paper.is-focus {
-      box-shadow:
-        0 0 0 2px rgba(229, 169, 103, 0.85),
-        0 12px 26px rgba(0, 0, 0, 0.45);
-    }
-
     /* 書桌子彈窗（z-index 40） */
     .dk-modal-backdrop {
       position: fixed;
@@ -999,18 +1176,89 @@
       display: flex;
     }
 
+    /* 放大閱讀紙條（修復多張壓扁與空白溢位問題） */
+    .dk-zoom-thread {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      max-height: 60dvh;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 14px 4px 10px;
+      margin-bottom: 14px;
+    }
+
     .dk-zoom-paper {
       position: relative;
-      padding: 24px 18px 18px;
-      border-radius: 6px;
-      line-height: 1.85;
-      font-size: 15px;
-      white-space: pre-wrap;
+      flex: 0 0 auto;
+      flex-shrink: 0;
+      height: auto;
+      min-height: 0;
+      padding: 20px 16px 14px;
+      border-radius: 4px 4px 12px 4px;
+      line-height: 1.75;
+      font-size: 14.5px;
+      white-space: normal;
       word-break: break-word;
-      margin-bottom: 14px;
-      box-shadow: 0 12px 26px rgba(0, 0, 0, 0.45);
+      justify-content: flex-start;
+      gap: 10px;
+      margin-bottom: 0;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.38);
       background-size: cover;
       background-position: center;
+      cursor: default;
+    }
+
+    .dk-zoom-paper:hover {
+      transform: none !important;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.38);
+      z-index: auto;
+    }
+
+    .dk-zoom-paper.is-reply {
+      margin-top: 0;
+      margin-left: 12px;
+      width: calc(100% - 12px);
+      min-height: 0;
+      padding: 16px 15px 12px;
+    }
+
+    .dk-zoom-paper.is-focus {
+      box-shadow:
+        0 0 0 2px rgba(229, 169, 103, 0.85),
+        0 10px 22px rgba(0, 0, 0, 0.42);
+    }
+
+    .dk-zoom-paper .dk-note-body {
+      display: block;
+      -webkit-line-clamp: unset;
+      -webkit-box-orient: initial;
+      overflow: visible;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 14.5px;
+      line-height: 1.78;
+    }
+
+    .dk-zoom-paper .dk-note-foot {
+      margin-top: 4px;
+      padding-top: 8px;
+    }
+
+    .dk-zoom-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .dk-zoom-actions-right {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+      margin-left: auto;
     }
 
     .dk-quick-item-chip {
@@ -1032,9 +1280,10 @@
   document.head.appendChild(styleEl);
 
   /* =========================
-     6. 建立書桌與彈窗 DOM
+     6. 建立書桌、收藏小盒與彈窗 DOM
      ========================= */
   document.getElementById('deskSceneOverlay')?.remove();
+  document.getElementById('deskBoxOverlay')?.remove();
   document.getElementById('deskSubModal')?.remove();
 
   const dkOverlay = document.createElement('div');
@@ -1057,6 +1306,25 @@
     </div>
   `;
 
+  const dkBoxOverlay = document.createElement('div');
+  dkBoxOverlay.id = 'deskBoxOverlay';
+  dkBoxOverlay.className = 'dk-box-overlay';
+  dkBoxOverlay.innerHTML = `
+    <header class="dk-header">
+      <div class="dk-header-group">
+        <button class="dk-pill-btn" type="button" id="dkBoxCloseBtn">‹ 蓋上小盒</button>
+        <span class="dk-title">紙條收藏小盒</span>
+      </div>
+      <div class="dk-header-group">
+        <span id="dkBoxHeaderCount" style="font-size:12px; color:#e5b67c; letter-spacing:0.04em;"></span>
+      </div>
+    </header>
+
+    <div class="dk-scroll">
+      <div class="dk-container" id="dkBoxContainer"></div>
+    </div>
+  `;
+
   const dkModal = document.createElement('div');
   dkModal.id = 'deskSubModal';
   dkModal.className = 'dk-modal-backdrop';
@@ -1071,9 +1339,12 @@
   `;
 
   document.body.appendChild(dkOverlay);
+  document.body.appendChild(dkBoxOverlay);
   document.body.appendChild(dkModal);
 
   const dkContainer = document.getElementById('dkContainer');
+  const dkBoxContainer = document.getElementById('dkBoxContainer');
+  const dkBoxHeaderCount = document.getElementById('dkBoxHeaderCount');
   const dkModalTitle = document.getElementById('dkModalTitle');
   const dkModalBody = document.getElementById('dkModalBody');
 
@@ -1092,6 +1363,11 @@
   dkModal.addEventListener('click', (e) => {
     if (e.target === dkModal) closeDkModal();
   });
+
+  function refreshVisibleViews() {
+    if (isDeskOpen) renderDesk();
+    if (isBoxOpen) renderKeepsakeBox();
+  }
 
   /* =========================
      7. 晏聿即時互動（不用刷新網頁自動跳出）
@@ -1178,6 +1454,15 @@
       : (String(threadId || '').trim() || '');
     const isReply = Boolean(cleanReplyToId || resolvedThreadId);
 
+    // 若回覆的對象已經收在收藏小盒裡，新回覆也一併別進小盒的同一串
+    const parentThread = parentNote
+      ? list.filter((n) => resolveNoteRootKey(n, noteMap) === resolvedThreadId)
+      : (resolvedThreadId ? list.filter((n) => resolveNoteRootKey(n, noteMap) === resolvedThreadId) : []);
+    const inheritSaved = parentThread.some((n) => Boolean(n.saved));
+    const inheritBoxedAt = inheritSaved
+      ? (parentThread.reduce((mx, n) => Math.max(mx, Number(n.boxedAt) || 0), 0) || Date.now())
+      : 0;
+
     const chosenPaper = PAPER_STYLES.some((p) => p.id === paper)
       ? paper
       : (parentNote
@@ -1190,8 +1475,9 @@
       text: clean,
       paper: chosenPaper,
       tilt: isReply ? randomReplyTilt() : randomTilt(),
-      saved: false,
-      unread: Boolean(markUnread && !isDeskOpen),
+      saved: inheritSaved,
+      boxedAt: inheritBoxedAt,
+      unread: Boolean(markUnread && !(isDeskOpen && (!inheritSaved || isBoxOpen))),
       replyToId: cleanReplyToId,
       threadId: resolvedThreadId,
       time: Date.now()
@@ -1203,8 +1489,8 @@
     app.emit('desk:note_added', note);
 
     if (isDeskOpen) {
-      renderDesk();
-      app.showToast('桌上多了一張晏聿剛放下的新紙條');
+      refreshVisibleViews();
+      app.showToast(inheritSaved ? '收藏小盒裡多了一張晏聿的新回覆' : '桌上多了一張晏聿剛放下的新紙條');
     } else if (markUnread) {
       setDeskUnread(unreadCount + 1);
       app.showToast('書桌上多了一張晏聿留的小紙條');
@@ -1232,7 +1518,6 @@
     return true;
   }
 
-  // 只有晏聿醒著又在家時才自動發現；不在家或睡覺就先留著等之後
   function scheduleNoticeForSneakyItem(item) {
     if (!isYanyuHomeAwake()) return;
     setTimeout(async () => {
@@ -1244,10 +1529,8 @@
     }, 5500);
   }
 
-  // 當霽初留紙條給晏聿後，如果他在家，過幾秒不用重整就會自動回留一張
   function scheduleReplyForJichuNote(jichuNote, threadCtx = null) {
     if (!isYanyuHomeAwake()) return;
-    // 若已接上 yanyu.js 且由大腦接管，讓大腦決定何時回紙條；否則先由書桌自然回覆
     if (window.CabinYanyu && window.CabinYanyu.managesDeskReplies) return;
     const textForAI = threadCtx?.transcript || (typeof jichuNote === 'string' ? jichuNote : jichuNote?.text) || '';
     const replyToId = typeof jichuNote === 'object' ? (jichuNote?.id || '') : '';
@@ -1259,24 +1542,95 @@
   }
 
   /* =========================
-     8. 主畫面渲染
+     8. 共用紙條卡片建立、主書桌與收藏小盒渲染
      ========================= */
+  function createNoteCardElement(n, { customPaperUrl = '', isReply = false, showReplyBadge = false, zIndex = 1, threadSaved = false, threadSize = 1 } = {}) {
+    const paperCls = customPaperUrl ? 'paper-custom' : `paper-${n.paper || 'cream'}`;
+    const el = document.createElement('div');
+    el.className = `dk-sticky-note ${paperCls}${isReply ? ' is-reply' : ''}`;
+    const rawTilt = typeof n.tilt === 'number' ? n.tilt : 0;
+    const tilt = isReply ? Math.max(-1.1, Math.min(1.1, rawTilt * 0.55)) : rawTilt;
+    el.style.transform = `rotate(${tilt.toFixed(2)}deg)`;
+    el.style.zIndex = String(zIndex);
+    if (customPaperUrl) {
+      el.style.backgroundImage = `url("${customPaperUrl}")`;
+    }
+
+    const isYanyu = n.author === 'yanyu';
+    const authorTitle = isReply
+      ? (isYanyu ? '晏聿回覆' : '霽初回覆')
+      : (isYanyu ? '晏聿留的紙條' : '霽初留的紙條');
+
+    const saveTitle = threadSaved
+      ? (threadSize > 1 ? '把這串紙條取出放回書桌' : '取出放回書桌')
+      : (threadSize > 1 ? '把這串紙條整串收進收藏小盒' : '收進收藏小盒');
+
+    el.innerHTML = `
+      ${n.unread ? '<span class="dk-note-new-tag">NEW</span>' : ''}
+      <div>
+        <div class="dk-note-author">
+          ${(isReply || showReplyBadge) ? '<span class="dk-note-reply-pill">↪ 回覆</span>' : ''}
+          <span>${authorTitle}</span>
+        </div>
+        <div class="dk-note-body">${escapeHtml(n.text)}</div>
+      </div>
+      <div class="dk-note-foot">
+        <span>${formatDateTime(n.time)}</span>
+        <div class="dk-note-actions">
+          <button class="dk-note-icon-btn reply-btn" type="button" data-reply-note="${n.id}" title="回覆這張紙條">↩ 回覆</button>
+          <button class="dk-note-icon-btn ${threadSaved ? 'saved' : ''}" type="button" data-save-note="${n.id}" title="${saveTitle}">
+            ${threadSaved ? '♥' : '♡'}
+          </button>
+          <button class="dk-note-icon-btn del" type="button" data-del-note="${n.id}" title="刪除這張紙條">刪</button>
+        </div>
+      </div>
+    `;
+
+    el.addEventListener('click', () => openNoteZoomModal(n.id, customPaperUrl));
+
+    el.querySelector('[data-reply-note]').addEventListener('click', (e) => {
+      e.stopPropagation();
+      openWriteNoteModal(n);
+    });
+
+    el.querySelector('[data-save-note]').addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleSaveNote(n.id);
+    });
+
+    el.querySelector('[data-del-note]').addEventListener('click', (e) => {
+      e.stopPropagation();
+      deleteNoteById(n.id);
+    });
+
+    return el;
+  }
+
   async function renderDesk() {
     const currentSeq = ++renderSeq;
-    const notes = getNotes();
+    const allNotes = getNotes();
     const items = getItems();
     const settings = getSettings();
     const customPaperUrl = settings.hasCustomPaper ? await getImageAsset('desk_custom_paper') : '';
     if (renderSeq !== currentSeq) return;
 
-    const filteredNotes = notes.filter((n) => {
-      if (activeFilter === 'saved') return Boolean(n.saved);
+    const allGroups = buildThreadGroups(allNotes);
+    const deskGroups = allGroups.filter((g) => !g.saved);
+    const boxedGroups = allGroups.filter((g) => g.saved);
+
+    const deskNotes = allNotes.filter((n) => !n.saved);
+    const boxedNotes = allNotes.filter((n) => Boolean(n.saved));
+    const boxedUnread = boxedNotes.some((n) => Boolean(n.unread));
+
+    const filteredDeskNotes = deskNotes.filter((n) => {
       if (activeFilter === 'yanyu') return n.author === 'yanyu';
       if (activeFilter === 'jichu') return n.author === 'jichu';
       return true;
     });
 
-    const savedCnt = notes.filter((n) => n.saved).length;
+    const boxSubText = boxedNotes.length === 0
+      ? '把想留下的紙條點 ♡ 收進來，有來回回覆會整串一起放進盒裡'
+      : `已收進 ${boxedGroups.length} 串（共 ${boxedNotes.length} 張紙條）· 點這裡掀開盒蓋翻看`;
 
     dkContainer.innerHTML = `
       <!-- 區塊一：書桌上目前放著的東西 -->
@@ -1291,25 +1645,41 @@
           : `<div class="dk-items-grid" id="dkItemsGrid"></div>`}
       </section>
 
-      <!-- 區塊二：書桌上的小紙條 -->
+      <!-- 區塊二：書桌上的小紙條 ＋ 收藏小盒 -->
       <section class="dk-panel">
         <div class="dk-panel-head">
-          <h3 class="dk-panel-title">桌上的小紙條（${notes.length}）</h3>
+          <h3 class="dk-panel-title">桌上的小紙條（${deskNotes.length}）</h3>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
             <button class="dk-pill-btn" type="button" id="dkAskYanyuNoteBtn">看看他有沒有新紙條</button>
             <button class="dk-pill-btn primary" type="button" id="dkWriteNoteBtn2">＋ 寫給他</button>
           </div>
         </div>
 
+        <!-- 收藏小盒子入口 -->
+        <button class="dk-box-entry" type="button" id="dkOpenBoxBtn">
+          <div class="dk-box-icon" aria-hidden="true"></div>
+          <div class="dk-box-info">
+            <div class="dk-box-title">
+              <span>紙條收藏小盒</span>
+              ${boxedUnread ? '<span class="dk-inline-new-tag">NEW</span>' : ''}
+            </div>
+            <div class="dk-box-sub">${boxSubText}</div>
+          </div>
+          <span class="dk-box-open-pill">${boxedNotes.length > 0 ? '打開 ›' : '空盒 ›'}</span>
+        </button>
+
         <div class="dk-filter-row" id="dkNoteFilterRow">
-          <button class="dk-filter-chip ${activeFilter === 'all' ? 'active' : ''}" type="button" data-nf="all">全部（${notes.length}）</button>
-          <button class="dk-filter-chip ${activeFilter === 'saved' ? 'active' : ''}" type="button" data-nf="saved">已收藏 ♥（${savedCnt}）</button>
+          <button class="dk-filter-chip ${activeFilter === 'all' ? 'active' : ''}" type="button" data-nf="all">全部（${deskNotes.length}）</button>
           <button class="dk-filter-chip ${activeFilter === 'yanyu' ? 'active' : ''}" type="button" data-nf="yanyu">晏聿留的</button>
           <button class="dk-filter-chip ${activeFilter === 'jichu' ? 'active' : ''}" type="button" data-nf="jichu">我留的</button>
         </div>
 
-        ${filteredNotes.length === 0
-          ? '<div class="hint-text" style="text-align:center; padding:24px 8px;">這一區還沒有小紙條。點右上角「＋ 留紙條」寫一張壓在他桌角吧。</div>'
+        ${filteredDeskNotes.length === 0
+          ? `<div class="hint-text" style="text-align:center; padding:24px 8px;">${
+              deskNotes.length === 0 && boxedNotes.length > 0
+                ? '書桌上的紙條都收進小盒子裡了。點右上角「＋ 留紙條」再寫一張，或打開小盒子翻看吧。'
+                : '這一區還沒有小紙條。點右上角「＋ 留紙條」寫一張壓在他桌角吧。'
+            }</div>`
           : '<div class="dk-notes-board" id="dkNotesBoard"></div>'}
       </section>
     `;
@@ -1399,89 +1769,38 @@
       });
     }
 
-    // 填入實體感小紙條（「全部」模式把來回紙條別在一起成串顯示；篩選模式保留單卡並標註回覆）
+    // 填入桌上的小紙條（已收進小盒的不會重複佔據桌面）
     const board = dkContainer.querySelector('#dkNotesBoard');
     if (board) {
-      const createNoteCard = (n, { isReply = false, showReplyBadge = false, zIndex = 1 } = {}) => {
-        const paperCls = customPaperUrl ? 'paper-custom' : `paper-${n.paper || 'cream'}`;
-        const el = document.createElement('div');
-        el.className = `dk-sticky-note ${paperCls}${isReply ? ' is-reply' : ''}`;
-        const rawTilt = typeof n.tilt === 'number' ? n.tilt : 0;
-        const tilt = isReply ? Math.max(-1.1, Math.min(1.1, rawTilt * 0.55)) : rawTilt;
-        el.style.transform = `rotate(${tilt.toFixed(2)}deg)`;
-        el.style.zIndex = String(zIndex);
-        if (customPaperUrl) {
-          el.style.backgroundImage = `url("${customPaperUrl}")`;
-        }
-
-        const isYanyu = n.author === 'yanyu';
-        const authorTitle = isReply
-          ? (isYanyu ? '晏聿回覆' : '霽初回覆')
-          : (isYanyu ? '晏聿留的紙條' : '霽初留的紙條');
-
-        el.innerHTML = `
-          ${n.unread ? '<span class="dk-note-new-tag">NEW</span>' : ''}
-          <div>
-            <div class="dk-note-author">
-              ${(isReply || showReplyBadge) ? '<span class="dk-note-reply-pill">↪ 回覆</span>' : ''}
-              <span>${authorTitle}</span>
-            </div>
-            <div class="dk-note-body">${escapeHtml(n.text)}</div>
-          </div>
-          <div class="dk-note-foot">
-            <span>${formatDateTime(n.time)}</span>
-            <div class="dk-note-actions">
-              <button class="dk-note-icon-btn reply-btn" type="button" data-reply-note="${n.id}" title="回覆這張紙條">↩ 回覆</button>
-              <button class="dk-note-icon-btn ${n.saved ? 'saved' : ''}" type="button" data-save-note="${n.id}" title="收藏這張紙條">
-                ${n.saved ? '♥' : '♡'}
-              </button>
-              <button class="dk-note-icon-btn del" type="button" data-del-note="${n.id}" title="刪除紙條">刪</button>
-            </div>
-          </div>
-        `;
-
-        el.addEventListener('click', () => openNoteZoomModal(n.id, customPaperUrl));
-
-        el.querySelector('[data-reply-note]').addEventListener('click', (e) => {
-          e.stopPropagation();
-          openWriteNoteModal(n);
-        });
-
-        el.querySelector('[data-save-note]').addEventListener('click', (e) => {
-          e.stopPropagation();
-          toggleSaveNote(n.id);
-        });
-
-        el.querySelector('[data-del-note]').addEventListener('click', (e) => {
-          e.stopPropagation();
-          deleteNoteById(n.id);
-        });
-
-        return el;
-      };
-
       if (activeFilter === 'all') {
-        const groups = buildThreadGroups(filteredNotes);
-        groups.forEach((group) => {
+        deskGroups.forEach((group) => {
           const wrap = document.createElement('div');
           wrap.className = `dk-note-thread${group.notes.length > 1 ? ' has-replies' : ''}`;
           group.notes.forEach((n, idx) => {
-            wrap.appendChild(createNoteCard(n, {
+            wrap.appendChild(createNoteCardElement(n, {
+              customPaperUrl,
               isReply: idx > 0,
               showReplyBadge: idx === 0 && Boolean(n.replyToId),
-              zIndex: idx + 1
+              zIndex: idx + 1,
+              threadSaved: false,
+              threadSize: group.notes.length
             }));
           });
           board.appendChild(wrap);
         });
       } else {
-        filteredNotes.forEach((n) => {
+        const sizeById = new Map();
+        deskGroups.forEach((g) => g.notes.forEach((x) => sizeById.set(x.id, g.notes.length)));
+        filteredDeskNotes.forEach((n) => {
           const wrap = document.createElement('div');
           wrap.className = 'dk-note-thread';
-          wrap.appendChild(createNoteCard(n, {
+          wrap.appendChild(createNoteCardElement(n, {
+            customPaperUrl,
             isReply: false,
             showReplyBadge: Boolean(n.replyToId),
-            zIndex: 1
+            zIndex: 1,
+            threadSaved: false,
+            threadSize: sizeById.get(n.id) || 1
           }));
           board.appendChild(wrap);
         });
@@ -1491,6 +1810,7 @@
     // 綁定按鈕事件
     dkContainer.querySelector('#dkSneakItemBtn').addEventListener('click', openSneakItemModal);
     dkContainer.querySelector('#dkWriteNoteBtn2').addEventListener('click', openWriteNoteModal);
+    dkContainer.querySelector('#dkOpenBoxBtn').addEventListener('click', openKeepsakeBox);
 
     const askBtn = dkContainer.querySelector('#dkAskYanyuNoteBtn');
     askBtn.addEventListener('click', async () => {
@@ -1517,8 +1837,82 @@
     });
   }
 
+  async function renderKeepsakeBox() {
+    const currentSeq = ++boxRenderSeq;
+    const allNotes = getNotes();
+    const settings = getSettings();
+    const customPaperUrl = settings.hasCustomPaper ? await getImageAsset('desk_custom_paper') : '';
+    if (boxRenderSeq !== currentSeq) return;
+
+    const boxedGroups = buildThreadGroups(allNotes)
+      .filter((g) => g.saved)
+      .sort((a, b) => (b.boxedAt || b.latestTime || 0) - (a.boxedAt || a.latestTime || 0));
+    const boxedCount = boxedGroups.reduce((sum, g) => sum + g.notes.length, 0);
+
+    dkBoxHeaderCount.textContent = boxedCount > 0 ? `${boxedGroups.length} 串 · ${boxedCount} 張` : '空盒';
+
+    if (boxedGroups.length === 0) {
+      dkBoxContainer.innerHTML = `
+        <div class="dk-box-banner">
+          這個小木盒專門用來收著捨不得清掉的紙條。在書桌上對任何一張紙條按下 <strong>♡</strong>，就能把整串往來紙條一起放進來。
+        </div>
+        <div class="hint-text" style="text-align:center; padding:40px 12px;">
+          小盒子裡現在還空著。
+        </div>
+      `;
+      return;
+    }
+
+    dkBoxContainer.innerHTML = `
+      <div class="dk-box-banner">
+        收在這裡的紙條都會跟著書桌一起備份。點開一樣能看完整串往來或接著回覆，按 <strong>♥</strong> 可整串取出放回書桌上。
+      </div>
+      <div class="dk-notes-board" id="dkBoxNotesBoard"></div>
+    `;
+
+    const board = dkBoxContainer.querySelector('#dkBoxNotesBoard');
+    boxedGroups.forEach((group) => {
+      const wrap = document.createElement('div');
+      wrap.className = `dk-note-thread${group.notes.length > 1 ? ' has-replies' : ''}`;
+      group.notes.forEach((n, idx) => {
+        wrap.appendChild(createNoteCardElement(n, {
+          customPaperUrl,
+          isReply: idx > 0,
+          showReplyBadge: idx === 0 && Boolean(n.replyToId),
+          zIndex: idx + 1,
+          threadSaved: true,
+          threadSize: group.notes.length
+        }));
+      });
+      board.appendChild(wrap);
+    });
+  }
+
+  function openKeepsakeBox() {
+    isBoxOpen = true;
+    dkBoxOverlay.classList.add('open');
+    renderKeepsakeBox();
+  }
+
+  function closeKeepsakeBox() {
+    const list = getNotes();
+    let changed = false;
+    list.forEach((n) => {
+      if (n.saved && n.unread) {
+        n.unread = false;
+        changed = true;
+      }
+    });
+    if (changed) saveNotes(list);
+    isBoxOpen = false;
+    dkBoxOverlay.classList.remove('open');
+    if (isDeskOpen) renderDesk();
+  }
+
+  document.getElementById('dkBoxCloseBtn').addEventListener('click', closeKeepsakeBox);
+
   /* =========================
-     9. 紙條放大閱讀、收藏、刪除與寫紙條彈窗
+     9. 紙條放大閱讀、整串收藏、刪除與寫紙條彈窗
      ========================= */
   function openNoteZoomModal(noteId, customPaperUrl = '') {
     const list = getNotes();
@@ -1536,14 +1930,16 @@
     });
     if (markedRead) {
       saveNotes(list);
-      renderDesk();
+      refreshVisibleViews();
     }
 
     const latestNote = thread[thread.length - 1] || note;
     const isMulti = thread.length > 1;
-    const modalTitle = isMulti
+    const isSaved = thread.some((x) => Boolean(x.saved));
+    const baseTitle = isMulti
       ? `往來紙條（共 ${thread.length} 張）`
       : (note.author === 'yanyu' ? '晏聿留的小紙條' : '你留給晏聿的小紙條');
+    const modalTitle = isSaved ? `收藏小盒 · ${baseTitle}` : baseTitle;
 
     openDkModal(modalTitle, (body) => {
       const cardsHtml = thread.map((item, idx) => {
@@ -1554,44 +1950,31 @@
           ? (item.author === 'yanyu' ? '↪ 晏聿回覆' : '↪ 霽初回覆')
           : (item.author === 'yanyu' ? '晏聿留的紙條' : '霽初留的紙條');
 
-        return `
-          <div class="dk-zoom-paper dk-sticky-note ${paperCls}${isReplyCard ? ' is-reply' : ''}${isFocus ? ' is-focus' : ''}" style="transform:none; cursor:default; min-height:${isMulti ? '110px' : '165px'}; margin-bottom:0; ${customPaperUrl ? `background-image:url('${customPaperUrl}');` : ''}">
-            <div>
-              <div class="dk-note-author">${label}</div>
-              <div class="dk-note-body" style="-webkit-line-clamp:unset; overflow:visible;">${escapeHtml(item.text)}</div>
-            </div>
-            <div class="dk-note-foot" style="margin-top:10px;">
-              <span>${formatDateTime(item.time)}</span>
-              <div class="dk-note-actions">
-                <button class="dk-note-icon-btn ${item.saved ? 'saved' : ''}" type="button" data-zoom-save="${item.id}">
-                  ${item.saved ? '♥ 已收藏' : '♡ 收藏'}
-                </button>
-                <button class="dk-note-icon-btn del" type="button" data-zoom-del="${item.id}">刪</button>
-              </div>
-            </div>
-          </div>
-        `;
+        return `<div class="dk-zoom-paper dk-sticky-note ${paperCls}${isReplyCard ? ' is-reply' : ''}${isFocus ? ' is-focus' : ''}" style="transform:none; ${customPaperUrl ? `background-image:url('${customPaperUrl}');` : ''}"><div><div class="dk-note-author">${label}</div><div class="dk-note-body">${escapeHtml(item.text)}</div></div><div class="dk-note-foot"><span>${formatDateTime(item.time)}</span><div class="dk-note-actions"><button class="dk-note-icon-btn del" type="button" data-zoom-del="${item.id}">刪</button></div></div></div>`;
       }).join('');
 
-      body.innerHTML = `
-        <div class="${isMulti ? 'dk-zoom-thread' : ''}" style="${isMulti ? '' : 'margin-bottom:14px;'}">
-          ${cardsHtml}
-        </div>
+      const saveBtnLabel = isSaved
+        ? (isMulti ? '♥ 整串放回書桌' : '♥ 放回書桌')
+        : (isMulti ? '♡ 整串收進小盒' : '♡ 收進小盒');
 
-        <div class="row-actions" style="justify-content:space-between;">
+      body.innerHTML = `
+        <div class="dk-zoom-thread">${cardsHtml}</div>
+        <div class="dk-zoom-actions">
           <button class="btn" type="button" id="dkZoomCloseBtn">關閉</button>
-          <button class="btn primary" type="button" id="dkZoomReplyBtn">
-            ${isMulti ? '↩ 接著回覆這串紙條' : '↩ 回覆這張紙條'}
-          </button>
+          <div class="dk-zoom-actions-right">
+            <button class="btn" type="button" id="dkZoomSaveThreadBtn" style="${isSaved ? 'border-color:rgba(200,91,91,0.68); color:#ffd6d6;' : ''}">
+              ${saveBtnLabel}
+            </button>
+            <button class="btn primary" type="button" id="dkZoomReplyBtn">
+              ${isMulti ? '↩ 接著回覆這串' : '↩ 回覆這張紙條'}
+            </button>
+          </div>
         </div>
       `;
 
-      body.querySelectorAll('[data-zoom-save]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const targetId = btn.dataset.zoomSave;
-          toggleSaveNote(targetId);
-          openNoteZoomModal(noteId, customPaperUrl);
-        });
+      body.querySelector('#dkZoomSaveThreadBtn').addEventListener('click', () => {
+        toggleSaveNote(noteId);
+        openNoteZoomModal(noteId, customPaperUrl);
       });
 
       body.querySelectorAll('[data-zoom-del]').forEach((btn) => {
@@ -1615,21 +1998,37 @@
     });
   }
 
+  // 整串紙條一起收進／取出收藏小盒
   function toggleSaveNote(noteId) {
     const list = getNotes();
-    const target = list.find((x) => x.id === noteId);
+    const noteMap = new Map(list.map((n) => [n.id, n]));
+    const target = noteMap.get(noteId);
     if (!target) return;
-    target.saved = !target.saved;
+
+    const rootKey = resolveNoteRootKey(target, noteMap);
+    const thread = list.filter((n) => resolveNoteRootKey(n, noteMap) === rootKey);
+    const nextSaved = !thread.some((n) => Boolean(n.saved));
+    const now = Date.now();
+
+    thread.forEach((n) => {
+      n.saved = nextSaved;
+      n.boxedAt = nextSaved ? now : 0;
+    });
+
     saveNotes(list);
-    app.showToast(target.saved ? '已收藏保存這張紙條' : '已取消收藏');
-    renderDesk();
+    if (nextSaved) {
+      app.showToast(thread.length > 1 ? `已將這串紙條（共 ${thread.length} 張）收進收藏小盒` : '已收進紙條收藏小盒');
+    } else {
+      app.showToast(thread.length > 1 ? `已將這串紙條（共 ${thread.length} 張）放回書桌上` : '已取出放回書桌上');
+    }
+    refreshVisibleViews();
   }
 
   function deleteNoteById(noteId) {
     const next = getNotes().filter((x) => x.id !== noteId);
     saveNotes(next);
     app.showToast('已刪掉這張紙條');
-    renderDesk();
+    refreshVisibleViews();
   }
 
   function openWriteNoteModal(replyTarget = null) {
@@ -1690,6 +2089,13 @@
         const list = getNotes();
         const noteMap = new Map(list.map((n) => [n.id, n]));
         const resolvedThreadId = target ? resolveNoteRootKey(target, noteMap) : '';
+        const targetThread = target
+          ? list.filter((n) => resolveNoteRootKey(n, noteMap) === resolvedThreadId)
+          : [];
+        const inheritSaved = targetThread.some((n) => Boolean(n.saved));
+        const inheritBoxedAt = inheritSaved
+          ? (targetThread.reduce((mx, n) => Math.max(mx, Number(n.boxedAt) || 0), 0) || Date.now())
+          : 0;
 
         const note = {
           id: uid('nt'),
@@ -1697,7 +2103,8 @@
           text,
           paper: pickedPaper,
           tilt: target ? randomReplyTilt() : randomTilt(),
-          saved: false,
+          saved: inheritSaved,
+          boxedAt: inheritBoxedAt,
           unread: false,
           replyToId: target ? target.id : '',
           threadId: resolvedThreadId,
@@ -1720,8 +2127,12 @@
         });
 
         closeDkModal();
-        renderDesk();
-        app.showToast(target ? '回覆紙條已經別在原紙條下方了' : '小紙條已經放在晏聿書桌上了');
+        refreshVisibleViews();
+        app.showToast(
+          target
+            ? (inheritSaved ? '回覆紙條已經別進收藏小盒原串下方了' : '回覆紙條已經別在原紙條下方了')
+            : '小紙條已經放在晏聿書桌上了'
+        );
         scheduleReplyForJichuNote(note, ctx);
       });
 
@@ -1844,12 +2255,14 @@
   }
 
   /* =========================
-     11. 自訂紙條底圖與備份還原彈窗
+     11. 自訂紙條底圖與備份還原彈窗（含收藏小盒）
      ========================= */
   function openDeskSettingsModal() {
     const settings = getSettings();
     const notes = getNotes();
-    const savedCnt = notes.filter((n) => n.saved).length;
+    const deskCnt = notes.filter((n) => !n.saved).length;
+    const boxedGroups = buildThreadGroups(notes).filter((g) => g.saved);
+    const boxedCnt = notes.filter((n) => Boolean(n.saved)).length;
 
     openDkModal('紙張外觀與書桌備份', (body) => {
       body.innerHTML = `
@@ -1866,12 +2279,12 @@
         </div>
 
         <div class="section-block">
-          <h3 class="section-title">書桌資料備份</h3>
+          <h3 class="section-title">書桌與收藏小盒備份</h3>
           <p class="hint-text" style="margin:0 0 12px 0;">
-            目前共有 <strong>${notes.length}</strong> 張紙條（其中已收藏 <strong>${savedCnt}</strong> 張）與 <strong>${getItems().length}</strong> 個桌上物品。
+            目前共有 <strong>${notes.length}</strong> 張紙條（書桌上 <strong>${deskCnt}</strong> 張、收藏小盒內 <strong>${boxedGroups.length}</strong> 串共 <strong>${boxedCnt}</strong> 張）與 <strong>${getItems().length}</strong> 個桌上物品，匯出時會全部一併打包。
           </p>
           <div class="row-actions">
-            <button class="btn primary" type="button" id="dkExportBtn" style="flex:1;">匯出書桌備份 (JSON)</button>
+            <button class="btn primary" type="button" id="dkExportBtn" style="flex:1;">匯出書桌＋小盒備份 (JSON)</button>
             <label class="btn" style="cursor:pointer;">
               匯入還原
               <input type="file" id="dkImportInput" accept="application/json,.json" hidden />
@@ -1889,7 +2302,7 @@
           saveSettings({ ...getSettings(), hasCustomPaper: true });
           app.showToast('已套用自訂紙條底圖');
           closeDkModal();
-          renderDesk();
+          refreshVisibleViews();
         } catch {
           app.showToast('圖片讀取失敗');
         } finally {
@@ -1902,13 +2315,15 @@
         await deleteImageAsset('desk_custom_paper');
         app.showToast('已恢復預設 4 款便條紙');
         closeDkModal();
-        renderDesk();
+        refreshVisibleViews();
       });
 
       body.querySelector('#dkExportBtn').addEventListener('click', async () => {
         const curNotes = getNotes();
         const curItems = getItems();
         const curSettings = getSettings();
+        const curBoxedGroups = buildThreadGroups(curNotes).filter((g) => g.saved);
+        const curBoxedIds = curBoxedGroups.flatMap((g) => g.notes.map((n) => n.id));
         const images = {};
 
         if (curSettings.hasCustomPaper) {
@@ -1924,9 +2339,14 @@
 
         const bundle = {
           app: 'CabinDesk',
-          version: 1,
+          version: 2,
           exportedAt: new Date().toISOString(),
           notes: curNotes,
+          keepsakeBox: {
+            threadCount: curBoxedGroups.length,
+            noteCount: curBoxedIds.length,
+            noteIds: curBoxedIds
+          },
           items: curItems,
           settings: curSettings,
           images
@@ -1941,7 +2361,7 @@
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1200);
-        app.showToast('書桌紙條與物品已打包下載');
+        app.showToast(`書桌與收藏小盒（共 ${curNotes.length} 張紙條）已打包下載`);
       });
 
       body.querySelector('#dkImportInput').addEventListener('change', async (e) => {
@@ -1950,7 +2370,20 @@
         try {
           const parsed = JSON.parse(await file.text());
           if (!parsed || !Array.isArray(parsed.notes)) throw new Error('檔案格式不正確');
-          saveNotes(parsed.notes);
+
+          const restoredNotes = parsed.notes
+            .filter((n) => n && typeof n === 'object')
+            .map((n) => ({ ...n }));
+          const boxIdSet = new Set(Array.isArray(parsed.keepsakeBox?.noteIds) ? parsed.keepsakeBox.noteIds : []);
+          restoredNotes.forEach((n) => {
+            if (boxIdSet.has(n.id)) {
+              n.saved = true;
+              if (!n.boxedAt) n.boxedAt = n.time || Date.now();
+            }
+          });
+          normalizeSavedThreads(restoredNotes);
+          saveNotes(restoredNotes);
+
           if (Array.isArray(parsed.items)) saveItems(parsed.items);
           if (parsed.settings && typeof parsed.settings === 'object') saveSettings(parsed.settings);
           if (parsed.images && typeof parsed.images === 'object') {
@@ -1958,9 +2391,10 @@
               if (typeof v === 'string' && v) await saveImageAsset(k, v);
             }
           }
+          const restoredBoxed = restoredNotes.filter((n) => n.saved).length;
           closeDkModal();
-          renderDesk();
-          app.showToast(`已還原 ${parsed.notes.length} 張紙條`);
+          refreshVisibleViews();
+          app.showToast(`已還原 ${restoredNotes.length} 張紙條（含收藏小盒 ${restoredBoxed} 張）`);
         } catch (err) {
           app.showToast(`匯入失敗：${err.message}`);
         } finally {
@@ -1994,7 +2428,9 @@
     if (changed) saveNotes(list);
 
     isDeskOpen = false;
+    isBoxOpen = false;
     closeDkModal();
+    dkBoxOverlay.classList.remove('open');
     dkOverlay.classList.remove('open');
   }
 
@@ -2013,8 +2449,12 @@
   window.CabinDesk = {
     open: openDesk,
     close: closeDesk,
+    openKeepsakeBox,
+    closeKeepsakeBox,
     isOpen: () => isDeskOpen,
     getNotes,
+    getDeskNotes,
+    getBoxedNotes,
     getThreadNotes,
     getThreadContext,
     getItems,
