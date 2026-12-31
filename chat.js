@@ -498,6 +498,20 @@
       color: #ffb2a6;
     }
 
+    .ch-regen-btn {
+      background: transparent;
+      border: none;
+      color: rgba(229, 169, 103, 0.85);
+      font-size: 10px;
+      font-family: inherit;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    .ch-regen-btn:hover {
+      color: #ffe3b8;
+    }
+
     .ch-typing {
       align-self: flex-start;
       padding: 9px 14px;
@@ -740,6 +754,7 @@
   let currentParams = {};
   let renderSeq = 0;
   let unreadCount = Number(localStorage.getItem(KEYS.unread) || 0) || 0;
+  let lastTypingAt = 0;
 
   let ui = {
     selectMode: false,
@@ -1075,17 +1090,13 @@
     const recentHistory = getHistory().slice(-14);
 
     if (window.CabinYanyu && typeof window.CabinYanyu.replyToInPersonChat === 'function') {
-      try {
-        const reply = await window.CabinYanyu.replyToInPersonChat({
-          text: userText,
-          imageDataUrl,
-          history: recentHistory,
-          sceneContext: ctx
-        });
-        if (reply) return String(reply).trim();
-      } catch (err) {
-        console.warn('CabinYanyu.replyToInPersonChat 失敗：', err);
-      }
+      const reply = await window.CabinYanyu.replyToInPersonChat({
+        text: userText,
+        imageDataUrl,
+        history: recentHistory,
+        sceneContext: ctx
+      });
+      return reply ? String(reply).trim() : '';
     }
 
     const cfg = app.getApiConfig ? app.getApiConfig() : {};
@@ -1331,11 +1342,20 @@
         if (renderSeq !== currentSeq) return;
       }
 
+      const canRegen = !ui.selectMode
+        && !ui.sending
+        && i === list.length - 1
+        && item.sender === 'yanyu'
+        && item.id !== 'ch_welcome'
+        && i > 0
+        && list[i - 1]?.sender === 'me';
+
       entry.innerHTML = `
         ${photoSrc ? `<img class="ch-photo" src="${photoSrc}" alt="分享的照片" loading="lazy" decoding="async" />` : ''}
         ${item.text ? `<div class="ch-card">${formatStoryHtml(item.text)}</div>` : ''}
         <div class="ch-meta">
           <span>#${i + 1} · ${formatTimeHM(item.time)}${item.scene ? ` · ${escapeHtml(item.scene)}` : ''}</span>
+          ${canRegen ? `<button class="ch-regen-btn" type="button" data-regen-ch="${item.id}">重跑</button>` : ''}
           ${!ui.selectMode ? `<button class="ch-del-btn" type="button" data-del-ch="${item.id}">刪除</button>` : ''}
         </div>
       `;
@@ -1422,6 +1442,55 @@
       });
     });
 
+    scrollArea.querySelectorAll('[data-regen-ch]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if (ui.sending) return;
+        const id = btn.dataset.regenCh;
+        const cur = getHistory();
+        const idx = cur.length - 1;
+        if (idx < 1 || cur[idx].id !== id || cur[idx].sender !== 'yanyu') return;
+
+        const prevMe = cur[idx - 1];
+        if (!prevMe || prevMe.sender !== 'me') return;
+
+        const backup = cur.pop();
+        saveHistory(cur);
+
+        const prevImgUrl = prevMe.imageKey ? await getImageAsset(prevMe.imageKey) : '';
+        const latestCtx = getSceneContext(currentParams);
+        ui.sending = true;
+        await renderChat(true);
+
+        let renderedByReceive = false;
+        try {
+          const reply = await requestYanyuInPersonReply(prevMe.text || '', prevImgUrl, latestCtx);
+          ui.sending = false;
+          if (reply) {
+            renderedByReceive = isChatOpen;
+            receiveYanyuSpeech({
+              text: reply,
+              scene: backup.scene || latestCtx.sceneLabel,
+              markUnread: true
+            });
+          } else {
+            const restore = getHistory();
+            restore.push(backup);
+            saveHistory(restore);
+            app.showToast('重跑沒有取得新回覆，已保留原本這則');
+          }
+        } catch (err) {
+          const restore = getHistory();
+          restore.push(backup);
+          saveHistory(restore);
+          app.showToast(`重跑失敗（已保留原回覆）：${err.message}`);
+        } finally {
+          ui.sending = false;
+          if (isChatOpen && !renderedByReceive) renderChat(true);
+        }
+      });
+    });
+
     chShell.querySelector('#chRemovePendingImg')?.addEventListener('click', () => {
       ui.pendingImageDataUrl = '';
       renderChat(false);
@@ -1447,8 +1516,12 @@
       textInput.style.height = `${Math.min(118, textInput.scrollHeight)}px`;
     }
     textInput.addEventListener('input', () => {
+      lastTypingAt = Date.now();
       textInput.style.height = 'auto';
       textInput.style.height = `${Math.min(118, textInput.scrollHeight)}px`;
+    });
+    textInput.addEventListener('compositionstart', () => {
+      lastTypingAt = Date.now();
     });
 
     const handleSend = async () => {
@@ -1480,12 +1553,16 @@
       app.emit('chat:user_spoke', { entry: myEntry, sceneContext: latestCtx });
 
       textInput.value = '';
+      lastTypingAt = 0;
       ui.sending = true;
       await renderChat(true);
 
+      let renderedByReceive = false;
       try {
         const reply = await requestYanyuInPersonReply(text, pendingUrl, latestCtx);
+        ui.sending = false;
         if (reply) {
+          renderedByReceive = isChatOpen;
           receiveYanyuSpeech({
             text: reply,
             scene: latestCtx.sceneLabel,
@@ -1496,7 +1573,7 @@
         app.showToast(`回覆失敗：${err.message}`);
       } finally {
         ui.sending = false;
-        if (isChatOpen) renderChat(true);
+        if (isChatOpen && !renderedByReceive) renderChat(true);
       }
     };
 
@@ -1526,6 +1603,7 @@
 
   function closeChat() {
     isChatOpen = false;
+    lastTypingAt = 0;
     document.body.classList.remove('chat-open');
     renderSeq++;
     ui.selectMode = false;
@@ -1582,10 +1660,19 @@
   app.on('reading:start', syncChatUnreadBadges);
   app.on('date:start', syncChatUnreadBadges);
 
+  function isUserTyping() {
+    if (!isChatOpen) return false;
+    if (ui.sending || ui.pendingImageDataUrl) return true;
+    const inp = chShell.querySelector('#chTextInput');
+    if (inp && String(inp.value || '').trim().length > 0) return true;
+    return (Date.now() - lastTypingAt) < 15000;
+  }
+
   window.CabinChat = {
     open: openChat,
     close: closeChat,
     isOpen: () => isChatOpen,
+    isUserTyping,
     getSceneContext: () => getSceneContext(currentParams),
     isInPersonAvailable: () => getSceneContext(currentParams).together,
     getHistory: (limit = 20) => getHistory().slice(-limit),
