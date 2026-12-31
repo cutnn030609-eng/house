@@ -245,6 +245,10 @@
     if (window.CabinBedroom?.isOpen?.() || activeMod === 'bedroom' || /房間/.test(jLoc) || jMode === 'sleeping') {
       return { spaceId: 'bedroom', mode: jMode, label: '房間', activity: jMode === 'sleeping' ? '睡覺中' : '' };
     }
+
+    if (window.CabinKitchen?.isOpen?.() || activeMod === 'kitchen' || /廚房/.test(jLoc)) {
+   return { spaceId: 'kitchen', mode: jMode, label: '廚房', activity: '' };
+ }
     if (activeMod === 'desk' || /書桌/.test(jLoc)) {
       return { spaceId: 'desk', mode: jMode, label: '書桌', activity: '' };
     }
