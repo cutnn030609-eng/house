@@ -30,7 +30,7 @@
       desc: '一樓右側主要活動空間，靠左隔間牆是大書櫃與通往房間的木門，靠右牆是黑色鑄鐵火爐與沙發，前方落地窗與大門連著玄關前廊與花園涼亭。',
       connections: ['房間（往左進門）', '廚房（客廳後方）', '花園涼亭與玄關（推開前方落地窗或大門）', '沙發閱讀區'],
       pin: { x: 69, y: 57 },
-      hotspot: { left: 44, top: 47, width: 50, height: 19, label: '客廳' }
+      hotspot: { left: 44, top: 50, width: 50, height: 16, label: '客廳' }
     },
     reading: {
       id: 'reading',
@@ -59,18 +59,18 @@
       hotspot: null
     },
     kitchen: {
-      id: 'kitchen',
-      name: '廚房',
-      shortName: '廚房',
-      floor: '1F 右後（半開放式）',
-      locationText: '小木屋 · 廚房',
-      moduleName: null,
-      furniture: ['L型木流理台', '小中島吧台與高腳椅', '薄荷綠復古小冰箱', '爐灶', '茶壺與茶罐'],
-      desc: '緊鄰客廳後方的半開放式小廚房，泡茶、倒水、煮湯或準備簡單餐點的地方，一轉身就能把熱茶遞到客廳。',
-      connections: ['客廳'],
-      pin: { x: 61, y: 47 },
-      hotspot: null
-    },
+   id: 'kitchen',
+   name: '廚房',
+   shortName: '廚房',
+   floor: '1F 右後（半開放式）',
+   locationText: '小木屋 · 廚房',
+   moduleName: 'kitchen',
+   furniture: ['原木L型流理台與白瓷水槽', '中島吧台與高腳木凳', '奶油白復古 SMEG 冰箱與門上便條', '爐灶與銅壺湯鍋', '壁掛層板與玻璃密封罐'],
+   desc: '緊鄰客廳後方的半開放式原木小廚房，靠右是奶油白復古 SMEG 冰箱（門上貼著口味便條），中間是爐灶、吊鍋與中島吧台，用來做飯、放外帶餐食、泡茶與囤食材。',
+   connections: ['客廳'],
+   pin: { x: 61, y: 47 },
+   hotspot: { left: 48, top: 40, width: 30, height: 10, label: '廚房' }
+ },
     bedroom: {
       id: 'bedroom',
       name: '房間',
