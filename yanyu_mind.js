@@ -449,7 +449,16 @@
 
       const outings = [];
       const usedWhere = new Set();
+      let groceryAssigned = false;
       const pickItem = () => {
+        if (needRestock && !groceryAssigned) {
+          groceryAssigned = true;
+          return {
+            where: '鎮上生鮮超市',
+            activity: '去超市把冰箱快用完的食材補齊，順便看看有沒有想帶回來的水果點心。',
+            isGrocery: true
+          };
+        }
         const avail = OUTING_POOL.filter((x) => !usedWhere.has(x.where));
         const item = pickOne(avail.length ? avail : OUTING_POOL);
         usedWhere.add(item.where);
