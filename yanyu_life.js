@@ -454,6 +454,30 @@
       if (fromBookstore) st.lastBookstoreDropYm = ym;
     }
 
+    function getMonthlyRecommendPlan(st, ym) {
+      const rec = st?.bookRecommendPlan;
+      if (rec && rec.ym === ym && Number.isFinite(Number(rec.day)) && Number.isFinite(Number(rec.min))) {
+        return rec;
+      }
+      const plan = {
+        ym,
+        day: randomInt(3, 22),            // 每月隨機 3～22 號之間
+        min: randomInt(10 * 60, 21 * 60)  // 當天 10:00～21:00 之間某個時段
+      };
+      st.bookRecommendPlan = plan;
+      saveBrainState();
+      return plan;
+    }
+
+    function isMonthlyRecommendDue(st, today) {
+      const ym = today.slice(0, 7);
+      const dayNum = Number(today.slice(8, 10)) || new Date().getDate();
+      const plan = getMonthlyRecommendPlan(st, ym);
+      if (dayNum > plan.day) return true;
+      if (dayNum < plan.day) return false;
+      return nowMinutes() >= plan.min;
+    }
+
     async function callBookSearchAI({ systemPrompt, messages, temperature = 0.9 }) {
       if (typeof app?.callAI === 'function') {
         return await app.callAI({
@@ -731,6 +755,7 @@
 
       if (!force) {
         if (st.lastBookRecommendYm === ym || remainingQuota <= 0) return [];
+        if (!isMonthlyRecommendDue(st, today)) return [];
         if (Date.now() < (st.bookRecommendRetryAt || 0)) return [];
         if (yMode !== 'home' || !settledAtHome() || isOnDateNow() || isInCompanionActivityNow()) return [];
         if (isQuietHourNow() || isNearSleepWindow() || nowMinutes() < DAILY_START_MIN) return [];
@@ -981,9 +1006,10 @@
       if (st.readingBook && now >= st.readingBook.finishAt) {
         opts.push({ id: 'write_book_review', desc: `替讀完的《${st.readingBook.title}》寫讀後感` });
       }
-      const ym = formatDateYMD().slice(0, 7);
+      const today = formatDateYMD();
+      const ym = today.slice(0, 7);
       const remain = Math.max(0, MONTHLY_TOTAL_BOOK_LIMIT - getMonthlyAddedCount(st, ym));
-      if (window.CabinBookshelf?.addYanyuBook && st.lastBookRecommendYm !== ym && remain > 0) {
+      if (window.CabinBookshelf?.addYanyuBook && st.lastBookRecommendYm !== ym && remain > 0 && isMonthlyRecommendDue(st, today)) {
         opts.push({
           id: 'recommend_book',
           desc: remain === 1 ? '挑 1 本這個月的推薦書放上書櫃並夾紙條' : '挑 1～2 本這個月的推薦書放上書櫃並夾紙條'
