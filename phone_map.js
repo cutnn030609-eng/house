@@ -342,11 +342,11 @@
     if (
       /(?:晚點|晚一點|晚些|等一下|等一會|等會|待會|等等|過一下|過一會|稍後|之後|明天|下次|改天)(?:兒)?(?:再|才)?(?:去|上|回|進|玩|看|睡|躺|讀)/.test(t) ||
       /(?:完|結束|好|一下|一會兒|一會|點點)(?:了|後|之後)?(?:再|才)(?:去|上|回|進|玩|看|睡|躺|讀)/.test(t) ||
-      /(?:再|才)(?:去|上|回|進)(?:房間|臥室|睡覺|睡|躺|客廳|花園|涼亭|閣樓|樓上|二樓|影音室|閱讀區)/.test(t)
+      /(?:再|才)(?:去|上|回|進)(?:房間|臥室|睡覺|睡|躺|客廳|廚房|花園|涼亭|閣樓|樓上|二樓|影音室|閱讀區)/.test(t)
     ) {
       return null;
     }
-    if (/(?:你先|你自己|你要不要先)(?:去|回|進|上)(?:睡|躺|房間|臥室|客廳|花園|閣樓)/.test(t) && !/(?:陪我|一起|我們|帶我)/.test(t)) {
+    if (/(?:你先|你自己|你要不要先)(?:去|回|進|上)(?:睡|躺|房間|臥室|客廳|廚房|花園|閣樓)/.test(t) && !/(?:陪我|一起|我們|帶我)/.test(t)) {
       return null;
     }
     if (/(?:剛才|剛剛|之前|以前|昨天|昨晚|上次|平常)(?:是不是)?(?:在|去|回|進|上)/.test(t) && !/(?:現在|走吧|這就|陪我|一起)/.test(t)) {
@@ -864,7 +864,7 @@
   function escapeSafe(str) {
     return window.CabinPhone?.escapeHtml
       ? window.CabinPhone.escapeHtml(str)
-      : String(str ?? '').replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>');
+      : String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 
   function renderPinHtml(who, pos, avatarUrl, offsetClass, showOutsidePill) {
@@ -933,7 +933,7 @@
       const sid = btn.dataset.space;
       const isHere =
         sid === jPos.spaceId ||
-        (sid === 'living' && ['reading', 'desk', ].includes(jPos.spaceId)) ||
+        (sid === 'living' && ['reading', 'desk'].includes(jPos.spaceId)) ||
         (sid === 'bedroom' && jPos.spaceId === 'bathroom');
       btn.classList.toggle('is-here', isHere);
     });
