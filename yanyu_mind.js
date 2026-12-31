@@ -28,6 +28,7 @@
       addOpenLoop,
       resolveOpenLoop,
       getOpenLoopLines,
+      queueChatHint,
       getLifeLogLines,
       getActiveCompanion,
       setActiveCompanion,
@@ -54,6 +55,9 @@
       isInCompanionActivityNow,
       isGardenNappingNow,
       isActivelyChattingInPerson,
+      isUserTypingNow,
+      isReplyingNow,
+      isUserBusyChatting,
       settledAtHome,
       clearPendingDeskMoments,
       hasTriggeredToday,
@@ -93,6 +97,19 @@
     function setSleeping({ activity = '在房間裡休息睡覺。', reason = '回房間睡覺了', thoughtText = '', ts = Date.now() } = {}) {
       const brainState = getState();
       const roll = Math.random();
+      const firstSleepTonight = brainState.sleepNoteAnchor !== brainState.sleepAnchor;
+      const sleepDate = new Date(ts);
+      const sleptMin = sleepDate.getHours() * 60 + sleepDate.getMinutes();
+
+      if (firstSleepTonight && sleptMin >= 2 * 60 + 30 && sleptMin < 11 * 60) {
+        const cap = new Date(ts);
+        cap.setHours(14, 0, 0, 0);
+        const desired = ts + randomInt(330, 420) * 60000; // 至少補眠 5.5～7 小時，最晚到 14:00
+        brainState.sleepInUntil = Math.min(desired, Math.max(cap.getTime(), ts + 210 * 60000));
+      } else if (firstSleepTonight) {
+        brainState.sleepInUntil = 0;
+      }
+
       brainState.sleepDepth = roll < 0.3 ? 'light' : (roll < 0.75 ? 'medium' : 'deep');
       brainState.sleptAt = ts;
       brainState.sleepNoteAnchor = brainState.sleepAnchor; // 本晚已入睡過，被吵醒再睡回去不重留紙條
@@ -119,6 +136,7 @@
 
       brainState.sleepDepth = '';
       brainState.sleptAt = 0;
+      brainState.sleepInUntil = 0;
       brainState.sleepPromptedAt = 0;
       brainState.lastWokeAt = actualAt;
       brainState.nextWanderAt = now + randomInt(60, 110) * 60000;
@@ -131,7 +149,12 @@
       }
       brainState.thought = '醒過來了。';
       pushTimeline(reason, '起床', displayAt, { save: false });
-      pushThoughtLog(reason === '自然醒來' ? '醒過來了，準備開始今天的事。' : `因為${reason}醒了過來。`, 'wake_up', '', displayAt, { save: false });
+      pushThoughtLog(
+        reason === '自然醒來'
+          ? '醒過來了，準備開始今天的事。'
+          : (reason.includes('補了會兒眠') ? '昨晚睡得晚，多補了會兒眠才醒。' : `因為${reason}醒了過來。`),
+        'wake_up', '', displayAt, { save: false }
+      );
       logLife('你醒來了', displayAt, { save: false });
       saveBrainState();
       app.setYanyuPresence({
@@ -186,22 +209,19 @@
 
       const jMode = getP().jichu?.mode || 'home';
       const jichuAlreadySleeping = jMode === 'sleeping' || gardenNapping;
-      const chattingNow = !jichuAlreadySleeping && isActivelyChattingInPerson();
+      const busyChat = !jichuAlreadySleeping && isUserBusyChatting({ windowMin: 12 });
 
-      if (chattingNow) {
-        if (canUseOnlineAI()) {
-          const asked = await deliverToJichu('chat', {
-            thought: d.thought || '',
-            situation: forced
-              ? '夜已經很深了，你感覺有些倦意；你們此刻正在屋裡聊天，自然跟她提起有點累了，留空間看她想一起去睡，還是希望你再陪她熬一會兒。'
-              : '時間晚了、差不多快到你平常睡覺的時候，你感覺有些累了；你們此刻正在屋裡聊天，自然跟她提起這件事，看她要不要一起去睡或希望你陪她熬夜。',
-            logNote: '跟正在聊天的她說了句有點累了，看她要不要一起熬夜或去睡。'
-          });
-          if (asked) {
-            brainState.sleepPromptedAt = Date.now();
-            saveBrainState();
-          }
-        }
+      if (busyChat) {
+        queueChatHint({
+          type: 'sleep_tired',
+          channels: ['chat'],
+          ttlMin: 40,
+          text: forced
+            ? '夜已經很深了，你感覺有些倦意；這輪回應她原本的話題時，自然順口提一句有點累了，留空間看她想一起去睡，還是希望你再陪她熬一會兒。'
+            : '時間晚了、差不多快到你平常睡覺的時候，你感覺有些累了；這輪回應她原本的話題時，自然順口提一句，看她要不要一起去睡或希望你再陪她熬一會兒。'
+        });
+        brainState.sleepPromptedAt = Date.now();
+        saveBrainState();
         return false;
       }
 
@@ -694,6 +714,22 @@
 
         if (now >= o.startAt && now < o.endAt) {
           if (!o.departLogged && yMode === 'home') {
+            if (isUserBusyChatting({ windowMin: 12 })) {
+              const hintKey = `outing_hint_${o.id}`;
+              if (!hasTriggeredToday(hintKey)) {
+                const lowSummary = o.isGrocery ? (window.CabinKitchen?.getLowItemsSummary?.(4) || '') : '';
+                queueChatHint({
+                  type: 'outing_soon',
+                  key: hintKey,
+                  channels: ['chat'],
+                  ttlMin: 45,
+                  text: o.isGrocery
+                    ? `你待會兒原本打算出門去「${o.where}」補食材（冰箱${lowSummary ? `的${lowSummary}` : '有些東西'}快見底了）；不急著中斷現在的對話，這輪可順口提一句並問她有沒有想順便帶什麼回來。`
+                    : `你待會兒原本打算自己出門去「${o.where}」（${o.activity || '走走逛逛'}）；不急著中斷現在的對話，這輪可順口提一句等會兒想出去晃一趟。`
+                });
+              }
+              break;
+            }
             await enterAwayState({
               where: o.where,
               activity: o.activity,
@@ -756,24 +792,48 @@
       const dateDay = hasDateEventToday();
       if (yMode === 'together' || isOnDateNow()) return false;
 
-      // 1) 睡覺 → 自然醒來
+      // 1) 睡覺 → 自然醒來（含熬夜補眠邏輯）
       if (yMode === 'sleeping') {
         if (!brainState.sleptAt) { brainState.sleptAt = now; saveBrainState(); }
-        const morning = nowMin >= wake && nowMin < 17 * 60;
+        const normalWakeTs = todayAtMinutes(wake);
+        const sleepInTs = Number(brainState.sleepInUntil) || 0;
+        const dateEvMin = wakeInfo.dateEvent?.time ? parseHMToMinutes(wakeInfo.dateEvent.time) : null;
+        const dateWakeTs = dateEvMin !== null ? todayAtMinutes(Math.max(4 * 60, dateEvMin - 30)) : 0;
+
+        let targetWakeTs = Math.max(normalWakeTs, sleepInTs);
+        let wokeEarlyForDate = Boolean(wakeInfo.earlyForDate);
+        if (dateWakeTs > 0 && dateWakeTs < targetWakeTs && dateWakeTs > brainState.sleptAt) {
+          targetWakeTs = dateWakeTs;
+          wokeEarlyForDate = true;
+        }
+        const sleptIn = sleepInTs > normalWakeTs && !wokeEarlyForDate;
+        const inWakeWindow = nowMin >= wake && nowMin < 18 * 60 && now >= targetWakeTs;
         const stale = now - brainState.sleptAt > 14 * 3600000;
-        if ((morning || stale) && now > (brainState.manualHoldUntil || 0)) {
-          const expectedWakeTs = morning ? todayAtMinutes(wake) : now;
+
+        if ((inWakeWindow || stale) && now > (brainState.manualHoldUntil || 0)) {
+          const expectedWakeTs = inWakeWindow ? targetWakeTs : now;
           const spot = pickSlotSpot(currentSlot());
-          const wakeReason = (morning && wakeInfo.earlyForDate)
-            ? `記得今天有約會（${wakeInfo.dateEvent?.time || ''} ${wakeInfo.dateEvent?.title || ''}），提早醒來了`
-            : '自然醒來';
+          let wakeReason = '自然醒來';
+          let halfAwakeMin = null;
+          if (inWakeWindow && wokeEarlyForDate) {
+            wakeReason = `記得今天有約會（${wakeInfo.dateEvent?.time || ''} ${wakeInfo.dateEvent?.title || ''}），提早醒來了`;
+            if (sleepInTs > targetWakeTs) halfAwakeMin = [20, 35];
+          } else if (inWakeWindow && sleptIn) {
+            wakeReason = '昨晚陪霽初晚睡，多補了會兒眠才醒';
+          }
           setAwake({
             location: dateDay ? '小木屋 · 客廳' : spot.location,
-            activity: dateDay ? '醒過來了，準備好等今天一起出門約會。' : spot.activity,
+            activity: dateDay
+              ? '醒過來了，準備好等今天一起出門約會。'
+              : (sleptIn ? '昨晚睡得晚，剛補完眠慢慢醒過來。' : spot.activity),
             reason: wakeReason,
+            halfAwakeMin,
             wokeAt: expectedWakeTs,
             logAt: expectedWakeTs
           });
+          if (inWakeWindow && sleptIn) {
+            recordRecentFact('昨晚陪霽初晚睡，今天多補眠了一會兒剛醒來', { life: true, ts: expectedWakeTs });
+          }
         } else {
           return false;
         }
@@ -798,15 +858,15 @@
         await syncPlannedOutings();
       }
 
-      // 4) 深夜去睡
+      // 4) 深夜去睡（互動中或剛結束陪伴時改掛順口提示，不秒留紙條消失）
       const curMode = getP().yanyu?.mode || 'home';
       const gardenNapping = isGardenNappingNow();
       const companionBlocksSleep = isInCompanionActivityNow() && !gardenNapping;
       const inNightWindow = nowMin >= 20 * 60 || nowMin < wake;
       const stayingUp = brainState.stayUpUntil > now && (getP().jichu?.mode || 'home') !== 'sleeping';
       const forcedWindow = nowMin >= 20 * 60 || nowMin < 6 * 60;
-      const chattingNow = !gardenNapping && isActivelyChattingInPerson();
-      const sleepTriggerMin = (chattingNow || gardenNapping) ? bed : (bed + 60);
+      const busyChat = !gardenNapping && isUserBusyChatting({ windowMin: 12 });
+      const sleepTriggerMin = (busyChat || gardenNapping) ? bed : (bed + 60);
       const promptCooledDown = (now - (brainState.sleepPromptedAt || 0)) >= 25 * 60000;
 
       if (
@@ -817,12 +877,17 @@
         now >= (brainState.halfAwakeUntil || 0) &&
         now > (brainState.manualHoldUntil || 0)
       ) {
-        const wentSleep = await doGoSleep({}, { forced: !chattingNow });
+        const wentSleep = await doGoSleep({}, { forced: !busyChat });
         if (wentSleep) return true;
       }
 
-      // 5) 在家日常小事（餵水母、飯點備餐、挑書閱讀）
-      if (curMode === 'home' && settledAtHome() && !isOnDateNow() && !isInCompanionActivityNow() && now - (brainState.lastUserMessageAt || 0) > 3 * 60000) {
+      // 5) 在家日常小事（餵水母、飯點備餐、挑書閱讀——避開聊天與剛主動開口的空檔，避免瞬移）
+      if (
+        curMode === 'home' && settledAtHome() &&
+        !isOnDateNow() && !isInCompanionActivityNow() &&
+        !isUserBusyChatting({ windowMin: 12 }) &&
+        (now - (brainState.lastProactiveAt || 0) > 15 * 60000)
+      ) {
         try {
           if (window.CabinBedroom?.getJellyfishState?.()?.isHungry && now - (brainState.lastJellyfishAutoAt || 0) > 20 * 60000) {
             brainState.lastJellyfishAutoAt = now;
@@ -1033,7 +1098,20 @@
         const sceneCtx = window.CabinChat.getSceneContext ? window.CabinChat.getSceneContext() : { sceneLabel: '客廳' };
         window.CabinChat.receiveYanyuSpeech({ text, scene: sceneCtx.sceneLabel, markUnread: true });
         brainState.lastProactiveAt = now;
+        brainState.activityAt = now;
+        brainState.nextWanderAt = now + randomInt(45, 90) * 60000;
         brainState.thought = thought || logNote || '剛主動和霽初說了幾句話。';
+        if (curYMode === 'home' && !isOnDateNow()) {
+          const labelPlace = String(sceneCtx.sceneLabel || '').split('·')[0].trim();
+          const targetLoc = resolvePlaceLocation(labelPlace)
+            || (sceneCtx.sceneKey && window.CabinMap?.getLocationText ? window.CabinMap.getLocationText(sceneCtx.sceneKey) : '')
+            || getP().yanyu?.location
+            || '小木屋 · 客廳';
+          app.setYanyuPresence({
+            location: targetLoc,
+            activity: `剛主動走到${sceneCtx.sceneLabel || '客廳'}和霽初搭話。`
+          });
+        }
         pushTimeline(timelineText || '主動對霽初說了話', '對話', now, { save: false });
         pushThoughtLog(thought || logNote || '主動開口和霽初說了話。', 'say_chat', '', now, { save: false });
       } else if (channel === 'phone') {
@@ -1282,8 +1360,29 @@
 
       if (quietBlocked && !isUrgentWakeReply && !isImmediateEvent && !isDeskNote) return false;
 
-      const chattingJustNow = (now - (brainState.lastUserMessageAt || 0)) < 2 * 60000;
-      if (chattingJustNow && !isImmediateEvent && !isUrgentWakeReply && !isDeskNote) return false;
+      if (!isDeskNote && (isReplyingNow() || isUserTypingNow())) return false;
+
+      const busyChat = isUserBusyChatting({ windowMin: 12 });
+      if (busyChat && !isImmediateEvent && !isUrgentWakeReply && !isDeskNote) {
+        const ch = resolveChannel(target.channel, jMode, yMode);
+        if (ch === 'chat' || ch === 'phone') {
+          const alreadyQueued = (brainState.pendingChatHints || []).some(
+            (h) => h && (h.momentId === target.id || (target.key && h.key === target.key))
+          );
+          if (!alreadyQueued) {
+            queueChatHint({
+              type: target.type,
+              key: target.key || '',
+              cycleKey: target.cycleKey || '',
+              momentId: target.id,
+              channels: [ch],
+              ttlMin: 45,
+              text: target.situation
+            });
+          }
+        }
+        return false;
+      }
 
       const channel = resolveChannel(target.channel, jMode, yMode);
       if (!channel) {
@@ -1313,6 +1412,9 @@
 
       if (ok || skipped) {
         brainState.pendingMoments = (brainState.pendingMoments || []).filter((m) => m.id !== target.id);
+        brainState.pendingChatHints = (brainState.pendingChatHints || []).filter(
+          (h) => h && h.momentId !== target.id && (!target.key || h.key !== target.key)
+        );
         if (target.key) markTriggeredToday(target.key);
         if (ok && target.type === 'period_upcoming' && target.cycleKey) {
           brainState.lastPeriodRemindedCycle = target.cycleKey;
@@ -1616,7 +1718,7 @@
         const bedMin = Number(brainState.bedtimePref) || 1455;
         const nearSleepWindow = curMin >= 23 * 60 || curMin < 7 * 60 + 30 || curNight >= bedMin - 45;
 
-        if (yMode === 'home' && !isQuietHourNow() && !nearSleepWindow && now >= (brainState.nextDeskNoteAt || 0)) {
+        if (yMode === 'home' && !isQuietHourNow() && !nearSleepWindow && !isUserBusyChatting({ windowMin: 12 }) && now >= (brainState.nextDeskNoteAt || 0)) {
           const doneOutings = (Array.isArray(brainState.plannedOutings) ? brainState.plannedOutings : [])
             .filter((o) => o && o.returnLogged && !o.skipped && o.where);
           const lastOuting = doneOutings.length
@@ -1657,7 +1759,7 @@
         const intervalMin = clamp(Number(settings.thinkIntervalMin) || 180, 30, 720);
         const nextWait = intervalMin * 60000 * (0.85 + Math.random() * 0.5);
         const quiet = isQuietHourNow() && (idleMs > 30 * 60000);
-        const userActiveNow = (now - (brainState.lastUserMessageAt || 0)) < 15 * 60000;
+        const userActiveNow = isUserBusyChatting({ windowMin: 15 });
         const spokeRecently = (now - (brainState.lastProactiveAt || 0)) < 45 * 60000;
         const channel = resolveChannel('auto', jMode, yMode);
 
@@ -1827,7 +1929,10 @@
       }
 
       const wanderDue = now >= (brainState.nextWanderAt || 0);
-      const notBusy = (now - (brainState.activityAt || 0) > 35 * 60000) && (now - (brainState.lastInPersonChatAt || 0) > 20 * 60000);
+      const notBusy = (now - (brainState.activityAt || 0) > 35 * 60000)
+        && (now - (brainState.lastInPersonChatAt || 0) > 20 * 60000)
+        && (now - (brainState.lastProactiveAt || 0) > 25 * 60000)
+        && !isUserBusyChatting({ windowMin: 15 });
 
       if ((slotChanged || wanderDue) && notBusy) {
         const spot = pickSlotSpot(slot, p.yanyu?.location || '', p.yanyu?.activity || '');
