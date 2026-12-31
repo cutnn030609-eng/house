@@ -242,6 +242,14 @@
         }
       } catch {}
 
+      // 廚房狀態（檯面菜色、飲品、冰箱庫存、採買紀錄與口味忌口）
+      try {
+        const kLines = window.CabinKitchen?.getSnapshotLines?.({ focusMode, userText });
+        if (Array.isArray(kLines) && kLines.length) {
+          lines.push(...kLines);
+        }
+      } catch {}
+
       return lines;
     }
 
@@ -1156,6 +1164,44 @@
         }
       ].slice(-6);
       saveBrainState();
+    });
+
+    // 廚房事件
+    app.on('kitchen:ate', ({ name } = {}) => {
+      if (!name) return;
+      touchUserInteraction();
+      recordRecentFact(`霽初剛吃了廚房裡的「${name}」`, { life: true });
+    });
+
+    app.on('kitchen:meal_changed', ({ name, modeLabel } = {}) => {
+      if (!name) return;
+      touchUserInteraction();
+      const tag = modeLabel ? `（${modeLabel}）` : '';
+      recordRecentFact(`廚房檯面餐點更新成了「${name}」${tag}`, { life: false });
+    });
+
+    app.on('kitchen:brewed', ({ name } = {}) => {
+      if (!name) return;
+      touchUserInteraction();
+      recordRecentFact(`霽初剛在廚房中島泡了一杯「${name}」`, { life: false });
+    });
+
+    app.on('kitchen:taste_updated', ({ summary, value } = {}) => {
+      const desc = summary || (value ? `新增了「${value}」` : '');
+      if (!desc) return;
+      touchUserInteraction();
+      recordRecentFact(`霽初在冰箱門的口味便條上更新了：${desc}`, { life: true });
+    });
+
+    app.on('kitchen:restocked', ({ where, items, surprise } = {}) => {
+      if (where !== '手動補貨') return;
+      touchUserInteraction();
+      const parts = [];
+      if (Array.isArray(items) && items.length) parts.push(`補齊了${items.slice(0, 4).join('、')}`);
+      if (surprise) parts.push(`多放了「${surprise}」`);
+      if (parts.length) {
+        recordRecentFact(`霽初剛整理了廚房冰箱（${parts.join('，')}）`, { life: false });
+      }
     });
 
     /* =========================
