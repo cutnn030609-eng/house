@@ -442,7 +442,10 @@
       const roll = Math.random();
       const pZero = CONFIG.outingProb.zero;
       const pOne = pZero + CONFIG.outingProb.one;
-      const count = roll < pZero ? 0 : (roll < pOne ? 1 : 2);
+      const needRestock = Boolean(window.CabinKitchen?.isRestockNeeded?.());
+      const urgentRestock = Boolean(window.CabinKitchen?.isUrgentRestockNeeded?.());
+      let count = roll < pZero ? 0 : (roll < pOne ? 1 : 2);
+      if (count === 0 && (urgentRestock || (needRestock && Math.random() < 0.6))) count = 1;
 
       const outings = [];
       const usedWhere = new Set();
