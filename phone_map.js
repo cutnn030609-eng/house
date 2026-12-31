@@ -475,8 +475,10 @@
     }
 
     // 依目標開啟對應空間
-    if (target === 'living' || target === 'kitchen') {
-      // 回到客廳主畫面（closeModule 已重置 activeModuleName 與客廳位置）
+    if (target === 'living') {
+   // 回到客廳主畫面（closeModule 已重置 activeModuleName 與客廳位置）
+ } else if (target === 'kitchen') {
+   app.openModule('kitchen');
     } else if (target === 'desk') {
       app.openModule('desk');
     } else if (target === 'reading') {
