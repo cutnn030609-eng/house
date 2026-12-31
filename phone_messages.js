@@ -310,7 +310,7 @@
   const VISIBLE_STEP = 50; // 每次預設／分段載入的訊息則數，避免長列表卡頓或顯存不足
   let activeContainer = null;
   let renderSeq = 0;
-  let renderSeq = 0;
+  let lastTypingAt = 0;
 
   let ui = {
     selectMode: false,
