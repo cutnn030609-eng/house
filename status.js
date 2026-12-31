@@ -280,6 +280,12 @@
     const returnHint = y.mode === 'away' && st?.plannedReturnAt && st.plannedReturnAt > Date.now()
       ? `（預計 ${formatHM(st.plannedReturnAt)} 左右回小木屋）`
       : '';
+    const sleepHint = y.mode === 'sleeping' && st?.sleepInUntil && st.sleepInUntil > Date.now()
+      ? `（昨晚睡得晚，補眠到約 ${formatHM(st.sleepInUntil)}）`
+      : '';
+    const stayUpHint = y.mode === 'home' && st?.stayUpUntil && st.stayUpUntil > Date.now() && presence.jichu?.mode !== 'sleeping'
+      ? '（今晚陪妳晚睡中）'
+      : '';
     const fallbackHair = brain?.HAIRSTYLES?.[0] || '隨手束起的黑色中長髮';
 
     mount.innerHTML = `
