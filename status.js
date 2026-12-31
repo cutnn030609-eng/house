@@ -301,7 +301,7 @@
           </span>
         </div>
 
-        <div class="st-activity-text">${escapeHtml(y.activity || '安靜地待在小木屋裡。')}${escapeHtml(returnHint)}</div>
+        <div class="st-activity-text">${escapeHtml(y.activity || '安靜地待在小木屋裡。')}${escapeHtml(returnHint || sleepHint || stayUpHint)}</div>
 
         <div class="st-meta-grid">
           <div class="st-meta-box">
