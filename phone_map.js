@@ -933,7 +933,7 @@
       const sid = btn.dataset.space;
       const isHere =
         sid === jPos.spaceId ||
-        (sid === 'living' && ['reading', 'desk', 'kitchen'].includes(jPos.spaceId)) ||
+        (sid === 'living' && ['reading', 'desk', ].includes(jPos.spaceId)) ||
         (sid === 'bedroom' && jPos.spaceId === 'bathroom');
       btn.classList.toggle('is-here', isHere);
     });
