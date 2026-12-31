@@ -42,6 +42,8 @@
       isOnDateNow,
       isInCompanionActivityNow,
       isActivelyChattingInPerson,
+      isUserBusyChatting,
+      queueChatHint,
       settledAtHome,
       isQuietHourNow,
       formatDateYMD,
@@ -732,6 +734,7 @@
         if (Date.now() < (st.bookRecommendRetryAt || 0)) return [];
         if (yMode !== 'home' || !settledAtHome() || isOnDateNow() || isInCompanionActivityNow()) return [];
         if (isQuietHourNow() || isNearSleepWindow() || nowMinutes() < DAILY_START_MIN) return [];
+        if (isUserBusyChatting?.({ windowMin: 12 })) return [];
       }
 
       const maxToAdd = force ? Math.max(1, remainingQuota || 2) : remainingQuota;
@@ -811,12 +814,21 @@
           saveBrainState();
 
           const recSituation = `你剛在書櫃放上了 ${monthNum} 月想推薦給霽初的書：${titlesText}，也在書裡夾了推薦紙條。順口跟她提一聲，語氣輕鬆自然、不催她看。`;
-          if (jMode === 'home' && isActivelyChattingInPerson()) {
-            await deliverToJichu('chat', {
-              situation: recSituation,
-              timelineText: `跟霽初提了 ${monthNum} 月新放上書櫃的推薦書`,
-              logNote: `跟她說了聲在書櫃放了 ${monthNum} 月的推薦書。`
-            });
+          if (jMode === 'home' && (isActivelyChattingInPerson() || isUserBusyChatting?.({ windowMin: 12 }))) {
+            if (!force && typeof queueChatHint === 'function') {
+              queueChatHint({
+                type: 'recommend_book',
+                channels: ['chat'],
+                ttlMin: 60,
+                text: recSituation
+              });
+            } else {
+              await deliverToJichu('chat', {
+                situation: recSituation,
+                timelineText: `跟霽初提了 ${monthNum} 月新放上書櫃的推薦書`,
+                logNote: `跟她說了聲在書櫃放了 ${monthNum} 月的推薦書。`
+              });
+            }
           } else if (yMode === 'home' && !isOnDateNow()) {
             await deliverToJichu('desk', {
               situation: `${recSituation} 請寫一張簡短手寫便條紙留在書桌上。`,
