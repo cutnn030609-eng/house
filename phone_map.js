@@ -1108,7 +1108,7 @@
     const cfg = loadMapSettings();
     const bgSrc = mapBgDataUrl || MAP_ASSETS.defaultBgUrl;
 
-    const hotspotButtonsHtml = ['attic', 'living', 'bedroom', 'garden']
+    const hotspotButtonsHtml = ['attic', 'kitchen', 'living', 'bedroom', 'garden']
       .map((id) => {
         const s = HOUSE_SPACES[id];
         const h = s.hotspot;
