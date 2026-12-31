@@ -194,6 +194,21 @@
       color: #ff9c96;
     }
 
+    .msg-regen-btn {
+      background: transparent;
+      border: none;
+      color: var(--ph-accent, #e5a967);
+      opacity: 0.85;
+      font-size: 10px;
+      font-family: inherit;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    .msg-regen-btn:hover {
+      opacity: 1;
+    }
+
     .msg-typing {
       align-self: flex-start;
       padding: 8px 13px;
@@ -294,6 +309,7 @@
 
   const VISIBLE_STEP = 50; // 每次預設／分段載入的訊息則數，避免長列表卡頓或顯存不足
   let activeContainer = null;
+  let renderSeq = 0;
   let renderSeq = 0;
 
   let ui = {
@@ -882,11 +898,20 @@
         if (renderSeq !== currentSeq) return;
       }
 
+      const canRegen = !ui.selectMode
+        && !ui.sending
+        && i === list.length - 1
+        && m.sender === 'yanyu'
+        && m.id !== 'msg_init_welcome'
+        && i > 0
+        && list[i - 1]?.sender === 'me';
+
       row.innerHTML = `
         ${imgSrc ? `<img class="msg-img" src="${imgSrc}" alt="圖片訊息" loading="lazy" decoding="async" />` : ''}
         ${m.text ? `<div class="msg-bubble">${phone.escapeHtml(m.text)}</div>` : ''}
         <div class="msg-meta">
           <span>#${i + 1} · ${phone.formatTimeHM(m.time || Date.now())}</span>
+          ${canRegen ? `<button class="msg-regen-btn" type="button" data-regen-msg="${m.id}">重跑</button>` : ''}
           ${!ui.selectMode ? `<button class="msg-del-btn" type="button" data-del-msg="${m.id}">刪除</button>` : ''}
         </div>
       `;
@@ -969,6 +994,51 @@
       });
     });
 
+    listEl.querySelectorAll('[data-regen-msg]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if (ui.sending) return;
+        const id = btn.dataset.regenMsg;
+        const current = getMessages();
+        const idx = current.length - 1;
+        if (idx < 1 || current[idx].id !== id || current[idx].sender !== 'yanyu') return;
+
+        const prevMe = current[idx - 1];
+        if (!prevMe || prevMe.sender !== 'me') return;
+
+        const backup = current.pop();
+        saveMessages(current);
+
+        ui.sending = true;
+        await renderMessagesApp(container, true);
+
+        let renderedByReceive = false;
+        try {
+          const replyText = await requestYanyuReply(prevMe.text || '', Boolean(prevMe.imageKey));
+          ui.sending = false;
+          if (replyText) {
+            renderedByReceive = phone.isOpen() && phone.getActiveApp() === 'messages' && Boolean(activeContainer);
+            receiveYanyuMessage({ text: replyText, markUnread: true });
+          } else {
+            const restore = getMessages();
+            restore.push(backup);
+            saveMessages(restore);
+            app.showToast('重跑沒有取得新回覆，已保留原本這則');
+          }
+        } catch (err) {
+          const restore = getMessages();
+          restore.push(backup);
+          saveMessages(restore);
+          app.showToast(`重跑失敗（已保留原回覆）：${err.message}`);
+        } finally {
+          ui.sending = false;
+          if (phone.isOpen() && phone.getActiveApp() === 'messages' && activeContainer && !renderedByReceive) {
+            renderMessagesApp(activeContainer, true);
+          }
+        }
+      });
+    });
+
     container.querySelector('#msgCancelImgBtn')?.addEventListener('click', () => {
       ui.pendingImageDataUrl = '';
       renderMessagesApp(container, false);
@@ -991,6 +1061,13 @@
     if (savedDraft && !ui.sending) {
       textInput.value = savedDraft;
     }
+
+    textInput.addEventListener('input', () => {
+      lastTypingAt = Date.now();
+    });
+    textInput.addEventListener('compositionstart', () => {
+      lastTypingAt = Date.now();
+    });
 
     const handleSend = async () => {
       if (ui.sending) return;
@@ -1019,6 +1096,7 @@
       app.emit('phone:message_sent', myMsg);
 
       textInput.value = '';
+      lastTypingAt = 0;
       ui.sending = true;
       await renderMessagesApp(container, true);
 
@@ -1082,6 +1160,13 @@
      10. 註冊進手機外殼與共用接口
      ========================= */
   phone.receiveYanyuMessage = receiveYanyuMessage;
+  phone.isUserTyping = () => {
+    if (!phone.isOpen() || phone.getActiveApp() !== 'messages' || !activeContainer) return false;
+    if (ui.sending || ui.pendingImageDataUrl) return true;
+    const inp = activeContainer.querySelector('#msgTextInput');
+    if (inp && String(inp.value || '').trim().length > 0) return true;
+    return (Date.now() - lastTypingAt) < 15000;
+  };
   phone.getRecentMessages = (limit = 6) => getMessages().slice(-limit);
   phone.openImportantEvents = () => {
     if (!phone.isOpen()) phone.open('messages');
@@ -1099,6 +1184,7 @@
     },
     onClose() {
       renderSeq++;
+      lastTypingAt = 0;
       ui.selectMode = false;
       ui.rangeStart = null;
       ui.rangeEnd = null;
