@@ -1200,10 +1200,10 @@
     let moveTarget = '';
     let stateTarget = '';
 
-    const moveMatch = text.match(/\[MOVE:(客廳|房間|花園|影音室|閣樓|閱讀區)\]/);
+    const moveMatch = text.match(/\[MOVE:(客廳|廚房|房間|花園|影音室|閣樓|閱讀區)\]/);
     if (moveMatch) {
       moveTarget = moveMatch[1];
-      text = text.replace(/\s*\[MOVE:(客廳|房間|花園|影音室|閣樓|閱讀區)\]\s*/g, '').trim();
+      text = text.replace(/\s*\[MOVE:(客廳|廚房|房間|花園|影音室|閣樓|閱讀區)\]\s*/g, '').trim();
     }
 
     const stateMatch = text.match(/\[STATE:(SLEEP|WAKE)\]/);
