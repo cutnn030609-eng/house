@@ -496,8 +496,9 @@
       st.wakePref = r.wakePref;
     }
     if (!st.triggeredToday || typeof st.triggeredToday !== 'object') st.triggeredToday = {};
-    ['pendingMoments', 'recentEvents', 'lifeLog', 'pendingReplies', 'pendingBookReplies', 'thoughtLog', 'openings', 'timeline', 'recentHairstyles', 'plannedOutings', 'openLoops']
+    ['pendingMoments', 'pendingChatHints', 'recentEvents', 'lifeLog', 'pendingReplies', 'pendingBookReplies', 'thoughtLog', 'openings', 'timeline', 'recentHairstyles', 'plannedOutings', 'openLoops']
       .forEach((k) => { if (!Array.isArray(st[k])) st[k] = []; });
+
     return st;
   }
 
@@ -553,6 +554,7 @@
         outingsToday: 0,
         sleepDepth: '',
         sleptAt: 0,
+        sleepInUntil: 0,
         lastWokeAt: 0,
         halfAwakeUntil: 0,
         wokenByCallAt: 0,
@@ -566,6 +568,7 @@
         pendingUnreadPhoneMsg: '',
         pendingMissedVideoCall: '',
         pendingMoments: [],
+        pendingChatHints: [],
         recentEvents: [],
         lifeLog: [],
         pendingReplies: [],
@@ -605,7 +608,8 @@
   let booksModule = null;
   let spacesModule = null;
   let activeCompanion = null; // { space: 'reading'|'garden_reading'|'garden_nap'|'attic', activity, location, startedAt }
-
+  let activeReplyCount = 0;
+  
   function saveSettings() {
     saveJSON(SETTINGS_KEY, settings);
     app.emit('yanyu:settings_change', { ...settings });
@@ -756,6 +760,70 @@
     return pruneOpenLoops({ save: false }).map((it) => `- ${it.text}（${fmtWhen(it.createdAt)}記下）`);
   }
 
+  /* --- 對話中順口帶入的提醒佇列（不插嘴，等下一輪回覆自然融進去） --- */
+  function pruneChatHints({ save = false } = {}) {
+    const now = Date.now();
+    const raw = Array.isArray(brainState.pendingChatHints) ? brainState.pendingChatHints : [];
+    const next = raw.filter((h) => h && h.text && (h.expiresAt || 0) > now).slice(-4);
+    if (next.length !== raw.length) {
+      brainState.pendingChatHints = next;
+      if (save) saveBrainState();
+    }
+    return next;
+  }
+
+  function queueChatHint({ type = 'general', key = '', cycleKey = '', momentId = '', channels = ['chat'], text = '', ttlMin = 45, save = true } = {}) {
+    const clean = String(text || '').trim();
+    if (!clean) return false;
+    const now = Date.now();
+    const list = pruneChatHints({ save: false });
+    const filtered = list.filter((h) => {
+      if (key && h.key === key) return false;
+      if (momentId && h.momentId === momentId) return false;
+      if (['sleep_tired', 'outing_soon'].includes(type) && h.type === type) return false;
+      return true;
+    });
+    filtered.push({
+      id: `ch_${now}_${Math.random().toString(36).slice(2, 5)}`,
+      type,
+      key: String(key || ''),
+      cycleKey: String(cycleKey || ''),
+      momentId: String(momentId || ''),
+      channels: Array.isArray(channels) && channels.length ? channels : ['chat'],
+      text: clean,
+      createdAt: now,
+      expiresAt: now + clamp(Number(ttlMin) || 45, 5, 180) * 60000
+    });
+    brainState.pendingChatHints = filtered.slice(-4);
+    if (save) saveBrainState();
+    return true;
+  }
+
+  function getPendingChatHints(channel = 'chat') {
+    const list = pruneChatHints({ save: false });
+    return list.filter((h) => !Array.isArray(h.channels) || h.channels.includes(channel));
+  }
+
+  function consumeChatHints(hints = []) {
+    if (!Array.isArray(hints) || !hints.length) return;
+    const now = Date.now();
+    const usedIds = new Set(hints.map((h) => h && h.id).filter(Boolean));
+    const usedMomentIds = new Set(hints.map((h) => h && h.momentId).filter(Boolean));
+    brainState.pendingChatHints = (Array.isArray(brainState.pendingChatHints) ? brainState.pendingChatHints : [])
+      .filter((h) => h && !usedIds.has(h.id));
+    if (usedMomentIds.size && Array.isArray(brainState.pendingMoments)) {
+      brainState.pendingMoments = brainState.pendingMoments.filter((m) => m && !usedMomentIds.has(m.id));
+    }
+    applyRollovers(brainState);
+    hints.forEach((h) => {
+      if (!h) return;
+      if (h.key) brainState.triggeredToday[h.key] = now;
+      if (h.type === 'period_upcoming' && h.cycleKey) brainState.lastPeriodRemindedCycle = h.cycleKey;
+      if (h.type === 'sleep_tired') brainState.sleepPromptedAt = now;
+    });
+    saveBrainState();
+  }
+
   function getEffectiveHairstyle() {
     const p = getP();
     const yMode = p.yanyu?.mode || 'home';
@@ -901,6 +969,33 @@
     const p = getP();
     if ((p.jichu?.mode || 'home') !== 'home' || isOnDateNow()) return false;
     return (Date.now() - (brainState.lastInPersonChatAt || 0)) < 12 * 60000;
+  }
+
+  function isUserTypingNow() {
+    try {
+      return Boolean(window.CabinChat?.isUserTyping?.() || window.CabinPhone?.isUserTyping?.());
+    } catch {
+      return false;
+    }
+  }
+
+  function isReplyingNow() {
+    return activeReplyCount > 0;
+  }
+
+  function isUserBusyChatting({ windowMin = 12 } = {}) {
+    const now = Date.now();
+    if (isReplyingNow() || isUserTypingNow()) return true;
+    const jMode = getP().jichu?.mode || 'home';
+    if (jMode === 'sleeping') return false;
+    if (now < (brainState.activityLockUntil || 0)) return true;
+    if (jMode === 'home' && !isOnDateNow() && (now - (brainState.lastInPersonChatAt || 0)) < windowMin * 60000) {
+      return true;
+    }
+    if ((now - (brainState.lastUserMessageAt || 0)) < Math.min(windowMin, 8) * 60000) {
+      return true;
+    }
+    return false;
   }
 
   function settledAtHome() {
@@ -1514,11 +1609,16 @@
     const wantsStayUp = !negated && /熬夜|通宵|晚睡|晚點睡|晚一點睡|還不想睡|不想睡|今天不睡|今晚不睡|睡不著/.test(t);
     const wantsSleep = /去睡|要睡了|我睡了|先睡了|睡覺了|睡吧|晚安|好睏|想睡了/.test(t);
     if (wantsStayUp) {
-      const d = new Date();
-      d.setHours(5, 0, 0, 0);
-      if (d.getTime() <= now) d.setDate(d.getDate() + 1);
+      const d = new Date(now);
+      if (d.getHours() < 9) {
+        d.setHours(9, 0, 0, 0);
+      } else {
+        d.setDate(d.getDate() + 1);
+        d.setHours(9, 0, 0, 0);
+      }
+      const nextUntil = Math.max(d.getTime(), now + 3 * 3600000);
       const wasOn = brainState.stayUpUntil > now;
-      brainState.stayUpUntil = d.getTime();
+      brainState.stayUpUntil = nextUntil;
       if (!wasOn) logLife('霽初說今晚想晚點睡、要熬夜，希望你陪她');
       else saveBrainState();
     } else if (wantsSleep && brainState.stayUpUntil > now) {
@@ -1538,8 +1638,10 @@
 
     if (yMode === 'sleeping') {
       const depth = ({ light: '很淺', medium: '普通', deep: '很沉' })[brainState.sleepDepth] || '普通';
-      lines.push(`你從 ${formatTimeHM(brainState.sleptAt || now)} 睡下，睡得${depth}。`);
+      const sleepInPart = brainState.sleepInUntil > now ? `，昨晚睡得晚打算補眠到 ${formatTimeHM(brainState.sleepInUntil)} 左右` : '';
+      lines.push(`你從 ${formatTimeHM(brainState.sleptAt || now)} 睡下，睡得${depth}${sleepInPart}。`);
     }
+
     if (yMode === 'away') {
       lines.push(`你人在「${brainState.awayDest || '外面'}」，${formatTimeHM(brainState.awaySinceAt || now)} 出的門${brainState.plannedReturnAt ? `，打算 ${formatTimeHM(brainState.plannedReturnAt)} 左右回來` : ''}。`);
     }
@@ -1661,6 +1763,12 @@
     if (openLoopLines.length) {
       lines.push(`\n【你心裡目前惦記著的事（自然留意即可，不必刻意逐條追問；聊完或過時就放下）】\n${openLoopLines.join('\n')}`);
     }
+
+    const chatHints = Array.isArray(opts?.chatHints) ? opts.chatHints : [];
+    if (isConversational && chatHints.length) {
+      lines.push(`\n【這輪回覆可順口一提的事（請先完整回應她剛才的話，再挑最合適的自然融入收尾，不要生硬插播或條列）】\n${chatHints.map((h) => `- ${h.text}`).join('\n')}`);
+    }
+
 
     if (brainState.missedSleepNotice?.text && brainState.missedSleepNotice.expiresAt > now) {
       lines.push(`\n【重要即時察覺：睡眠與行程時間差】\n${brainState.missedSleepNotice.text}`);
@@ -2189,217 +2297,236 @@
      9. 核心對話回應（當面聊天、手機訊息、視訊接聽、事件摘要）
      ========================= */
   async function replyToInPersonChat({ text = '', imageDataUrl = '', sceneContext = null } = {}) {
-    const isVideo = String(sceneContext?.sceneLabel || '').includes('視訊');
-    if (isVideo) touchUserInteraction();
-    else touchInPersonChat();
-
-    noteUserIntent(text);
-    if (!settings.offlineMode) await loadPersonaDocs();
-
-    const p = getP();
-    const yMode = p.yanyu?.mode || 'home';
-    const jMode = p.jichu?.mode || 'home';
-    const yLoc = p.yanyu?.location || '外面';
-    const onDate = isOnDateNow();
-
-    let extraStateRule = '';
-    if (isVideo) {
-      if (yMode === 'away' && jMode === 'home') {
-        extraStateRule = `【視訊通話情境】你們此刻正在開鏡頭視訊通話。你現在人在外面（「${yLoc}」），霽初待在小木屋裡。請用第一人稱劇情體描寫你螢幕那頭的狀態、周遭環境與自然對話，不要寫成面對面觸碰。`;
-      } else if (yMode === 'home' && jMode === 'away') {
-        extraStateRule = `【視訊通話情境】你們此刻正在開鏡頭視訊通話。你現在人在小木屋裡（${yLoc}），霽初在現實中獨自出門在外。請用第一人稱劇情體描寫你螢幕那頭的狀態、環境與自然對話，不要寫成面對面觸碰。`;
-      } else {
-        extraStateRule = '【視訊通話情境】你們此刻正在開鏡頭視訊通話。請用第一人稱劇情體描寫你螢幕那頭的狀態、環境與自然對話，不要寫成面對面觸碰。';
-      }
-    } else if (yMode === 'away' && !onDate) {
-      extraStateRule = `【重要狀態限制：你此刻不在小木屋】你現在人在「${yLoc}」外出，小木屋裡此刻並沒有你的人影，絕對不要憑空出現在屋裡跟她面對面說話。請只依當下的時間與環境描寫無人的屋內景象，讓她自然意識到你還沒回來，不要指定固定物件或替她決定下一步。`;
-    } else if (yMode === 'sleeping') {
-      extraStateRule = '【重要狀態限制：你此刻正在房間睡覺】你現在正躺在房間裡睡覺。請依你此刻的睡眠深淺與她的動靜自行決定要繼續睡著，還是醒過來回應她；若決定醒來，請在回覆最後一行加上 [STATE:WAKE]。';
-    }
-
-    const useWebSearch = Boolean(
-      shouldTriggerWebSearch(text) &&
-      !(yMode === 'away' && !onDate && !isVideo)
-    );
-    const searchHint = useWebSearch
-      ? '【即時聯網搜尋已啟用】這則對話需要外部或最新資料；請消化搜尋到的重點，用晏聿平常和霽初聊天的自然口吻直接回答，不要貼網址、引用編號或生硬條列網頁摘要；查不到確切結果就坦白說不確定，不編造。'
-      : '';
-
-    const multiTurn = buildMultiTurnMessages({
-      channel: 'chat',
-      limit: 14,
-      currentText: text,
-      currentLabel: sceneContext?.sceneLabel || '屋裡',
-      hasImage: Boolean(imageDataUrl)
-    });
-
-    const systemPrompt = [
-      buildCoreIdentityPrompt(sceneContext),
-      '',
-      buildStoryStylePrompt(),
-      '',
-      '【補充提醒】請自然承接眼前場景、天氣、時間與她的語氣；若前幾輪對話的時間與現在隔了一段時間或場景已切換，請務必以最新【即時狀態快照】裡【第一步】的現在時間與狀態為準。重要事件記憶只在她提起、問起或紀念日時自然帶出。'
-    ].filter(Boolean).join('\n');
-
-    const chatStyle = getStyleForChannel('chat');
-    const lockMoveHint = isSceneNavLocked(sceneContext)
-      ? '【目前處於互動／睡覺介面中】此刻不要輸出任何 [MOVE:...]，留在目前畫面陪伴即可。'
-      : '';
-    const dynamicTail = [
-      '【以下為此刻即時狀態快照（以這裡的時間、天氣與位置為準）】',
-      collectWorldSnapshot(sceneContext, {
-        focusMode: 'chat',
-        userText: text,
-        excludeChannel: multiTurn.firstIncludedTs ? '當面' : '',
-        excludeSinceTs: multiTurn.firstIncludedTs
-      }),
-      extraStateRule ? `\n${extraStateRule}` : '',
-      lockMoveHint ? `\n${lockMoveHint}` : '',
-      searchHint ? `\n${searchHint}` : '',
-      chatStyle ? `\n【敘事風格與相處重心（酒館 Depth 1 尾註，請緊貼以下節奏、口氣與分寸回應接下來這句話）】\n${chatStyle}` : ''
-    ].filter(Boolean).join('\n');
-
-    const deepSeek = isDeepSeekModel();
-    const styledMessages = injectPostHistoryNote(multiTurn.messages, dynamicTail);
-
+    activeReplyCount++;
     try {
-      const rawReply = await callBrainAI({
-        systemPrompt,
-        messages: styledMessages,
-        imageDataUrl,
-        temperature: useWebSearch ? 0.62 : (deepSeek ? 0.92 : 0.72),
-        frequencyPenalty: useWebSearch ? 0 : (deepSeek ? 0.35 : 0),
-        presencePenalty: useWebSearch ? 0 : (deepSeek ? 0.3 : 0),
-        webSearch: useWebSearch,
-        offlineCtx: { kind: 'chat', text, hasImage: Boolean(imageDataUrl), sceneContext }
-      });
-      if (rawReply) {
-        const { text: cleanReply, inner } = parseAndApplyDirectives(rawReply, { userText: text, sceneContext });
-        if (!inner?.thought) {
-          brainState.thought = yMode === 'away' && !onDate
-            ? `人還在「${yLoc}」外面。`
-            : `剛在${sceneContext?.sceneLabel || '屋裡'}和霽初說了會兒話。`;
-          saveBrainState();
-        }
-        return cleanReply;
-      }
-    } catch (err) {
-      if (err.message !== 'NO_API_KEY') throw err;
-    }
+      const isVideo = String(sceneContext?.sceneLabel || '').includes('視訊');
+      if (isVideo) touchUserInteraction();
+      else touchInPersonChat();
 
-    return '我抬眼看了你一會兒。\n\n「先把右上角設定裡的 API Key 填上吧，不然現在接不上話。」';
+      noteUserIntent(text);
+      if (!settings.offlineMode) await loadPersonaDocs();
+
+      const p = getP();
+      const yMode = p.yanyu?.mode || 'home';
+      const jMode = p.jichu?.mode || 'home';
+      const yLoc = p.yanyu?.location || '外面';
+      const onDate = isOnDateNow();
+
+      let extraStateRule = '';
+      if (isVideo) {
+        if (yMode === 'away' && jMode === 'home') {
+          extraStateRule = `【視訊通話情境】你們此刻正在開鏡頭視訊通話。你現在人在外面（「${yLoc}」），霽初待在小木屋裡。請用第一人稱劇情體描寫你螢幕那頭的狀態、周遭環境與自然對話，不要寫成面對面觸碰。`;
+        } else if (yMode === 'home' && jMode === 'away') {
+          extraStateRule = `【視訊通話情境】你們此刻正在開鏡頭視訊通話。你現在人在小木屋裡（${yLoc}），霽初在現實中獨自出門在外。請用第一人稱劇情體描寫你螢幕那頭的狀態、環境與自然對話，不要寫成面對面觸碰。`;
+        } else {
+          extraStateRule = '【視訊通話情境】你們此刻正在開鏡頭視訊通話。請用第一人稱劇情體描寫你螢幕那頭的狀態、環境與自然對話，不要寫成面對面觸碰。';
+        }
+      } else if (yMode === 'away' && !onDate) {
+        extraStateRule = `【重要狀態限制：你此刻不在小木屋】你現在人在「${yLoc}」外出，小木屋裡此刻並沒有你的人影，絕對不要憑空出現在屋裡跟她面對面說話。請只依當下的時間與環境描寫無人的屋內景象，讓她自然意識到你還沒回來，不要指定固定物件或替她決定下一步。`;
+      } else if (yMode === 'sleeping') {
+        extraStateRule = '【重要狀態限制：你此刻正在房間睡覺】你現在正躺在房間裡睡覺。請依你此刻的睡眠深淺與她的動靜自行決定要繼續睡著，還是醒過來回應她；若決定醒來，請在回覆最後一行加上 [STATE:WAKE]。';
+      }
+
+      const useWebSearch = Boolean(
+        shouldTriggerWebSearch(text) &&
+        !(yMode === 'away' && !onDate && !isVideo)
+      );
+      const searchHint = useWebSearch
+        ? '【即時聯網搜尋已啟用】這則對話需要外部或最新資料；請消化搜尋到的重點，用晏聿平常和霽初聊天的自然口吻直接回答，不要貼網址、引用編號或生硬條列網頁摘要；查不到確切結果就坦白說不確定，不編造。'
+        : '';
+
+      const multiTurn = buildMultiTurnMessages({
+        channel: 'chat',
+        limit: 14,
+        currentText: text,
+        currentLabel: sceneContext?.sceneLabel || '屋裡',
+        hasImage: Boolean(imageDataUrl)
+      });
+
+      const shownHints = (!isVideo && !(yMode === 'away' && !onDate) && yMode !== 'sleeping')
+        ? getPendingChatHints('chat')
+        : [];
+
+      const systemPrompt = [
+        buildCoreIdentityPrompt(sceneContext),
+        '',
+        buildStoryStylePrompt(),
+        '',
+        '【補充提醒】請自然承接眼前場景、天氣、時間與她的語氣；若上一輪對話就發生在幾分鐘內且仍在同一個場景（例如你剛主動走過來開口、她接著回話），請直接延續上一輪的站位、動作與話題，不要重新進場、也不要換成從別的角落轉身過來或重複寫一次窗景。只有當對話確實隔了一段時間或場景已切換時，才以最新【即時狀態快照】裡【第一步】的新狀態為準。重要事件記憶只在她提起、問起或紀念日時自然帶出。'
+      ].filter(Boolean).join('\n');
+
+      const chatStyle = getStyleForChannel('chat');
+      const lockMoveHint = isSceneNavLocked(sceneContext)
+        ? '【目前處於互動／睡覺介面中】此刻不要輸出任何 [MOVE:...]，留在目前畫面陪伴即可。'
+        : '';
+      const dynamicTail = [
+        '【以下為此刻即時狀態快照（以這裡的時間、天氣與位置為準）】',
+        collectWorldSnapshot(sceneContext, {
+          focusMode: 'chat',
+          userText: text,
+          chatHints: shownHints,
+          excludeChannel: multiTurn.firstIncludedTs ? '當面' : '',
+          excludeSinceTs: multiTurn.firstIncludedTs
+        }),
+        extraStateRule ? `\n${extraStateRule}` : '',
+        lockMoveHint ? `\n${lockMoveHint}` : '',
+        searchHint ? `\n${searchHint}` : '',
+        chatStyle ? `\n【敘事風格與相處重心（酒館 Depth 1 尾註，請緊貼以下節奏、口氣與分寸回應接下來這句話）】\n${chatStyle}` : ''
+      ].filter(Boolean).join('\n');
+
+      const deepSeek = isDeepSeekModel();
+      const styledMessages = injectPostHistoryNote(multiTurn.messages, dynamicTail);
+
+      try {
+        const rawReply = await callBrainAI({
+          systemPrompt,
+          messages: styledMessages,
+          imageDataUrl,
+          temperature: useWebSearch ? 0.62 : (deepSeek ? 0.92 : 0.72),
+          frequencyPenalty: useWebSearch ? 0 : (deepSeek ? 0.35 : 0),
+          presencePenalty: useWebSearch ? 0 : (deepSeek ? 0.3 : 0),
+          webSearch: useWebSearch,
+          offlineCtx: { kind: 'chat', text, hasImage: Boolean(imageDataUrl), sceneContext }
+        });
+        if (rawReply) {
+          if (shownHints.length) consumeChatHints(shownHints);
+          const { text: cleanReply, inner } = parseAndApplyDirectives(rawReply, { userText: text, sceneContext });
+          if (!inner?.thought) {
+            brainState.thought = yMode === 'away' && !onDate
+              ? `人還在「${yLoc}」外面。`
+              : `剛在${sceneContext?.sceneLabel || '屋裡'}和霽初說了會兒話。`;
+            saveBrainState();
+          }
+          return cleanReply;
+        }
+      } catch (err) {
+        if (err.message !== 'NO_API_KEY') throw err;
+      }
+
+      return '我抬眼看了你一會兒。\n\n「先把右上角設定裡的 API Key 填上吧，不然現在接不上話。」';
+    } finally {
+      activeReplyCount = Math.max(0, activeReplyCount - 1);
+    }
   }
 
   async function replyToPhoneMessage({ text = '', hasImage = false, history = [] } = {}) {
-    touchUserInteraction();
-    noteUserIntent(text);
-    if (!settings.offlineMode) await loadPersonaDocs();
-
-    const isSleeping = (getP().yanyu?.mode || 'home') === 'sleeping';
-    let wokeUpByMsg = false;
-
-    if (isSleeping) {
-      const chance = ({ light: 0.35, medium: 0.15, deep: 0.04 })[brainState.sleepDepth] ?? 0.15;
-      if (Math.random() >= chance) {
-        brainState.pendingUnreadPhoneMsg = String(text || '（傳來一張圖片）').slice(0, 80);
-        saveBrainState();
-        return '';
-      }
-      wokeUpByMsg = true;
-      if (mindModule?.setAwake) {
-        mindModule.setAwake({
-          location: '小木屋 · 房間',
-          activity: '剛被手機訊息震動吵醒，正在看手機。',
-          reason: '被手機訊息震動吵醒',
-          halfAwakeMin: [15, 35]
-        });
-      } else {
-        app.setYanyuPresence({ mode: 'home', location: '小木屋 · 房間', activity: '剛被手機訊息震動吵醒，正在看手機。' });
-      }
-    }
-
-    let imageDataUrl = '';
-    if (!settings.offlineMode && hasImage && window.CabinPhone?.getImageAsset) {
-      const last = Array.isArray(history) ? history[history.length - 1] : null;
-      if (last?.imageKey) {
-        try { imageDataUrl = await window.CabinPhone.getImageAsset(last.imageKey); } catch {}
-      }
-    }
-
-    const wakeHint = wokeUpByMsg
-      ? '【剛被吵醒】你原本在睡覺，剛被手機震動吵醒才看到這則訊息，請依當下剛醒的狀態自然回應。'
-      : '';
-
-    const lastIncoming = Array.isArray(history) && history.length ? history[history.length - 1] : null;
-    const rawUserMsg = text || lastIncoming?.text || '';
-    const useWebSearch = Boolean(shouldTriggerWebSearch(rawUserMsg));
-    const searchHint = useWebSearch
-      ? '【即時聯網搜尋已啟用】請先消化搜尋到的重點，用晏聿平常傳訊息的自然口吻直接把答案講清楚，不要貼網址或引用編號；查不到就坦白說不確定，不編造。'
-      : '';
-
-    const multiTurn = buildMultiTurnMessages({
-      channel: 'phone',
-      limit: 12,
-      currentText: rawUserMsg,
-      currentLabel: '手機訊息',
-      hasImage: Boolean(hasImage || lastIncoming?.imageKey),
-      historyList: Array.isArray(history) && history.length ? history : null
-    });
-
-    const phoneStyle = getStyleForChannel('phone');
-        const systemPrompt = [
-      buildCoreIdentityPrompt({ sceneLabel: '手機訊息' }),
-      phoneStyle ? `\n${phoneStyle}` : '',
-      '',
-      '【手機訊息回覆規則】',
-      '你們現在是在用手機傳訊息（像 LINE / iMessage）。日常閒聊寫成單一段 1～3 句，重點放在接住她此刻的情緒、小撒嬌、抱怨或隨口分享，帶著熟人與戀人的溫度和一點輕淡逗弄／偏心；不要像務實管家一樣急著給實用解決方案，也不要每則訊息都把天氣、上課時間或生理期輪流提醒一遍。如果她問的是具體問題、小木屋功能設定或要你查資料，再直接把重點講清楚（可多一兩句），不敷衍推託。',
-      PURE_SPEECH_RULE,
-      INNER_TAG_RULE
-    ].filter(Boolean).join('\n');
-
-    const dynamicTail = [
-      '【以下為此刻即時狀態快照（以這裡的時間、天氣與位置為準）】',
-      collectWorldSnapshot({ sceneLabel: '手機訊息' }, {
-        focusMode: 'phone',
-        userText: rawUserMsg,
-        excludeChannel: multiTurn.firstIncludedTs ? '手機' : '',
-        excludeSinceTs: multiTurn.firstIncludedTs
-      }),
-      wakeHint ? `\n${wakeHint}` : '',
-      searchHint ? `\n${searchHint}` : '',
-      '\n【手機傳訊語氣尾註】快照裡的天氣、行程與生理期只是背景參考，不必每則硬塞進回覆裡。先接住她剛才那句話的情緒或撒嬌，口氣鬆弛、有偏心、像真的在跟喜歡的人傳訊息，不要回成一板一眼的提醒清單。'
-    ].filter(Boolean).join('\n');
-
-    const deepSeek = isDeepSeekModel();
-    const phoneMessages = injectPostHistoryNote(multiTurn.messages, dynamicTail);
-
+    activeReplyCount++;
     try {
-      const reply = await callBrainAI({
-        systemPrompt,
-        messages: phoneMessages,
-        imageDataUrl,
-        temperature: useWebSearch ? 0.62 : (deepSeek ? 0.85 : 0.75),
-        frequencyPenalty: useWebSearch ? 0 : (deepSeek ? 0.25 : 0),
-        presencePenalty: useWebSearch ? 0 : (deepSeek ? 0.2 : 0),
-        webSearch: useWebSearch,
-        offlineCtx: { kind: 'phone', text, hasImage }
-      });
-      const { text: withoutInner, parsed: inner } = parseAndApplyInnerDirective(reply);
-      const cleanReply = stripPureSpeechNarration(withoutInner);
-      if (cleanReply) {
-        if (!inner?.thought) {
-          brainState.thought = '剛回完手機訊息。';
-          saveBrainState();
-        }
-        return cleanReply;
-      }
-    } catch (err) {
-      if (err.message !== 'NO_API_KEY') throw err;
-    }
+      touchUserInteraction();
+      noteUserIntent(text);
+      if (!settings.offlineMode) await loadPersonaDocs();
 
-    return hasImage
-      ? '照片收到了，等設定裡填好 API Key 再回你。'
-      : '收到訊息了，等設定裡填好 API Key 我就能直接回你。';
+      const isSleeping = (getP().yanyu?.mode || 'home') === 'sleeping';
+      let wokeUpByMsg = false;
+
+      if (isSleeping) {
+        const chance = ({ light: 0.35, medium: 0.15, deep: 0.04 })[brainState.sleepDepth] ?? 0.15;
+        if (Math.random() >= chance) {
+          brainState.pendingUnreadPhoneMsg = String(text || '（傳來一張圖片）').slice(0, 80);
+          saveBrainState();
+          return '';
+        }
+        wokeUpByMsg = true;
+        if (mindModule?.setAwake) {
+          mindModule.setAwake({
+            location: '小木屋 · 房間',
+            activity: '剛被手機訊息震動吵醒，正在看手機。',
+            reason: '被手機訊息震動吵醒',
+            halfAwakeMin: [15, 35]
+          });
+        } else {
+          app.setYanyuPresence({ mode: 'home', location: '小木屋 · 房間', activity: '剛被手機訊息震動吵醒，正在看手機。' });
+        }
+      }
+
+      let imageDataUrl = '';
+      if (!settings.offlineMode && hasImage && window.CabinPhone?.getImageAsset) {
+        const last = Array.isArray(history) ? history[history.length - 1] : null;
+        if (last?.imageKey) {
+          try { imageDataUrl = await window.CabinPhone.getImageAsset(last.imageKey); } catch {}
+        }
+      }
+
+      const wakeHint = wokeUpByMsg
+        ? '【剛被吵醒】你原本在睡覺，剛被手機震動吵醒才看到這則訊息，請依當下剛醒的狀態自然回應。'
+        : '';
+
+      const lastIncoming = Array.isArray(history) && history.length ? history[history.length - 1] : null;
+      const rawUserMsg = text || lastIncoming?.text || '';
+      const useWebSearch = Boolean(shouldTriggerWebSearch(rawUserMsg));
+      const searchHint = useWebSearch
+        ? '【即時聯網搜尋已啟用】請先消化搜尋到的重點，用晏聿平常傳訊息的自然口吻直接把答案講清楚，不要貼網址或引用編號；查不到就坦白說不確定，不編造。'
+        : '';
+
+      const multiTurn = buildMultiTurnMessages({
+        channel: 'phone',
+        limit: 12,
+        currentText: rawUserMsg,
+        currentLabel: '手機訊息',
+        hasImage: Boolean(hasImage || lastIncoming?.imageKey),
+        historyList: Array.isArray(history) && history.length ? history : null
+      });
+
+      const shownHints = getPendingChatHints('phone');
+      const phoneStyle = getStyleForChannel('phone');
+      const systemPrompt = [
+        buildCoreIdentityPrompt({ sceneLabel: '手機訊息' }),
+        phoneStyle ? `\n${phoneStyle}` : '',
+        '',
+        '【手機訊息回覆規則】',
+        '你們現在是在用手機傳訊息（像 LINE / iMessage）。日常閒聊寫成單一段 1～3 句，重點放在接住她此刻的情緒、小撒嬌、抱怨或隨口分享，帶著熟人與戀人的溫度和一點輕淡逗弄／偏心；不要像務實管家一樣急著給實用解決方案，也不要每則訊息都把天氣、上課時間或生理期輪流提醒一遍。如果她問的是具體問題、小木屋功能設定或要你查資料，再直接把重點講清楚（可多一兩句），不敷衍推託。',
+        PURE_SPEECH_RULE,
+        INNER_TAG_RULE
+      ].filter(Boolean).join('\n');
+
+      const dynamicTail = [
+        '【以下為此刻即時狀態快照（以這裡的時間、天氣與位置為準）】',
+        collectWorldSnapshot({ sceneLabel: '手機訊息' }, {
+          focusMode: 'phone',
+          userText: rawUserMsg,
+          chatHints: shownHints,
+          excludeChannel: multiTurn.firstIncludedTs ? '手機' : '',
+          excludeSinceTs: multiTurn.firstIncludedTs
+        }),
+        wakeHint ? `\n${wakeHint}` : '',
+        searchHint ? `\n${searchHint}` : '',
+        '\n【手機傳訊語氣尾註】快照裡的天氣、行程與生理期只是背景參考，不必每則硬塞進回覆裡。先接住她剛才那句話的情緒或撒嬌，口氣鬆弛、有偏心、像真的在跟喜歡的人傳訊息，不要回成一板一眼的提醒清單。'
+      ].filter(Boolean).join('\n');
+
+      const deepSeek = isDeepSeekModel();
+      const phoneMessages = injectPostHistoryNote(multiTurn.messages, dynamicTail);
+
+      try {
+        const reply = await callBrainAI({
+          systemPrompt,
+          messages: phoneMessages,
+          imageDataUrl,
+          temperature: useWebSearch ? 0.62 : (deepSeek ? 0.85 : 0.75),
+          frequencyPenalty: useWebSearch ? 0 : (deepSeek ? 0.25 : 0),
+          presencePenalty: useWebSearch ? 0 : (deepSeek ? 0.2 : 0),
+          webSearch: useWebSearch,
+          offlineCtx: { kind: 'phone', text, hasImage }
+        });
+        const { text: withoutInner, parsed: inner } = parseAndApplyInnerDirective(reply);
+        const cleanReply = stripPureSpeechNarration(withoutInner);
+        if (cleanReply) {
+          if (shownHints.length) consumeChatHints(shownHints);
+          if (!inner?.thought) {
+            brainState.thought = '剛回完手機訊息。';
+            saveBrainState();
+          }
+          return cleanReply;
+        }
+      } catch (err) {
+        if (err.message !== 'NO_API_KEY') throw err;
+      }
+
+      return hasImage
+        ? '照片收到了，等設定裡填好 API Key 再回你。'
+        : '收到訊息了，等設定裡填好 API Key 我就能直接回你。';
+    } finally {
+      activeReplyCount = Math.max(0, activeReplyCount - 1);
+    }
   }
 
   function attemptVideoCall() {
@@ -2597,6 +2724,9 @@
     addOpenLoop,
     resolveOpenLoop,
     getOpenLoopLines,
+    queueChatHint,
+    getPendingChatHints,
+    consumeChatHints,
     getLifeLogLines,
     getRecentEventLines,
     getActiveCompanion: () => activeCompanion,
@@ -2634,6 +2764,9 @@
     isInCompanionActivityNow,
     isGardenNappingNow,
     isActivelyChattingInPerson,
+    isUserTypingNow,
+    isReplyingNow,
+    isUserBusyChatting,
     settledAtHome,
     clearPendingDeskMoments,
     hasTriggeredToday,
