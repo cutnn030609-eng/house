@@ -1530,7 +1530,7 @@
     if (clean.length) {
       const tail = clean[clean.length - 1];
       const sameText = trimmedCur ? (tail.text === trimmedCur) : (hasImage && tail.img && !tail.text);
-      const recentEnough = !tail.t || Math.abs(now - tail.t) < 120000;
+      const recentEnough = !tail.t || Math.abs(now - tail.t) < 12 * 3600000;
       if (tail.role === 'user' && sameText && recentEnough) {
         clean.pop();
       }
