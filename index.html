@@ -2220,17 +2220,25 @@
       }
 
       function isJichuStayUpActive() {
+        if (presenceState.jichu.mode === 'sleeping') return false;
         const now = Date.now();
-        const yStay = Number(window.CabinYanyu?.getState?.()?.stayUpUntil) || 0;
-        const jStay = Number(presenceState.jichu?.stayUpUntil) || 0;
-        return Math.max(yStay, jStay) > now && presenceState.jichu.mode !== 'sleeping';
+        const ySt = window.CabinYanyu?.getState?.();
+        if (ySt && typeof ySt.stayUpUntil === 'number') {
+          return ySt.stayUpUntil > now;
+        }
+        return (Number(presenceState.jichu?.stayUpUntil) || 0) > now;
       }
 
       function getNextStayUpDeadline() {
         const now = Date.now();
-        const d = new Date();
-        d.setHours(5, 0, 0, 0);
-        if (d.getTime() <= now) d.setDate(d.getDate() + 1);
+        const d = new Date(now);
+        if (d.getHours() < 9) {
+          const nine = new Date(now);
+          nine.setHours(9, 0, 0, 0);
+          return Math.max(nine.getTime(), now + 3 * 3600000);
+        }
+        d.setDate(d.getDate() + 1);
+        d.setHours(9, 0, 0, 0);
         return d.getTime();
       }
 
