@@ -326,17 +326,19 @@
       if (returnAt > latest) returnAt = Math.max(now + 25 * 60000, latest);
       if (latest - now < 25 * 60000) return false;
 
+      const isGrocery = Boolean(d.isGrocery || GROCERY_RE.test(`${d.where || ''} ${d.activity || ''}`));
       return enterAwayState({
         where: d.where,
         activity: d.activity,
         startAt: now,
         endAt: returnAt,
         thought: d.thought || '',
-        logTs: now
+        logTs: now,
+        isGrocery
       });
     }
 
-    async function doComeHome(d = {}, { forced = false, atTs = null } = {}) {
+    async function doComeHome(d = {}, { forced = false, atTs = null, isGrocery = false } = {}) {
       const brainState = getState();
       const now = Date.now();
       const dest = brainState.awayDest || '外面';
@@ -346,22 +348,39 @@
       const mins = brainState.awaySinceAt ? Math.round((returnTs - brainState.awaySinceAt) / 60000) : 0;
       brainState.lastOutingToday = { where: dest, activity: prevAct, returnedAt: returnTs };
 
+      let restockRes = null;
+      try {
+        restockRes = window.CabinKitchen?.restockFromOuting?.({
+          where: dest,
+          activity: prevAct,
+          isGrocery: Boolean(isGrocery || GROCERY_RE.test(`${dest} ${prevAct}`)),
+          ts: returnTs
+        });
+      } catch {}
+
       setHomePresence({
-        activity: String(d.activity || '').trim().slice(0, 36) || '剛從外面回到小木屋。',
+        activity: String(d.activity || '').trim().slice(0, 36)
+          || (restockRes?.restocked ? '剛採買回來，把食材收進廚房冰箱。' : '剛從外面回到小木屋。'),
         returnedAt: returnTs,
         save: false
       });
       pushTimeline(`從「${dest}」回到小木屋`, '回家', returnTs, { save: false });
       pushThoughtLog(`從「${dest}」回到小木屋了。`, 'come_home', '', returnTs, { save: false });
       recordRecentFact(`你剛從「${dest}」回到小木屋${mins >= 10 ? `（外出了約 ${mins} 分鐘）` : ''}`, { life: true, ts: returnTs, save: false });
+
+      if (restockRes?.restocked) {
+        pushTimeline(restockRes.timelineText, '廚房', returnTs, { save: false });
+        recordRecentFact(restockRes.factText, { life: true, ts: returnTs, save: false });
+      }
       saveBrainState();
 
       if (!forced && ['chat', 'phone'].includes(String(d.tell || '').toLowerCase()) && canUseOnlineAI()) {
         const ch = resolveChannel(String(d.tell).toLowerCase(), getP().jichu?.mode || 'home', 'home');
         if (ch) {
+          const extraRestock = restockRes?.restocked ? `（${restockRes.factText}）` : '';
           await deliverToJichu(ch, {
             thought: d.thought || '',
-            situation: `你剛從「${dest}」回到小木屋。`,
+            situation: `你剛從「${dest}」回到小木屋${extraRestock}。`,
             logNote: `剛從「${dest}」回來，跟她說一聲。`
           });
         }
@@ -475,6 +494,7 @@
           endAt: todayAtMinutes(endMin),
           where: item.where,
           activity: item.activity,
+          isGrocery: Boolean(item.isGrocery),
           departLogged: false,
           returnLogged: false,
           skipped: false,
@@ -494,6 +514,7 @@
             endAt: todayAtMinutes(e),
             where: item.where,
             activity: item.activity,
+            isGrocery: Boolean(item.isGrocery),
             departLogged: false,
             returnLogged: false,
             skipped: false,
@@ -543,8 +564,10 @@
         const plannedOutings = Array.isArray(brainState.plannedOutings) ? brainState.plannedOutings : [];
         const pendingOutings = plannedOutings.filter((o) => o && !o.departLogged && !o.returnLogged && !o.skipped);
         const outingSlotsDesc = pendingOutings.length
-          ? pendingOutings.map((o, i) => `第 ${i + 1} 趟：${formatTimeHM(o.startAt)}～${formatTimeHM(o.endAt)}`).join('；')
+          ? pendingOutings.map((o, i) => `第 ${i + 1} 趟：${formatTimeHM(o.startAt)}～${formatTimeHM(o.endAt)}${o.isGrocery ? `（已安排去「${o.where}」補食材）` : ''}`).join('；')
           : '今天沒有安排獨自外出，整天待在小木屋。';
+
+        const kitchenHint = window.CabinKitchen?.getDailyPlanHint?.() || '';
 
         const todayEvts = getTodayScheduleEvents(today);
         const calHint = todayEvts.length ? todayEvts.map((e) => `${e.time || '全天'} ${e.title}`).join('；') : '無';
@@ -568,11 +591,12 @@
           `今天日期：${today}（${weekdays[new Date().getDay()]}）`,
           `天氣：${weatherDesc}`,
           `你的閱讀狀態：${readingHint}`,
+          kitchenHint ? `廚房與冰箱現況：${kitchenHint}` : '',
           `今日外出時段（共 ${pendingOutings.length} 趟）：${outingSlotsDesc}`,
           `霽初今天行事曆參考：${calHint}`,
           `近期動態參考：${recentLife}`,
           '請直接輸出今天的日常規劃 JSON。'
-        ].join('\n');
+        ].filter(Boolean).join('\n');
 
         const raw = await callBrainAI({
           systemPrompt,
@@ -613,7 +637,7 @@
           if (cleanOutings.length && pendingOutings.length) {
             pendingOutings.forEach((slotOut, idx) => {
               const aiOut = cleanOutings[idx];
-              if (aiOut && !slotOut.departLogged && !slotOut.returnLogged) {
+              if (aiOut && !slotOut.isGrocery && !slotOut.departLogged && !slotOut.returnLogged) {
                 slotOut.where = aiOut.where;
                 slotOut.activity = aiOut.activity;
                 slotOut.fromAI = true;
@@ -678,6 +702,7 @@
               thought: `在「${o.where}」。`,
               chatDetail: o.activity,
               logTs: o.startAt,
+              isGrocery: Boolean(o.isGrocery),
               onCommit: () => { o.departLogged = true; }
             });
           }
@@ -700,6 +725,18 @@
           pushTimeline(`從「${o.where}」回到小木屋`, '回家', o.endAt, { save: false });
           pushThoughtLog(`從「${o.where}」回到小木屋了。`, 'come_home', '', o.endAt, { save: false });
           logLife(`你從「${o.where}」回到小木屋`, o.endAt, { save: false });
+          try {
+            const restockRes = window.CabinKitchen?.restockFromOuting?.({
+              where: o.where,
+              activity: o.activity || '',
+              isGrocery: Boolean(o.isGrocery || GROCERY_RE.test(`${o.where} ${o.activity || ''}`)),
+              ts: o.endAt
+            });
+            if (restockRes?.restocked) {
+              pushTimeline(restockRes.timelineText, '廚房', o.endAt, { save: false });
+              recordRecentFact(restockRes.factText, { life: true, ts: o.endAt, save: false });
+            }
+          } catch {}
           changed = true;
         }
       }
@@ -750,7 +787,7 @@
         if (late || tooLong || due) {
           const matched = (brainState.plannedOutings || []).find((o) => o && o.where === brainState.awayDest && !o.returnLogged);
           if (matched) matched.returnLogged = true;
-          await doComeHome({}, { forced: true });
+          await doComeHome({}, { forced: true, isGrocery: Boolean(matched?.isGrocery) });
         }
       }
 
@@ -784,13 +821,29 @@
         if (wentSleep) return true;
       }
 
-      // 5) 在家日常小事（餵水母、挑書閱讀）
+      // 5) 在家日常小事（餵水母、飯點備餐、挑書閱讀）
       if (curMode === 'home' && settledAtHome() && !isOnDateNow() && !isInCompanionActivityNow() && now - (brainState.lastUserMessageAt || 0) > 3 * 60000) {
         try {
           if (window.CabinBedroom?.getJellyfishState?.()?.isHungry && now - (brainState.lastJellyfishAutoAt || 0) > 20 * 60000) {
             brainState.lastJellyfishAutoAt = now;
             saveBrainState();
             if (Math.random() < 0.7) doFeedJellyfish();
+          }
+        } catch {}
+        try {
+          const mealRes = window.CabinKitchen?.syncMeal?.({ allowAuto: true });
+          if (mealRes?.created) {
+            const mealAt = mealRes.at || now;
+            brainState.thought = `弄好了「${mealRes.meal.name}」放在廚房檯面上。`;
+            brainState.activityAt = mealAt;
+            pushTimeline(mealRes.timelineText, '廚房', mealAt, { save: false });
+            pushThoughtLog(mealRes.factText, 'kitchen', '', mealAt, { save: false });
+            recordRecentFact(mealRes.factText, { life: true, ts: mealAt, save: false });
+            saveBrainState();
+            app.setYanyuPresence({
+              location: '小木屋 · 廚房',
+              activity: `剛準備好「${mealRes.meal.name}」擺在廚房檯面上。`
+            });
           }
         } catch {}
         core.getBooks()?.maybeStartReading?.({ dateDay });
@@ -1376,7 +1429,10 @@
         books.getManualOptions().forEach((opt) => add(opt.id, opt.desc));
       }
       if (trigger === 'manual' && settings.autoSchedule && !hasDateEventToday() && nowMin >= 9 * 60 && nowMin <= 19 * 60 + 30 && (Number(brainState.outingsToday) || 0) < 2) {
-        add('go_out', '去附近書局或小木屋周邊散步走走（填 where、minutes）');
+        const restockTip = window.CabinKitchen?.isRestockNeeded?.()
+          ? '去鎮上生鮮超市補冰箱食材，或去附近書局／小木屋周邊散步（填 where、minutes）'
+          : '去附近書局或小木屋周邊散步走走（填 where、minutes）';
+        add('go_out', restockTip);
       }
       const inNightWindow = nowMin >= 20 * 60 || nowMin < wake;
       const stayingUp = brainState.stayUpUntil > now && jMode !== 'sleeping';
