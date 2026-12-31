@@ -246,30 +246,57 @@
       thought = '',
       chatDetail = '',
       logTs = Date.now(),
+      isGrocery = false,
       onCommit = null
     } = {}) {
       if (isInCompanionActivityNow()) return false;
+      const nowCheck = Date.now();
+      if (endAt && nowCheck >= endAt) return false;
+
       const brainState = getState();
       const cleanWhere = String(where || '').trim().slice(0, 20) || '小木屋周邊散步';
       const cleanAct = String(activity || '').trim().slice(0, 36) || `在「${cleanWhere}」走走逛逛。`;
       const mins = Math.max(1, Math.round((endAt - startAt) / 60000));
+      const remainingMin = Math.round((endAt - nowCheck) / 60000);
       const jMode = getP().jichu?.mode || 'home';
       const chattingNow = isActivelyChattingInPerson();
 
-      if (jMode === 'home' && canUseOnlineAI()) {
-        if (chattingNow) {
-          const detailText = chatDetail ? `${chatDetail}，` : '';
-          await deliverToJichu('chat', {
+      const groceryTrip = Boolean(isGrocery || GROCERY_RE.test(`${cleanWhere} ${cleanAct}`));
+      const lowSummary = groceryTrip ? (window.CabinKitchen?.getLowItemsSummary?.(4) || '') : '';
+      const canAskGrocery = groceryTrip && remainingMin >= 25 && jMode !== 'sleeping' && !hasTriggeredToday('kitchen_grocery_ask');
+
+      if (canUseOnlineAI()) {
+        if (jMode === 'home') {
+          if (chattingNow) {
+            const detailText = chatDetail ? `${chatDetail}，` : '';
+            const askPart = canAskGrocery
+              ? `冰箱裡${lowSummary ? `（${lowSummary}等）` : '有些食材'}快見底了，順口問她一句有沒有想順便帶什麼回來。`
+              : '';
+            const ok = await deliverToJichu('chat', {
+              thought,
+              situation: `你等等準備出門去「${cleanWhere}」（${detailText}預計大約 ${formatTimeHM(endAt)} 左右回小木屋），你們此刻正在屋裡聊天，出門前自然跟她說一聲。${askPart}`,
+              logNote: `準備出門去「${cleanWhere}」，在聊天裡跟她說了一聲。`
+            });
+            if (ok && canAskGrocery) markTriggeredToday('kitchen_grocery_ask');
+          } else {
+            const askPart = canAskGrocery
+              ? `順口寫一句冰箱${lowSummary ? `的${lowSummary}` : '有些食材'}快沒了要去補貨，要是有想吃或想帶的可以傳訊息跟你說。`
+              : '';
+            const ok = await deliverToJichu('desk', {
+              thought,
+              situation: `你正準備出門去「${cleanWhere}」（預計大約 ${formatTimeHM(endAt)} 左右回小木屋），霽初在家但此刻沒有在聊天，出門前順手在書桌上留一張簡短小紙條給她。${askPart}`,
+              logNote: `出門去「${cleanWhere}」前，在書桌留了張小紙條。`
+            });
+            if (ok && canAskGrocery) markTriggeredToday('kitchen_grocery_ask');
+          }
+        } else if (jMode === 'away' && canAskGrocery) {
+          // 霽初人在外面且我正準備去超市補貨（離回來還有充足時間），傳一則簡短訊息順口問一句
+          const ok = await deliverToJichu('phone', {
             thought,
-            situation: `你等等準備出門去「${cleanWhere}」（${detailText}預計大約 ${formatTimeHM(endAt)} 左右回小木屋），你們此刻正在屋裡聊天，出門前自然跟她說一聲。`,
-            logNote: `準備出門去「${cleanWhere}」，在聊天裡跟她說了一聲。`
+            situation: `冰箱裡${lowSummary ? `的${lowSummary}等食材` : '有些東西'}快空了，你剛準備出門去「${cleanWhere}」補貨（預計 ${formatTimeHM(endAt)} 左右回家），順手傳一則 1～2 句簡短手機訊息問霽初有沒有想順便帶什麼吃的或點心回來。`,
+            logNote: `準備去「${cleanWhere}」補食材，傳訊順口問她有沒有想帶的。`
           });
-        } else {
-          await deliverToJichu('desk', {
-            thought,
-            situation: `你正準備出門去「${cleanWhere}」（預計大約 ${formatTimeHM(endAt)} 左右回小木屋），霽初在家但此刻沒有在聊天，出門前順手在書桌上留一張簡短小紙條給她。`,
-            logNote: `出門去「${cleanWhere}」前，在書桌留了張小紙條。`
-          });
+          if (ok) markTriggeredToday('kitchen_grocery_ask');
         }
       }
 
