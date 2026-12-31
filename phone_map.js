@@ -467,6 +467,9 @@
     if (target !== 'bedroom' && target !== 'bathroom') {
       try { if (window.CabinBedroom?.close) window.CabinBedroom.close(); } catch {}
     }
+    if (target !== 'kitchen') {
+   try { if (window.CabinKitchen?.close) window.CabinKitchen.close(); } catch {}
+    }
     if (typeof app.closeModule === 'function') {
       try { app.closeModule(); } catch {}
     }
