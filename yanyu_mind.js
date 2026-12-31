@@ -236,6 +236,7 @@
       });
       return true;
     }
+    const GROCERY_RE = /超市|市場|買菜|生鮮|雜貨|補貨|烘焙|麵包店/;
 
     async function enterAwayState({
       where,
