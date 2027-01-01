@@ -4624,14 +4624,6 @@
         }
       });
 
-      window.CabinApp.on('yanyu:enter_bedroom', () => {
-        if (activeModuleName !== 'bedroom') {
-          setTimeout(() => {
-            openModule('bedroom');
-          }, 1200);
-        }
-      });
-
       window.CabinApp.on('kitchen:enter', () => {
         if (presenceState.jichu.mode === 'home') {
           presenceState.jichu.location = SCENE_LOCATIONS.kitchen;
