@@ -323,7 +323,7 @@
     .kitchen-door-btn {
       position: absolute;
       right: 1.4%;
-      top: 36%;
+      top: 46%;
       transform: translateY(-50%);
       z-index: 7;
       display: flex;
@@ -4621,6 +4621,28 @@
           setTimeout(() => {
             openModule('bedroom');
           }, 1200);
+        }
+      });
+
+      window.CabinApp.on('yanyu:enter_bedroom', () => {
+        if (activeModuleName !== 'bedroom') {
+          setTimeout(() => {
+            openModule('bedroom');
+          }, 1200);
+        }
+      });
+
+      window.CabinApp.on('kitchen:enter', () => {
+        if (presenceState.jichu.mode === 'home') {
+          presenceState.jichu.location = SCENE_LOCATIONS.kitchen;
+          renderPresenceUI(true);
+        }
+      });
+
+      window.CabinApp.on('kitchen:leave', () => {
+        if (presenceState.jichu.mode === 'home' && presenceState.jichu.location === SCENE_LOCATIONS.kitchen) {
+          presenceState.jichu.location = '小木屋 · 客廳';
+          renderPresenceUI(true);
         }
       });
 
