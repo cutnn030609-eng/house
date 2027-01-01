@@ -148,10 +148,10 @@
   function pickOne(arr) { return Array.isArray(arr) && arr.length ? arr[Math.floor(Math.random() * arr.length)] : null; }
   function esc(str) {
     return String(str ?? '')
-      .replace(/&/g, '&')
-      .replace(/</g, '<')
-      .replace(/>/g, '>')
-      .replace(/"/g, '"');
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
   }
 
   function cloneDefaultFridge() {
@@ -190,8 +190,6 @@
 
   let state = loadState();
   let isOpenFlag = false;
-  let currentMount = null;
-  let currentCloseFn = null;
   let currentBgObjectUrl = null;
   let activeCardKey = null; // 'stove' | 'island' | 'fridge' | 'notes'
   let fridgeFilterCat = 'all';
@@ -199,7 +197,7 @@
 
   function saveState() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    if (isOpenFlag) refreshBadges();
+    refreshBadges();
   }
 
   function getPresenceSafe() {
@@ -217,6 +215,63 @@
 
   function getCurrentMealSlot(min = getCurrentMinutes()) {
     return MEAL_SLOTS.find((s) => min >= s.startMin && min < s.endMin) || null;
+  }
+
+  function getUpcomingOrCurrentSlot(min = getCurrentMinutes()) {
+    return getCurrentMealSlot(min)
+      || MEAL_SLOTS.find((s) => min < s.startMin)
+      || MEAL_SLOTS[MEAL_SLOTS.length - 1];
+  }
+
+  function getSlotById(slotId) {
+    return MEAL_SLOTS.find((s) => s.id === slotId) || null;
+  }
+
+  /* 過時段自動收桌，避免早上吃過的早餐一路掛到傍晚 */
+  function pruneStaleMeal({ persist = true } = {}) {
+    const cur = state.currentMeal;
+    if (!cur) return null;
+
+    const now = Date.now();
+    const today = todayYMD(new Date(now));
+    if (cur.date !== today) {
+      state.currentMeal = null;
+      if (persist) saveState();
+      return null;
+    }
+
+    const curMin = getCurrentMinutes();
+    const slot = getSlotById(cur.slotId);
+    if (slot) {
+      if (cur.eaten) {
+        const refTs = Number(cur.eatenAt || cur.at || 0);
+        if (curMin >= slot.endMin + 30 && (now - refTs) >= 30 * 60000) {
+          state.currentMeal = null;
+          if (persist) saveState();
+          return null;
+        }
+      } else if (curMin >= slot.endMin + 150 && (now - Number(cur.at || 0)) >= 3 * 3600000) {
+        state.currentMeal = null;
+        if (persist) saveState();
+        return null;
+      }
+    }
+    return state.currentMeal;
+  }
+
+  function getActiveMeal() {
+    return pruneStaleMeal({ persist: true });
+  }
+
+  function getActiveDrink() {
+    const d = state.currentDrink;
+    if (!d || !d.at) return null;
+    if ((Date.now() - Number(d.at)) > 4 * 3600000) {
+      state.currentDrink = null;
+      saveState();
+      return null;
+    }
+    return d;
   }
 
   function canYanyuCookNow() {
@@ -512,6 +567,7 @@
 
   // 由 yanyu_mind.js 心跳呼叫：嚴格遵守不在家／約會／睡覺不自動冒出餐點
   function syncMeal({ allowAuto = true } = {}) {
+    pruneStaleMeal({ persist: true });
     if (!allowAuto) return { created: false };
     const guard = canYanyuCookNow();
     if (!guard.ok) return { created: false, reason: guard.reason };
@@ -542,10 +598,11 @@
   }
 
   function buildIslandRecommendations() {
-    const slot = getCurrentMealSlot() || { id: 'dinner', label: '餐點' };
+    const slot = getUpcomingOrCurrentSlot();
+    const curMeal = getActiveMeal();
     const picks = [];
 
-    const home = pickHomemadeForSlot(slot.id, state.currentMeal?.name || '');
+    const home = pickHomemadeForSlot(slot.id, curMeal?.name || '');
     if (home) {
       picks.push({
         tag: '用冰箱現煮',
@@ -557,7 +614,7 @@
       });
     }
 
-    const out = pickTakeoutForSlot(slot.id, state.currentMeal?.name || '');
+    const out = pickTakeoutForSlot(slot.id, curMeal?.name || '');
     if (out) {
       picks.push({
         tag: '今天買外食',
@@ -581,7 +638,7 @@
         uses: []
       });
     } else {
-      const quick = pickQuickForSlot(slot.id, state.currentMeal?.name || '') || pickHomemadeForSlot('lunch', home?.name || '');
+      const quick = pickQuickForSlot(slot.id, curMeal?.name || '') || pickHomemadeForSlot('lunch', home?.name || '');
       if (quick) {
         picks.push({
           tag: '輕鬆簡單吃',
@@ -599,7 +656,7 @@
   }
 
   /* =========================
-     5. 給晏聿大腦的廚房快照（注意力過濾）與每日規劃提示
+     5. 給晏聿大腦的廚房快照（常駐短狀態＋注意力展開）與每日規劃提示
      ========================= */
   function getDailyPlanHint() {
     const { empty, low } = getLowAndEmptyItems();
@@ -622,16 +679,26 @@
   function getSnapshotLines({ focusMode = 'full', userText = '' } = {}) {
     const isConversational = focusMode === 'chat' || focusMode === 'phone';
     const now = Date.now();
-    const today = todayYMD();
     const slot = getCurrentMealSlot();
-    const curMeal = state.currentMeal && state.currentMeal.date === today ? state.currentMeal : null;
+    const curMeal = getActiveMeal();
+    const curDrink = getActiveDrink();
     const recentMeal = Boolean(curMeal && (now - curMeal.at) < 3.5 * 3600000);
-    const recentDrink = Boolean(state.currentDrink && (now - state.currentDrink.at) < 2.5 * 3600000);
+    const recentDrink = Boolean(curDrink && (now - curDrink.at) < 2.5 * 3600000);
     const recentRestock = Boolean(state.lastRestock && (now - state.lastRestock.at) < 4 * 3600000);
-    const mentionedFood = /餓|吃|喝|飯|菜|煮|餐|宵夜|點心|甜點|麵包|茶|咖啡|奶|冰箱|廚房|超市|買菜|外送|外帶|泡|水果|口味|忌口|不吃|嘴饞/.test(String(userText || ''));
+    const textStr = String(userText || '');
+    const mentionedFood = /餓|吃|喝|飯|菜|煮|餐|宵夜|點心|甜點|麵包|茶|咖啡|奶|冰箱|廚房|超市|買菜|外送|外帶|泡|水果|口味|忌口|不吃|嘴饞/.test(textStr);
+    const mentionedPeriod = /生理期|月經|經痛|肚子痛|不舒服|暖/.test(textStr);
 
-    const shouldInclude = !isConversational || isOpenFlag || Boolean(slot) || recentMeal || recentDrink || recentRestock || mentionedFood;
-    if (!shouldInclude) return [];
+    const expandDetail = !isConversational || isOpenFlag || Boolean(slot) || recentMeal || recentDrink || recentRestock || mentionedFood || mentionedPeriod;
+
+    // 非用餐且未聊食物時，固定只帶極短一行檯面實況，省 token 又避免憑空編造檯面食物
+    if (!expandDetail) {
+      if (curMeal) {
+        const eatenStr = curMeal.eaten ? '已吃過' : '還留著';
+        return [`廚房檯面目前有：${curMeal.slotLabel}「${curMeal.name}」（${eatenStr}）；提及廚房食物請以此為準，勿憑空編造檯面上不存在的餐點。`];
+      }
+      return [`廚房檯面目前空著沒擺餐點${curDrink ? `（中島放著${curDrink.name}）` : ''}；除非真的現做或拿冰箱現有東西，勿憑空說檯面上留著麵包或餐點。`];
+    }
 
     const lines = [];
     if (curMeal) {
@@ -639,11 +706,13 @@
       lines.push(`廚房檯面目前餐點（${curMeal.slotLabel} · ${curMeal.modeLabel}）：${curMeal.name}${eatenStr}。`);
     } else if (slot) {
       const guard = canYanyuCookNow();
-      lines.push(guard.ok ? `廚房目前還沒準備這餐（${slot.label}）。` : `廚房目前空著沒開火（${guard.text}）。`);
+      lines.push(guard.ok ? `廚房檯面目前空著，還沒準備這餐（${slot.label}）。` : `廚房檯面目前空著沒開火（${guard.text}）。`);
+    } else {
+      lines.push('廚房檯面目前空著沒擺餐點。');
     }
 
-    if (recentDrink && state.currentDrink) {
-      lines.push(`中島上剛泡好的飲品：${state.currentDrink.name}（${formatHM(state.currentDrink.at)}）。`);
+    if (recentDrink && curDrink) {
+      lines.push(`中島上剛泡好的飲品：${curDrink.name}（${formatHM(curDrink.at)}）。`);
     }
 
     const inStock = state.fridge
@@ -673,17 +742,27 @@
       lines.push(`霽初絕對不吃的忌口食材：${dislikes.join('、')}（嚴禁端出或提議含有這些食材的料理）。`);
     }
 
+    const favorites = (state.taste?.favorites || []).filter(Boolean);
+    if (favorites.length && (mentionedFood || isOpenFlag || !isConversational)) {
+      lines.push(`冰箱門便條寫著她特別愛吃：${favorites.join('、')}。`);
+    }
+
     const cravings = (state.taste?.cravings || []).filter(Boolean);
     if (cravings.length && (mentionedFood || isOpenFlag || !isConversational)) {
       lines.push(`冰箱門便條寫著她最近嘴饞想吃：${cravings.join('、')}。`);
     }
 
-    lines.push('（聊到吃喝或三餐時，請自然參考廚房檯面菜色、冰箱現有食材或偶爾外食，不要老是重複端熱粥、溫水或固定幾樣飲品。）');
+    const periodDrinks = (state.taste?.periodDrinks || []).filter(Boolean);
+    if (periodDrinks.length && (mentionedPeriod || isOpenFlag || !isConversational)) {
+      lines.push(`她生理期想喝的熱飲偏好：${periodDrinks.join('、')}。`);
+    }
+
+    lines.push('（聊到吃喝或三餐時，請嚴格以廚房檯面實際狀態、冰箱現有食材或外食為準，不要憑空編造檯面上沒有的食物，也不要老是重複端熱粥、溫水或固定幾樣飲品。）');
     return lines;
   }
 
   /* =========================
-     6. 廚房專屬樣式注入
+     6. 廚房專屬樣式注入（獨立全螢幕層，比照 bedroom.js）
      ========================= */
   const oldStyle = document.getElementById('cabin-kitchen-styles');
   if (oldStyle) oldStyle.remove();
@@ -691,20 +770,37 @@
   const styleEl = document.createElement('style');
   styleEl.id = 'cabin-kitchen-styles';
   styleEl.textContent = `
-    .kit-root {
-      position: relative;
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
+    /* 廚房主場景層：位在客廳(1)之上、頂部 HUD(20)與彈窗(50)之下 */
+    .kit-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 18;
       background: #140e0a;
       color: var(--warm-text, #f6ece0);
       font-family: "Noto Serif TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.35s ease;
+    }
+
+    .kit-overlay.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .kit-ambient-backdrop {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at center, #261b13 0%, #140e0a 100%);
+      pointer-events: none;
+      z-index: 0;
     }
 
     .kit-viewport {
       position: relative;
+      z-index: 1;
       width: 100%;
-      height: 100%;
+      height: 100dvh;
       overflow-x: auto;
       overflow-y: hidden;
       -webkit-overflow-scrolling: touch;
@@ -719,7 +815,7 @@
     .kit-stage {
       position: relative;
       flex: 0 0 auto;
-      height: 100%;
+      height: 100dvh;
       width: calc(100dvh * 9 / 16);
       margin: 0 auto;
       overflow: hidden;
@@ -744,66 +840,146 @@
       align-items: center;
       justify-content: center;
       gap: 10px;
-      padding: 24px;
+      padding: 28px;
       text-align: center;
       background: radial-gradient(circle at center, #2c2017 0%, #150f0b 100%);
       color: var(--warm-muted, #c6b5a2);
       font-size: 14px;
+      line-height: 1.7;
       z-index: 2;
     }
     .kit-empty-bg.hidden { display: none; }
 
-    /* 頂部懸浮操作條（避開系統 top-hud） */
-    .kit-subbar {
+    /* 最左側直式「← 回客廳」按鈕（樣式與高度對齊 bedroom.js 的回客廳按鈕） */
+    .kit-exit-btn {
       position: fixed;
-      top: calc(56px + env(safe-area-inset-top, 0px));
-      left: 12px;
-      right: 12px;
-      z-index: 56;
+      left: 8px;
+      top: 46%;
+      transform: translateY(-50%);
+      z-index: 8;
       display: flex;
+      flex-direction: column;
       align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      pointer-events: none;
+      gap: 4px;
+      padding: 10px 7px;
+      border-radius: 999px;
+      border: 1px solid rgba(250, 226, 196, 0.18);
+      background: rgba(20, 15, 12, 0.72);
+      color: var(--warm-text, #f6ece0);
+      font-size: 11px;
+      font-family: inherit;
+      letter-spacing: 0.12em;
+      writing-mode: vertical-rl;
+      cursor: pointer;
+      touch-action: manipulation;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
+      transition: transform 0.2s ease, background 0.2s ease, border-color 0.2s ease;
     }
-    .kit-subbar-group {
-      display: flex;
+
+    .kit-exit-btn:hover {
+      background: rgba(38, 28, 21, 0.88);
+      border-color: rgba(229, 169, 103, 0.55);
+      transform: translateY(-50%) translateX(-2px);
+    }
+
+    /* 爐灶上方待吃餐點小泡泡（比照水母肚子餓泡泡，點了直接吃掉） */
+    .kit-meal-bubble {
+      position: absolute;
+      left: 57.5%;
+      top: 44.5%;
+      transform: translate(-50%, -100%);
+      z-index: 8;
+      display: none;
       align-items: center;
       gap: 6px;
-      pointer-events: auto;
-      min-width: 0;
-    }
-    .kit-pill {
-      height: 32px;
-      padding: 0 12px;
+      max-width: 74%;
+      padding: 6px 12px;
       border-radius: 999px;
-      border: 1px solid rgba(250, 226, 196, 0.22);
-      background: rgba(20, 15, 12, 0.78);
-      color: #f6ece0;
-      font-size: 12px;
+      border: 1px solid rgba(242, 194, 132, 0.48);
+      background: rgba(32, 22, 15, 0.86);
+      color: #fff2e0;
+      font-size: 11.5px;
       font-family: inherit;
       letter-spacing: 0.05em;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
       cursor: pointer;
-      white-space: nowrap;
-      max-width: 190px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      box-shadow: 0 3px 12px rgba(0, 0, 0, 0.36);
-      backdrop-filter: blur(6px);
+      touch-action: manipulation;
+      box-shadow: 0 5px 18px rgba(0, 0, 0, 0.42);
+      animation: kitBubbleFloat 2.8s ease-in-out infinite;
     }
-    .kit-pill:hover {
-      background: rgba(38, 28, 20, 0.9);
-      border-color: rgba(229, 169, 103, 0.55);
+
+    .kit-meal-bubble.show {
+      display: inline-flex;
     }
-    .kit-pill-dot {
+
+    .kit-meal-bubble:hover {
+      background: rgba(48, 34, 22, 0.94);
+      border-color: rgba(242, 194, 132, 0.78);
+    }
+
+    .kit-meal-bubble::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      bottom: -5px;
+      transform: translateX(-50%) rotate(45deg);
+      width: 8px;
+      height: 8px;
+      background: rgba(32, 22, 15, 0.86);
+      border-right: 1px solid rgba(242, 194, 132, 0.42);
+      border-bottom: 1px solid rgba(242, 194, 132, 0.42);
+    }
+
+    .kit-meal-bubble-dot {
       width: 6px;
       height: 6px;
       border-radius: 50%;
-      background: #e5a967;
+      background: #f2be7a;
+      box-shadow: 0 0 7px #f2be7a;
       flex-shrink: 0;
+    }
+
+    .kit-meal-bubble-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    @keyframes kitBubbleFloat {
+      0%, 100% { transform: translate(-50%, -100%) translateY(0px); }
+      50% { transform: translate(-50%, -100%) translateY(-5px); }
+    }
+
+    /* 吃完餐點原位飄出的 😋 小泡泡 */
+    .kit-meal-ate-bubble {
+      position: absolute;
+      left: 57.5%;
+      top: 44.5%;
+      transform: translate(-50%, -100%);
+      z-index: 9;
+      pointer-events: none;
+      opacity: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(242, 194, 132, 0.55);
+      background: rgba(38, 26, 18, 0.88);
+      font-size: 13px;
+      line-height: 1;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
+    }
+
+    .kit-meal-ate-bubble.pop {
+      animation: kitAtePop 1.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes kitAtePop {
+      0% { opacity: 0; transform: translate(-50%, -85%) scale(0.7); }
+      18% { opacity: 1; transform: translate(-50%, -108%) scale(1.06); }
+      70% { opacity: 1; transform: translate(-50%, -125%) scale(1); }
+      100% { opacity: 0; transform: translate(-50%, -152%) scale(0.92); }
     }
 
     /* 四個透明互動熱區 */
@@ -861,7 +1037,7 @@
       animation: none;
     }
 
-    /* 彈出小卡片 */
+    /* 彈出小卡片（獨立掛在 body 上，位於 top-hud 之上） */
     .kit-sheet-mask {
       position: fixed;
       inset: 0;
@@ -871,6 +1047,8 @@
       align-items: flex-end;
       justify-content: center;
       padding: 14px 12px calc(14px + env(safe-area-inset-bottom, 0px));
+      color: var(--warm-text, #f6ece0);
+      font-family: "Noto Serif TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
     }
     .kit-sheet-mask.open { display: flex; }
 
@@ -1110,58 +1288,194 @@
   document.head.appendChild(styleEl);
 
   /* =========================
-     7. 廚房畫面與 4 張熱區彈出卡片渲染
+     7. 建立獨立廚房場景與彈出卡片 DOM（並掛入右上角設定）
      ========================= */
-  function refreshBadges() {
-    if (!currentMount) return;
-    const mealPillText = currentMount.querySelector('#kitMealPillText');
-    const fridgeDot = currentMount.querySelector('#kitFridgeDot');
-    const today = todayYMD();
-    const curMeal = state.currentMeal && state.currentMeal.date === today ? state.currentMeal : null;
+  document.getElementById('kitchenSceneOverlay')?.remove();
+  document.getElementById('kitSheetMask')?.remove();
 
-    if (mealPillText) {
-      mealPillText.textContent = curMeal
-        ? `${curMeal.slotLabel} · ${curMeal.name}`
-        : (state.currentDrink ? `中島 · ${state.currentDrink.name}` : '廚房檯面');
+  const kitchenOverlay = document.createElement('div');
+  kitchenOverlay.id = 'kitchenSceneOverlay';
+  kitchenOverlay.className = 'kit-overlay';
+  kitchenOverlay.innerHTML = `
+    <div class="kit-ambient-backdrop"></div>
+
+    <!-- 最左側直式：回到客廳 -->
+    <button class="kit-exit-btn" id="kitExitBtn" type="button" aria-label="回到客廳">
+      ← 回客廳
+    </button>
+
+    <div class="kit-viewport" id="kitViewport">
+      <div class="kit-stage" id="kitStage">
+        <img class="kit-bg" id="kitBgImg" src="${DEFAULT_BG_URL}" alt="小木屋廚房" decoding="async" />
+        <div class="kit-empty-bg hidden" id="kitEmptyBg">
+          <div>還沒有放廚房照片</div>
+          <div style="font-size:12px;">點右上角設定就能上傳廚房背景，或把圖片命名為 kitchen.jpg 放進同資料夾</div>
+        </div>
+
+        <!-- 爐灶待吃餐點小泡泡（點了直接吃掉） -->
+        <button class="kit-meal-bubble" id="kitMealBubble" type="button" aria-label="檯面餐點，點擊直接吃掉">
+          <span class="kit-meal-bubble-dot"></span>
+          <span class="kit-meal-bubble-text" id="kitMealBubbleText"></span>
+        </button>
+
+        <!-- 吃完餐點彈出的 😋 小泡泡 -->
+        <div class="kit-meal-ate-bubble" id="kitMealAteBubble" aria-hidden="true">😋</div>
+
+        <!-- 1. 中間爐灶與鍋具：點本體打開今日檯面詳情 -->
+        <button class="kit-hotspot" type="button" data-kit-card="stove"
+          style="left:46%; top:45%; width:23%; height:12%;" aria-label="今日檯面菜色">
+          <span class="kit-hs-dot"></span>
+          <span class="kit-hs-label">今日檯面</span>
+        </button>
+
+        <!-- 2. 前景中島吧台：今天吃什麼／泡杯喝的 -->
+        <button class="kit-hotspot" type="button" data-kit-card="island"
+          style="left:25%; top:58%; width:44%; height:14%;" aria-label="中島吧台">
+          <span class="kit-hs-dot"></span>
+          <span class="kit-hs-label">中島吧台</span>
+        </button>
+
+        <!-- 3. SMEG 冰箱上門便利貼：口味小本本 -->
+        <button class="kit-hotspot" type="button" data-kit-card="notes"
+          style="left:82%; top:46%; width:17%; height:11%;" aria-label="口味便條">
+          <span class="kit-hs-dot"></span>
+          <span class="kit-hs-label">口味便條</span>
+        </button>
+
+        <!-- 4. 奶油白 SMEG 冰箱主體：冰箱食材庫 -->
+        <button class="kit-hotspot" type="button" data-kit-card="fridge"
+          style="left:81%; top:58%; width:18%; height:20%;" aria-label="冰箱食材">
+          <span class="kit-hs-dot" id="kitFridgeDot"></span>
+          <span class="kit-hs-label">冰箱食材</span>
+        </button>
+      </div>
+    </div>
+  `;
+
+  const kitSheetMask = document.createElement('div');
+  kitSheetMask.id = 'kitSheetMask';
+  kitSheetMask.className = 'kit-sheet-mask';
+  kitSheetMask.innerHTML = `
+    <div class="kit-sheet">
+      <div class="kit-sheet-head">
+        <div class="kit-sheet-title" id="kitSheetTitle">廚房</div>
+        <button class="close-btn" type="button" id="kitSheetClose">×</button>
+      </div>
+      <div class="kit-sheet-body" id="kitSheetBody"></div>
+    </div>
+  `;
+
+  document.body.appendChild(kitchenOverlay);
+  document.body.appendChild(kitSheetMask);
+
+  /* 在主畫面的「⚙ 設定」中加入廚房照片設定（比照 bedroom.js） */
+  const settingsModalBody = document.querySelector('#settingsModal .modal-body');
+  if (settingsModalBody && !document.getElementById('kitSettingsSection')) {
+    const sec = document.createElement('div');
+    sec.id = 'kitSettingsSection';
+    sec.className = 'section-block';
+    sec.innerHTML = `
+      <h3 class="section-title">廚房畫面照片</h3>
+      <div class="field" style="margin-bottom:0;">
+        <label>廚房背景</label>
+        <div class="row-actions">
+          <label class="btn primary" style="cursor:pointer;">
+            選擇廚房照片
+            <input type="file" id="kitBgFileInput" accept="image/*" hidden />
+          </label>
+          <button class="btn" type="button" id="kitResetBgBtn">恢復預設 (kitchen.jpg)</button>
+        </div>
+      </div>
+      <p class="hint-text">照片會永久存在瀏覽器本機資料庫裡，重整也不會不見。</p>
+    `;
+
+    const brSec = document.getElementById('brSettingsSection');
+    const firstSection = settingsModalBody.querySelector('.section-block');
+    if (brSec && brSec.nextSibling) {
+      settingsModalBody.insertBefore(sec, brSec.nextSibling);
+    } else if (firstSection && firstSection.nextSibling) {
+      settingsModalBody.insertBefore(sec, firstSection.nextSibling);
+    } else {
+      settingsModalBody.appendChild(sec);
     }
-    if (fridgeDot) {
-      fridgeDot.classList.toggle('warn', isRestockNeeded());
+  }
+
+  /* =========================
+     8. 爐灶小泡泡與 4 張熱區彈出卡片渲染
+     ========================= */
+  const kitViewport = document.getElementById('kitViewport');
+  const kitStage = document.getElementById('kitStage');
+  const kitBgImg = document.getElementById('kitBgImg');
+  const kitEmptyBg = document.getElementById('kitEmptyBg');
+  const kitFridgeDot = document.getElementById('kitFridgeDot');
+  const kitMealBubble = document.getElementById('kitMealBubble');
+  const kitMealBubbleText = document.getElementById('kitMealBubbleText');
+  const kitMealAteBubble = document.getElementById('kitMealAteBubble');
+  const kitSheetTitle = document.getElementById('kitSheetTitle');
+  const kitSheetBody = document.getElementById('kitSheetBody');
+
+  function showMealAteBubble() {
+    if (!kitMealAteBubble) return;
+    kitMealAteBubble.classList.remove('pop');
+    void kitMealAteBubble.offsetWidth;
+    kitMealAteBubble.classList.add('pop');
+  }
+
+  function refreshBadges() {
+    if (kitFridgeDot) {
+      kitFridgeDot.classList.toggle('warn', isRestockNeeded());
     }
+    if (kitMealBubble && kitMealBubbleText) {
+      const curMeal = pruneStaleMeal({ persist: false });
+      const showBubble = Boolean(curMeal && !curMeal.eaten);
+      kitMealBubble.classList.toggle('show', showBubble);
+      if (showBubble) {
+        kitMealBubbleText.textContent = `${curMeal.slotLabel} · ${curMeal.name}`;
+      }
+    }
+  }
+
+  function eatCurrentMeal({ fromBubble = false } = {}) {
+    const curMeal = getActiveMeal();
+    if (!curMeal) return;
+    if (curMeal.eaten) {
+      app.showToast(`「${curMeal.name}」已經吃過囉`);
+      return;
+    }
+    curMeal.eaten = true;
+    curMeal.eatenAt = Date.now();
+    saveState();
+    if (fromBubble) showMealAteBubble();
+    app.emit('kitchen:ate', { name: curMeal.name, type: curMeal.mode });
+    app.showToast(`吃了「${curMeal.name}」 😋`);
   }
 
   function closeSheet() {
     activeCardKey = null;
-    currentMount?.querySelector('#kitSheetMask')?.classList.remove('open');
+    kitSheetMask.classList.remove('open');
   }
 
   function openSheet(key) {
-    if (!currentMount) return;
     activeCardKey = key;
-    const mask = currentMount.querySelector('#kitSheetMask');
-    const titleEl = currentMount.querySelector('#kitSheetTitle');
-    const bodyEl = currentMount.querySelector('#kitSheetBody');
-    if (!mask || !titleEl || !bodyEl) return;
-
     const titles = {
       stove:  '爐灶與今日檯面',
       island: '中島吧台 · 吃什麼與泡杯喝的',
       fridge: '奶油白 SMEG 冰箱',
       notes:  '冰箱門口味便條'
     };
-    titleEl.textContent = titles[key] || '廚房';
-    mask.classList.add('open');
+    kitSheetTitle.textContent = titles[key] || '廚房';
+    kitSheetMask.classList.add('open');
 
-    if (key === 'stove') renderStoveCard(bodyEl);
-    else if (key === 'island') renderIslandCard(bodyEl);
-    else if (key === 'fridge') renderFridgeCard(bodyEl);
-    else if (key === 'notes') renderNotesCard(bodyEl);
+    if (key === 'stove') renderStoveCard(kitSheetBody);
+    else if (key === 'island') renderIslandCard(kitSheetBody);
+    else if (key === 'fridge') renderFridgeCard(kitSheetBody);
+    else if (key === 'notes') renderNotesCard(kitSheetBody);
   }
 
   function renderStoveCard(body) {
-    const today = todayYMD();
-    const curMeal = state.currentMeal && state.currentMeal.date === today ? state.currentMeal : null;
+    const curMeal = getActiveMeal();
     const guard = canYanyuCookNow();
-    const slot = getCurrentMealSlot() || { id: 'dinner', label: '這餐' };
+    const slot = getUpcomingOrCurrentSlot();
 
     let mealHtml = '';
     if (curMeal) {
@@ -1215,12 +1529,7 @@
     `;
 
     body.querySelector('#kitBtnEat')?.addEventListener('click', () => {
-      if (!state.currentMeal) return;
-      state.currentMeal.eaten = true;
-      state.currentMeal.eatenAt = Date.now();
-      saveState();
-      app.emit('kitchen:ate', { name: state.currentMeal.name, type: state.currentMeal.mode });
-      app.showToast(`吃了「${state.currentMeal.name}」`);
+      eatCurrentMeal({ fromBubble: false });
       renderStoveCard(body);
     });
 
@@ -1260,8 +1569,8 @@
   function renderIslandCard(body) {
     if (!islandPicks.length) buildIslandRecommendations();
     const guard = canYanyuCookNow();
-    const curDrink = state.currentDrink;
-    const slot = getCurrentMealSlot() || { id: 'dinner', label: '這餐' };
+    const curDrink = getActiveDrink();
+    const slot = getUpcomingOrCurrentSlot();
 
     const picksHtml = islandPicks.map((p, idx) => `
       <div class="kit-card-box" style="margin-bottom:8px;">
@@ -1461,10 +1770,10 @@
 
   function renderNotesCard(body) {
     const sections = [
-      { key: 'favorites',    title: '超愛吃',           placeholder: '例如：明太子、焦糖布丁', cls: '' },
+      { key: 'favorites',    title: '超愛吃',                   placeholder: '例如：明太子、焦糖布丁',     cls: '' },
       { key: 'cravings',     title: '最近嘴饞（超市會優先帶）', placeholder: '例如：草莓大福、鹹蛋黃餅乾', cls: '' },
-      { key: 'dislikes',     title: '絕對不吃（地雷）', placeholder: '例如：香菜、青椒', cls: 'dislike' },
-      { key: 'periodDrinks', title: '生理期想喝的',     placeholder: '例如：熱可可、黑糖薑茶', cls: '' }
+      { key: 'dislikes',     title: '絕對不吃（地雷）',         placeholder: '例如：香菜、青椒',           cls: 'dislike' },
+      { key: 'periodDrinks', title: '生理期想喝的',             placeholder: '例如：熱可可、黑糖薑茶',     cls: '' }
     ];
 
     body.innerHTML = sections.map((sec) => {
@@ -1529,224 +1838,183 @@
   }
 
   /* =========================
-     8. 模組開啟、背景載入與舞台對齊
+     9. 照片儲存、舞台比例鎖定與滑動（比照 bedroom.js）
      ========================= */
-  async function loadKitchenBg(imgEl, emptyEl, syncFn) {
+  function syncKitchenStageSize(centerView = false) {
+    const ratio = (kitBgImg.naturalWidth && kitBgImg.naturalHeight)
+      ? kitBgImg.naturalWidth / kitBgImg.naturalHeight
+      : 9 / 16;
+    const vh = window.innerHeight;
+    kitStage.style.height = `${vh}px`;
+    kitStage.style.width = `${Math.round(vh * ratio)}px`;
+
+    if (centerView && kitViewport.scrollWidth > kitViewport.clientWidth) {
+      kitViewport.scrollLeft = (kitViewport.scrollWidth - kitViewport.clientWidth) / 2;
+    }
+  }
+
+  async function loadSavedKitchenBg() {
     try {
       const blob = await app.db?.get('kv', BG_DB_KEY);
       if (blob instanceof Blob) {
         if (currentBgObjectUrl) URL.revokeObjectURL(currentBgObjectUrl);
         currentBgObjectUrl = URL.createObjectURL(blob);
-        imgEl.src = currentBgObjectUrl;
+        kitBgImg.src = currentBgObjectUrl;
         return;
       }
-    } catch {}
-    imgEl.src = DEFAULT_BG_URL;
-    if (imgEl.complete && imgEl.naturalWidth > 0) {
-      emptyEl.classList.add('hidden');
-      syncFn(true);
+    } catch (err) {
+      console.warn('讀取廚房背景失敗：', err);
+    }
+    if (kitBgImg.complete && kitBgImg.naturalWidth > 0) {
+      kitEmptyBg.classList.add('hidden');
+      syncKitchenStageSize(true);
     }
   }
 
-  function openKitchen(container, { close } = {}) {
+  kitBgImg.addEventListener('load', () => {
+    kitEmptyBg.classList.add('hidden');
+    syncKitchenStageSize(true);
+  });
+
+  kitBgImg.addEventListener('error', () => {
+    kitEmptyBg.classList.remove('hidden');
+    syncKitchenStageSize(true);
+  });
+
+  window.addEventListener('resize', () => {
+    if (isOpenFlag) syncKitchenStageSize(false);
+  });
+
+  document.getElementById('kitBgFileInput')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      await app.db?.set('kv', file, BG_DB_KEY);
+      if (currentBgObjectUrl) URL.revokeObjectURL(currentBgObjectUrl);
+      currentBgObjectUrl = URL.createObjectURL(file);
+      kitBgImg.src = currentBgObjectUrl;
+      app.showToast('廚房照片已更新並儲存');
+    } catch {
+      app.showToast('廚房照片儲存失敗，請再試一次');
+    } finally {
+      e.target.value = '';
+    }
+  });
+
+  document.getElementById('kitResetBgBtn')?.addEventListener('click', async () => {
+    await app.db?.delete('kv', BG_DB_KEY);
+    if (currentBgObjectUrl) {
+      URL.revokeObjectURL(currentBgObjectUrl);
+      currentBgObjectUrl = null;
+    }
+    kitBgImg.src = DEFAULT_BG_URL;
+    app.showToast('已切回預設 kitchen.jpg');
+  });
+
+  // 桌機滑鼠左右拖曳
+  let kitPointerDown = false;
+  let kitStartX = 0;
+  let kitStartScroll = 0;
+  let kitDragDist = 0;
+
+  kitViewport.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    kitPointerDown = true;
+    kitDragDist = 0;
+    kitStartX = e.pageX;
+    kitStartScroll = kitViewport.scrollLeft;
+    kitViewport.classList.add('dragging');
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!kitPointerDown) return;
+    const dx = e.pageX - kitStartX;
+    kitDragDist = Math.abs(dx);
+    kitViewport.scrollLeft = kitStartScroll - dx;
+  });
+
+  window.addEventListener('mouseup', () => {
+    kitPointerDown = false;
+    kitViewport.classList.remove('dragging');
+  });
+
+  kitViewport.addEventListener('click', (e) => {
+    if (kitDragDist > 8) {
+      e.preventDefault();
+      e.stopPropagation();
+      kitDragDist = 0;
+    }
+  }, true);
+
+  /* =========================
+     10. 進出廚房控制與事件連動（比照 bedroom.js）
+     ========================= */
+  function openKitchenScene() {
+    if (window.CabinBedroom?.isOpen?.()) {
+      window.CabinBedroom.close();
+    }
     isOpenFlag = true;
-    currentMount = container;
-    currentCloseFn = close || null;
-    app.setKeepTopHud?.(true);
-
-    container.style.padding = '0';
-    container.style.overflow = 'hidden';
-
-    container.innerHTML = `
-      <div class="kit-root">
-        <div class="kit-subbar">
-          <div class="kit-subbar-group">
-            <button class="kit-pill" type="button" id="kitBackLiving">← 回客廳</button>
-          </div>
-          <div class="kit-subbar-group">
-            <button class="kit-pill" type="button" id="kitMealPill">
-              <span class="kit-pill-dot"></span>
-              <span id="kitMealPillText">廚房檯面</span>
-            </button>
-            <label class="kit-pill" style="cursor:pointer;" title="更換廚房照片">
-              換圖
-              <input type="file" id="kitBgInput" accept="image/*" hidden />
-            </label>
-          </div>
-        </div>
-
-        <div class="kit-viewport" id="kitViewport">
-          <div class="kit-stage" id="kitStage">
-            <img class="kit-bg" id="kitBgImg" alt="小木屋廚房" decoding="async" />
-            <div class="kit-empty-bg hidden" id="kitEmptyBg">
-              <div>還沒放廚房底圖</div>
-              <div style="font-size:12.5px;">把圖片命名為 kitchen.jpg 放進同資料夾，或點右上角「換圖」</div>
-            </div>
-
-            <!-- 1. 中間爐灶與鍋具：今日檯面菜色 -->
-            <button class="kit-hotspot" type="button" data-kit-card="stove"
-              style="left:46%; top:45%; width:23%; height:12%;" aria-label="今日檯面菜色">
-              <span class="kit-hs-dot"></span>
-              <span class="kit-hs-label">今日檯面</span>
-            </button>
-
-            <!-- 2. 前景中島吧台：今天吃什麼／泡杯喝的 -->
-            <button class="kit-hotspot" type="button" data-kit-card="island"
-              style="left:25%; top:58%; width:44%; height:14%;" aria-label="中島吧台">
-              <span class="kit-hs-dot"></span>
-              <span class="kit-hs-label">中島吧台</span>
-            </button>
-
-            <!-- 3. SMEG 冰箱上門便利貼：口味小本本 -->
-            <button class="kit-hotspot" type="button" data-kit-card="notes"
-              style="left:82%; top:46%; width:17%; height:11%;" aria-label="口味便條">
-              <span class="kit-hs-dot"></span>
-              <span class="kit-hs-label">口味便條</span>
-            </button>
-
-            <!-- 4. 奶油白 SMEG 冰箱主體：冰箱食材庫 -->
-            <button class="kit-hotspot" type="button" data-kit-card="fridge"
-              style="left:81%; top:58%; width:18%; height:20%;" aria-label="冰箱食材">
-              <span class="kit-hs-dot" id="kitFridgeDot"></span>
-              <span class="kit-hs-label">冰箱食材</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="kit-sheet-mask" id="kitSheetMask">
-          <div class="kit-sheet">
-            <div class="kit-sheet-head">
-              <div class="kit-sheet-title" id="kitSheetTitle">廚房</div>
-              <button class="close-btn" type="button" id="kitSheetClose">×</button>
-            </div>
-            <div class="kit-sheet-body" id="kitSheetBody"></div>
-          </div>
-        </div>
-      </div>
-    `;
-
-    const vp = container.querySelector('#kitViewport');
-    const stage = container.querySelector('#kitStage');
-    const bgImg = container.querySelector('#kitBgImg');
-    const emptyBg = container.querySelector('#kitEmptyBg');
-
-    const syncStage = (center = false) => {
-      const ratio = (bgImg.naturalWidth && bgImg.naturalHeight)
-        ? bgImg.naturalWidth / bgImg.naturalHeight
-        : 9 / 16;
-      const vh = window.innerHeight;
-      stage.style.height = `${vh}px`;
-      stage.style.width = `${Math.round(vh * ratio)}px`;
-      if (center && vp.scrollWidth > vp.clientWidth) {
-        vp.scrollLeft = (vp.scrollWidth - vp.clientWidth) / 2;
-      }
-    };
-
-    bgImg.addEventListener('load', () => {
-      emptyBg.classList.add('hidden');
-      syncStage(true);
-    });
-    bgImg.addEventListener('error', () => {
-      emptyBg.classList.remove('hidden');
-      syncStage(true);
-    });
-
-    const onResize = () => syncStage(false);
-    window.addEventListener('resize', onResize);
-    container._kitCleanup = () => window.removeEventListener('resize', onResize);
-
-    // 桌機滑鼠左右拖曳
-    let down = false;
-    let startX = 0;
-    let startLeft = 0;
-    let dragDist = 0;
-    vp.addEventListener('mousedown', (e) => {
-      if (e.button !== 0) return;
-      down = true;
-      dragDist = 0;
-      startX = e.pageX;
-      startLeft = vp.scrollLeft;
-      vp.classList.add('dragging');
-    });
-    window.addEventListener('mousemove', (e) => {
-      if (!down) return;
-      const dx = e.pageX - startX;
-      dragDist = Math.abs(dx);
-      vp.scrollLeft = startLeft - dx;
-    });
-    window.addEventListener('mouseup', () => {
-      down = false;
-      vp.classList.remove('dragging');
-    });
-    vp.addEventListener('click', (e) => {
-      if (dragDist > 8) {
-        e.preventDefault();
-        e.stopPropagation();
-        dragDist = 0;
-      }
-    }, true);
-
-    container.querySelector('#kitBackLiving')?.addEventListener('click', () => {
-      if (typeof currentCloseFn === 'function') currentCloseFn();
-    });
-    container.querySelector('#kitMealPill')?.addEventListener('click', () => openSheet('stove'));
-    container.querySelector('#kitSheetClose')?.addEventListener('click', closeSheet);
-    container.querySelector('#kitSheetMask')?.addEventListener('click', (e) => {
-      if (e.target === e.currentTarget) closeSheet();
-    });
-
-    container.querySelectorAll('[data-kit-card]').forEach((btn) => {
-      btn.addEventListener('click', () => openSheet(btn.dataset.kitCard));
-    });
-
-    container.querySelector('#kitBgInput')?.addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      try {
-        await app.db?.set('kv', file, BG_DB_KEY);
-        if (currentBgObjectUrl) URL.revokeObjectURL(currentBgObjectUrl);
-        currentBgObjectUrl = URL.createObjectURL(file);
-        bgImg.src = currentBgObjectUrl;
-        app.showToast('廚房照片已更新');
-      } catch {
-        app.showToast('照片儲存失敗');
-      } finally {
-        e.target.value = '';
-      }
-    });
-
-    loadKitchenBg(bgImg, emptyBg, syncStage);
+    pruneStaleMeal({ persist: true });
+    kitchenOverlay.classList.add('open');
+    syncKitchenStageSize(true);
     refreshBadges();
+    app.emit('kitchen:enter', { inKitchen: true });
   }
 
-  function closeKitchen() {
-    if (currentMount?._kitCleanup) {
-      try { currentMount._kitCleanup(); } catch {}
-    }
-    if (currentMount) {
-      currentMount.style.padding = '';
-      currentMount.style.overflow = '';
-    }
+  function closeKitchenScene() {
     isOpenFlag = false;
-    activeCardKey = null;
-    currentMount = null;
-    currentCloseFn = null;
+    kitchenOverlay.classList.remove('open');
+    closeSheet();
+    app.emit('kitchen:leave', { inKitchen: false });
   }
+
+  document.getElementById('kitExitBtn')?.addEventListener('click', closeKitchenScene);
+  document.getElementById('kitSheetClose')?.addEventListener('click', closeSheet);
+  kitSheetMask.addEventListener('click', (e) => {
+    if (e.target === kitSheetMask) closeSheet();
+  });
+
+  kitMealBubble?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    eatCurrentMeal({ fromBubble: true });
+  });
+
+  kitchenOverlay.querySelectorAll('[data-kit-card]').forEach((btn) => {
+    btn.addEventListener('click', () => openSheet(btn.dataset.kitCard));
+  });
 
   app.registerModule('kitchen', {
     title: '廚房',
-    fullscreen: true,
-    hideHeader: true,
-    open: openKitchen,
-    close: closeKitchen
+    open(_mount, { close }) {
+      close();
+      openKitchenScene();
+    }
   });
 
+  app.on('bedroom:enter', () => {
+    if (isOpenFlag) closeKitchenScene();
+  });
+
+  app.on('presence:change', (presence) => {
+    const jMode = presence?.jichu?.mode;
+    if (jMode && jMode !== 'home' && isOpenFlag) {
+      closeKitchenScene();
+    }
+  });
+
+  setInterval(() => {
+    if (isOpenFlag) {
+      pruneStaleMeal({ persist: true });
+      refreshBadges();
+    }
+  }, 60000);
+
   window.CabinKitchen = {
+    open: openKitchenScene,
+    close: closeKitchenScene,
     isOpen: () => isOpenFlag,
-    close: () => {
-      if (isOpenFlag && typeof currentCloseFn === 'function') currentCloseFn();
-      else closeKitchen();
-    },
+    openSheet,
+    eatCurrentMeal,
     getState: () => JSON.parse(JSON.stringify(state)),
     syncMeal,
     isRestockNeeded,
@@ -1756,4 +2024,9 @@
     getDailyPlanHint,
     getSnapshotLines
   };
+
+  /* 初始化 */
+  pruneStaleMeal({ persist: true });
+  loadSavedKitchenBg();
+  refreshBadges();
 })();
