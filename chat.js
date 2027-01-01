@@ -135,6 +135,7 @@
     const inAttic = Boolean(window.CabinAttic?.isOpen?.() || window.CabinAttic?.isActive?.() || activeMod === 'attic' || openParams.from === 'attic');
     const inGarden = Boolean(window.CabinGarden?.isOpen?.() || window.CabinGarden?.isNapping?.() || window.CabinGarden?.isReading?.() || activeMod === 'garden' || openParams.from === 'garden');
     const inBedroom = Boolean(window.CabinBedroom && window.CabinBedroom.isOpen && window.CabinBedroom.isOpen()) || openParams.from === 'bedroom';
+    const inKitchen = Boolean(window.CabinKitchen?.isOpen?.() || activeMod === 'kitchen' || openParams.from === 'kitchen');
     const soloOutside = Boolean(window.CabinOutside && window.CabinOutside.isOutside && window.CabinOutside.isOutside());
 
     let sceneKey = 'living_room';
@@ -168,6 +169,9 @@
       sceneLabel = '房間';
       const jelly = window.CabinBedroom?.getJellyfishState ? window.CabinBedroom.getJellyfishState() : null;
       if (jelly?.isHungry) activity = '房間裡的水母肚子餓了';
+    } else if (inKitchen) {
+      sceneKey = 'kitchen';
+      sceneLabel = '廚房';
     } else if (soloOutside) {
       sceneKey = 'outside';
       const dest = window.CabinOutside?.getDestination ? window.CabinOutside.getDestination() : '外面';
@@ -211,11 +215,16 @@
     body.chat-open .scroll-hint,
     body.chat-open .hotspot-dot,
     body.chat-open .hotspot-label,
-    body.chat-open .room-door-btn,
+   body.chat-open .room-door-btn,
+    body.chat-open .kitchen-door-btn,
     body.chat-open .lamp-switch-btn,
     body.chat-open .br-exit-btn,
     body.chat-open .br-lamp-btn,
     body.chat-open .br-jelly-bubble,
+    body.chat-open .kit-exit-btn,
+    body.chat-open .kit-hs-dot,
+    body.chat-open .kit-hs-label,
+    body.chat-open .kit-meal-bubble,
     body.chat-open .dt-lock-header,
     body.chat-open .dt-bottom-bar,
     body.chat-open .dt-bg-switch-btn,
@@ -1653,8 +1662,10 @@
     }
   });
 
-  app.on('presence:change', () => {
-    refreshSceneHeader();
+  ['presence:change', 'kitchen:enter', 'kitchen:leave', 'bedroom:enter', 'bedroom:leave', 'map:navigate'].forEach((ev) => {
+    app.on(ev, () => {
+      refreshSceneHeader();
+    });
   });
 
   app.on('reading:start', syncChatUnreadBadges);
