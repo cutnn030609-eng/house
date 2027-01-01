@@ -474,11 +474,12 @@
       try { app.closeModule(); } catch {}
     }
 
-    // 依目標開啟對應空間
+   // 依目標開啟對應空間
     if (target === 'living') {
-   // 回到客廳主畫面（closeModule 已重置 activeModuleName 與客廳位置）
- } else if (target === 'kitchen') {
-   app.openModule('kitchen');
+      // 回到客廳主畫面（closeModule 已重置 activeModuleName 與客廳位置）
+    } else if (target === 'kitchen') {
+      if (window.CabinKitchen?.open) window.CabinKitchen.open();
+      else app.openModule('kitchen');
     } else if (target === 'desk') {
       app.openModule('desk');
     } else if (target === 'reading') {
@@ -1232,6 +1233,10 @@
     'date:start',
     'date:location_change',
     'date:return',
+    'bedroom:enter',
+    'bedroom:leave',
+    'kitchen:enter',
+    'kitchen:leave',
     'map:navigate'
   ].forEach((ev) => {
     app.on(ev, () => {
